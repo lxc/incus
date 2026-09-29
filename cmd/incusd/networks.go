@@ -2426,6 +2426,14 @@ func networkStateGet(d *Daemon, r *http.Request) response.Response {
 		if err != nil {
 			return response.SmartError(err)
 		}
+
+		// Add the counters of the other cluster members.
+		if n.Type() == "ovn" && s.ServerClustered && !isClusterNotification(r) {
+			err = networkStateMergeClusterCounters(s, n, networkState)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
 	} else {
 		networkState, err = resources.GetNetworkState(networkName)
 		if err != nil {
@@ -2434,4 +2442,39 @@ func networkStateGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	return response.SyncResponse(true, networkState)
+}
+
+// networkStateMergeClusterCounters adds the other members' counters to the state.
+func networkStateMergeClusterCounters(s *state.State, n network.Network, networkState *api.NetworkState) error {
+	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
+	if err != nil {
+		return err
+	}
+
+	var mu sync.Mutex
+
+	return notifier(func(client incus.InstanceServer) error {
+		remoteState, err := client.UseProject(n.Project()).GetNetworkState(n.Name())
+		if err != nil {
+			return err
+		}
+
+		if remoteState.Counters == nil {
+			return nil
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		if networkState.Counters == nil {
+			networkState.Counters = &api.NetworkStateCounters{}
+		}
+
+		networkState.Counters.BytesReceived += remoteState.Counters.BytesReceived
+		networkState.Counters.BytesSent += remoteState.Counters.BytesSent
+		networkState.Counters.PacketsReceived += remoteState.Counters.PacketsReceived
+		networkState.Counters.PacketsSent += remoteState.Counters.PacketsSent
+
+		return nil
+	})
 }
