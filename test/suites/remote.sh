@@ -20,6 +20,10 @@ test_remote_url() {
         # an invalid protocol returns an error
         ! incus_remote remote add test "${url}" --accept-certificate --token foo --protocol foo || false
 
+        # a name that isn't a plain file name returns an error
+        ! incus_remote remote add ../test "${url}" --protocol=simplestreams || false
+        ! incus_remote remote add foo/test "${url}" --protocol=simplestreams || false
+
         if echo "${url}" | grep -q linuxcontainers.org; then
             incus_remote remote add test "${url}" --protocol=simplestreams
         else
