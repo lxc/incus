@@ -1407,30 +1407,97 @@ func AllowProfileUpdate(tx *db.ClusterTx, projectName, profileName string, req a
 		return err
 	}
 
-	if info == nil {
+	if info != nil {
+		// Change the profile being updated.
+		found := false
+		for i, profile := range info.Profiles {
+			if profile.Name != profileName {
+				continue
+			}
+
+			info.Profiles[i].Config = req.Config
+			info.Profiles[i].Devices = req.Devices
+			found = true
+		}
+
+		// Refuse rather than pass an update we couldn't check (profile renamed or deleted meanwhile).
+		if !found {
+			return api.StatusErrorf(http.StatusNotFound, "Profile %q not found", profileName)
+		}
+
+		err = checkRestrictionsAndAggregateLimits(tx, info)
+		if err != nil {
+			return fmt.Errorf("Failed checking if profile update allowed: %w", err)
+		}
+	}
+
+	// The default project's profiles also apply to the projects without their own.
+	if projectName != api.ProjectDefaultName {
 		return nil
 	}
 
-	// Change the profile being updated.
-	found := false
-	for i, profile := range info.Profiles {
-		if profile.Name != profileName {
+	ctx := context.Background()
+
+	projects, err := cluster.GetProjects(ctx, tx.Tx())
+	if err != nil {
+		return err
+	}
+
+	for _, p := range projects {
+		if p.Name == api.ProjectDefaultName {
 			continue
 		}
 
-		info.Profiles[i].Config = req.Config
-		info.Profiles[i].Devices = req.Devices
-		found = true
+		err = allowInheritedProfileUpdate(tx, p.Name, profileName, req)
+		if err != nil {
+			return err
+		}
 	}
 
-	// Refuse rather than pass an update we couldn't check (profile renamed or deleted meanwhile).
-	if !found {
-		return api.StatusErrorf(http.StatusNotFound, "Profile %q not found", profileName)
+	return nil
+}
+
+// allowInheritedProfileUpdate checks a default project profile change against a project using it.
+func allowInheritedProfileUpdate(tx *db.ClusterTx, projectName string, profileName string, req api.ProfilePut) error {
+	info, err := fetchProject(tx, projectName, true)
+	if err != nil {
+		return err
 	}
+
+	if info == nil || util.IsTrue(info.Project.Config["features.profiles"]) {
+		return nil
+	}
+
+	// Only consider the profiles applied to the project's instances.
+	used := []string{}
+	for _, inst := range info.Instances {
+		used = append(used, inst.Profiles...)
+	}
+
+	if !slices.Contains(used, profileName) {
+		return nil
+	}
+
+	profiles := make([]api.Profile, 0, len(info.Profiles))
+	for _, profile := range info.Profiles {
+		if !slices.Contains(used, profile.Name) {
+			continue
+		}
+
+		if profile.Name == profileName {
+			profile.Config = req.Config
+			profile.Devices = req.Devices
+		}
+
+		profiles = append(profiles, profile)
+	}
+
+	info.Profiles = profiles
 
 	err = checkRestrictionsAndAggregateLimits(tx, info)
 	if err != nil {
-		return fmt.Errorf("Failed checking if profile update allowed: %w", err)
+		// Don't expose the details of another project.
+		return api.StatusErrorf(http.StatusForbidden, "Profile update isn't allowed by the limits or restrictions of a project using it")
 	}
 
 	return nil
