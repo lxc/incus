@@ -662,6 +662,25 @@ func IsAPIName(value string, allowSlashes bool) error {
 	return nil
 }
 
+// IsRemoteName checks whether the provided value is a suitable name for a client remote.
+func IsRemoteName(value string) error {
+	if len(value) > 64 {
+		return errors.New("Maximum remote name length is 64 characters")
+	}
+
+	// Remote names end up in file names.
+	match, err := regexp.MatchString(`^[A-Za-z0-9._-]+$`, value)
+	if err != nil {
+		return err
+	}
+
+	if !match || strings.HasPrefix(value, ".") {
+		return errors.New("Remote names may only contain alphanumeric, hyphen, underscore and dot characters and can't start with a dot")
+	}
+
+	return nil
+}
+
 // IsDeviceName checks whether the provided value is a suitable name for an instance device.
 func IsDeviceName(value string) error {
 	err := IsAPIName(value, false)
