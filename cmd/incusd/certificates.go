@@ -703,6 +703,11 @@ func certificatesPost(d *Daemon, r *http.Request) response.Response {
 			if joinOp == nil {
 				return response.Forbidden(errors.New("No matching cluster join operation found"))
 			}
+
+			// Join tokens can only be used to add server certificates.
+			if req.Type != api.CertificateTypeServer {
+				return response.Forbidden(errors.New("Cluster join tokens can only be used for server certificates"))
+			}
 		} else {
 			// Check if certificate add token supplied as token.
 			joinToken, err := localtls.CertificateTokenDecode(req.TrustToken)
