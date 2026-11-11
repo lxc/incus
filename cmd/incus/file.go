@@ -620,14 +620,20 @@ func (c *cmdFilePull) Run(cmd *cobra.Command, args []string) error {
 				return err
 			}
 		} else {
-			f, err = os.Create(targetPath)
+			if targetIsDir {
+				// The file name comes from the instance, don't let it lead out of the target directory.
+				f, err = createLocalFile(targetPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o666)
+			} else {
+				f, err = os.Create(targetPath)
+			}
+
 			if err != nil {
 				return err
 			}
 
 			defer func() { _ = f.Close() }() // nolint:revive
 
-			err = os.Chmod(targetPath, os.FileMode(srcInfo.Mode()))
+			err = f.Chmod(os.FileMode(srcInfo.Mode()))
 			if err != nil {
 				return err
 			}
