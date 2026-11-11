@@ -2,14 +2,11 @@ package cliconfig
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/zitadel/oidc/v3/pkg/oidc"
-
-	"github.com/lxc/incus/v7/shared/util"
 )
 
 // Config holds settings to be used by a client or daemon.
@@ -83,21 +80,21 @@ func (c *Config) ConfigPath(paths ...string) string {
 
 // CookiesPath returns the path for the remote's cookie jar.
 func (c *Config) CookiesPath(remote string) string {
-	return c.ConfigPath("jars", remote)
+	return c.ConfigPath(CookiesFile(remote))
 }
 
 // ServerCertPath returns the path for the remote's server certificate.
 func (c *Config) ServerCertPath(remote string) string {
 	if c.Remotes[remote].Global {
-		return c.GlobalConfigPath("servercerts", fmt.Sprintf("%s.crt", remote))
+		return c.GlobalConfigPath(ServerCertFile(remote))
 	}
 
-	return c.ConfigPath("servercerts", fmt.Sprintf("%s.crt", remote))
+	return c.ConfigPath(ServerCertFile(remote))
 }
 
 // OIDCTokenPath returns the path for the remote's OIDC tokens.
 func (c *Config) OIDCTokenPath(remote string) string {
-	return c.ConfigPath("oidctokens", fmt.Sprintf("%s.json", remote))
+	return c.ConfigPath(OIDCTokenFile(remote))
 }
 
 // SaveOIDCTokens saves OIDC tokens to disk.
@@ -106,16 +103,9 @@ func (c *Config) SaveOIDCTokens() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	tokenParentPath := c.ConfigPath("oidctokens")
-
-	if !util.PathExists(tokenParentPath) {
-		_ = os.MkdirAll(tokenParentPath, 0o755)
-	}
-
 	for remote, tokens := range c.oidcTokens {
-		tokenPath := c.OIDCTokenPath(remote)
 		data, _ := json.Marshal(tokens)
-		_ = os.WriteFile(tokenPath, data, 0o600)
+		_ = c.WriteFile(OIDCTokenFile(remote), data, 0o600)
 	}
 }
 
