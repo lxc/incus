@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -441,11 +440,9 @@ func (c *Config) getConnectionArgs(name string, addr string) (*incus.ConnectionA
 			c.oidcTokens = map[string]*oidc.Tokens[*oidc.IDTokenClaims]{}
 		}
 
-		tokenPath := c.OIDCTokenPath(name)
-
 		if c.oidcTokens[name] == nil {
-			if util.PathExists(tokenPath) {
-				content, err := os.ReadFile(tokenPath)
+			if c.HasFile(OIDCTokenFile(name)) {
+				content, err := c.ReadFile(OIDCTokenFile(name))
 				if err != nil {
 					return nil, err
 				}
@@ -472,8 +469,8 @@ func (c *Config) getConnectionArgs(name string, addr string) (*incus.ConnectionA
 	}
 
 	// Server certificate
-	if util.PathExists(c.ServerCertPath(name)) {
-		content, err := os.ReadFile(c.ServerCertPath(name))
+	if c.hasFile(remote.Global, ServerCertFile(name)) {
+		content, _, err := c.readFile(remote.Global, ServerCertFile(name))
 		if err != nil {
 			return nil, err
 		}

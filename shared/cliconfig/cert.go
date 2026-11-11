@@ -11,31 +11,17 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/lxc/incus/v7/shared/logger"
 	localtls "github.com/lxc/incus/v7/shared/tls"
-	"github.com/lxc/incus/v7/shared/util"
 )
 
 // HasClientCertificate will return true if a client certificate has already been generated.
 func (c *Config) HasClientCertificate() bool {
-	certf := c.ConfigPath("client.crt")
-	keyf := c.ConfigPath("client.key")
-	if !util.PathExists(certf) || !util.PathExists(keyf) {
-		return false
-	}
-
-	return true
+	return c.HasFile("client.crt") && c.HasFile("client.key")
 }
 
 // HasRemoteClientCertificate will return true if a remote-specific client certificate is present.
 func (c *Config) HasRemoteClientCertificate(name string) bool {
-	certf := c.ConfigPath("clientcerts", fmt.Sprintf("%s.crt", name))
-	keyf := c.ConfigPath("clientcerts", fmt.Sprintf("%s.key", name))
-	if !util.PathExists(certf) || !util.PathExists(keyf) {
-		return false
-	}
-
-	return true
+	return c.HasFile(ClientCertFile(name, "crt")) && c.HasFile(ClientCertFile(name, "key"))
 }
 
 // GetClientCertificate returns the client certificate, key and CA (with optional remote name).
@@ -50,23 +36,19 @@ func (c *Config) GetClientCertificate(name string) (string, string, string, erro
 	var tlsClientKey string
 	var tlsClientCA string
 
-	// Certificate paths.
-	var pathClientCertificate string
-	var pathClientKey string
-	var pathClientCA string
+	// Certificate files.
+	fileClientCertificate := "client.crt"
+	fileClientKey := "client.key"
+	fileClientCA := "client.ca"
 
 	if c.HasRemoteClientCertificate(name) {
-		pathClientCertificate = c.ConfigPath("clientcerts", fmt.Sprintf("%s.crt", name))
-		pathClientKey = c.ConfigPath("clientcerts", fmt.Sprintf("%s.key", name))
-		pathClientCA = c.ConfigPath("clientcerts", fmt.Sprintf("%s.ca", name))
-	} else {
-		pathClientCertificate = c.ConfigPath("client.crt")
-		pathClientKey = c.ConfigPath("client.key")
-		pathClientCA = c.ConfigPath("client.ca")
+		fileClientCertificate = ClientCertFile(name, "crt")
+		fileClientKey = ClientCertFile(name, "key")
+		fileClientCA = ClientCertFile(name, "ca")
 	}
 
-	if util.PathExists(pathClientCertificate) {
-		content, err := os.ReadFile(pathClientCertificate)
+	if c.HasFile(fileClientCertificate) {
+		content, err := c.ReadFile(fileClientCertificate)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -75,8 +57,8 @@ func (c *Config) GetClientCertificate(name string) (string, string, string, erro
 	}
 
 	// Client CA
-	if util.PathExists(pathClientCA) {
-		content, err := os.ReadFile(pathClientCA)
+	if c.HasFile(fileClientCA) {
+		content, err := c.ReadFile(fileClientCA)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -85,13 +67,13 @@ func (c *Config) GetClientCertificate(name string) (string, string, string, erro
 	}
 
 	// Client key
-	if util.PathExists(pathClientKey) {
-		content, err := os.ReadFile(pathClientKey)
+	if c.HasFile(fileClientKey) {
+		content, err := c.ReadFile(fileClientKey)
 		if err != nil {
 			return "", "", "", err
 		}
 
-		content, err = c.DecryptClientKey(content, pathClientKey)
+		content, err = c.DecryptClientKey(content, c.ConfigPath(fileClientKey))
 		if err != nil {
 			return "", "", "", err
 		}
@@ -183,89 +165,46 @@ func (c *Config) GenerateClientCertificate() error {
 
 // CopyGlobalCert will copy global (system-wide) certificates to the user config path.
 func (c *Config) CopyGlobalCert(src string, dst string) error {
-	copyFile := func(oldPath string, newPath string, mode os.FileMode) error {
-		sourceFile, err := os.Open(oldPath)
+	copyFile := func(name string, newName string, mode os.FileMode) error {
+		if !c.hasFile(true, name) {
+			return nil
+		}
+
+		content, srcMode, err := c.readFile(true, name)
 		if err != nil {
 			return err
 		}
-
-		defer logger.WarnOnError(sourceFile.Close, "Failed to close file")
 
 		// Get the mode from the source file if not specified.
 		if mode == 0 {
-			fInfo, err := sourceFile.Stat()
-			if err != nil {
-				return err
-			}
-
-			mode = fInfo.Mode()
+			mode = srcMode
 		}
 
-		// Create new file.
-		newFile, err := os.Create(newPath)
-		if err != nil {
-			return err
-		}
-
-		defer logger.WarnOnError(newFile.Close, "Failed to close file")
-
-		// Apply the file mode.
-		err = newFile.Chmod(mode)
-		if err != nil {
-			return err
-		}
-
-		// Copy the content.
-		_, err = util.SafeCopy(newFile, sourceFile)
-		if err != nil {
-			return err
-		}
-
-		return nil
+		return c.WriteFile(newName, content, mode)
 	}
 
 	// Server certificate.
-	oldPath := c.GlobalConfigPath("servercerts", fmt.Sprintf("%s.crt", src))
-	if util.PathExists(oldPath) {
-		newPath := c.ConfigPath("servercerts", fmt.Sprintf("%s.crt", dst))
-
-		err := copyFile(oldPath, newPath, 0)
-		if err != nil {
-			return err
-		}
+	err := copyFile(ServerCertFile(src), ServerCertFile(dst), 0)
+	if err != nil {
+		return err
 	}
 
 	// Client certificate.
-	oldPath = c.GlobalConfigPath("clientcerts", fmt.Sprintf("%s.crt", src))
-	if util.PathExists(oldPath) {
-		newPath := c.ConfigPath("clientcerts", fmt.Sprintf("%s.crt", dst))
-
-		err := copyFile(oldPath, newPath, 0)
-		if err != nil {
-			return err
-		}
+	err = copyFile(ClientCertFile(src, "crt"), ClientCertFile(dst, "crt"), 0)
+	if err != nil {
+		return err
 	}
 
 	// Client key.
-	oldPath = c.GlobalConfigPath("clientcerts", fmt.Sprintf("%s.key", src))
-	if util.PathExists(oldPath) {
-		newPath := c.ConfigPath("clientcerts", fmt.Sprintf("%s.key", dst))
-
-		err := copyFile(oldPath, newPath, 0o600)
-		if err != nil {
-			return err
-		}
+	err = copyFile(ClientCertFile(src, "key"), ClientCertFile(dst, "key"), 0o600)
+	if err != nil {
+		return err
 	}
 
 	// Client CA.
-	oldPath = c.GlobalConfigPath("clientcerts", fmt.Sprintf("%s.ca", src))
-	if util.PathExists(oldPath) {
-		newPath := c.ConfigPath("clientcerts", fmt.Sprintf("%s.ca", dst))
-
-		err := copyFile(oldPath, newPath, 0)
-		if err != nil {
-			return err
-		}
+	err = copyFile(ClientCertFile(src, "ca"), ClientCertFile(dst, "ca"), 0)
+	if err != nil {
+		return err
 	}
 
 	return nil
