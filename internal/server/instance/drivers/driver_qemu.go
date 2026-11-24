@@ -14306,6 +14306,7 @@ func (d *qemu) version() (*version.DottedVersion, error) {
 // Metrics returns the metrics set for the instance.
 func (d *qemu) Metrics() (*metrics.MetricSet, error) {
 	if !d.IsRunning() {
+		qemuAgentWaitClear(d.id)
 		return nil, ErrInstanceIsStopped
 	}
 
@@ -14315,11 +14316,19 @@ func (d *qemu) Metrics() (*metrics.MetricSet, error) {
 			// Only fall back to host side data when the agent isn't running, mixing sources for the same
 			// VM would make the guest counters jump around and read as resets.
 			if errors.Is(err, errQemuAgentOffline) || isMonitorGoneError(err) {
+				// After a live migration or daemon restart the agent reports again shortly, so skip the VM
+				// meanwhile rather than switch to host side counters, which restart from zero in a new QEMU.
+				if errors.Is(err, errQemuAgentOffline) && d.agentMetricsPending() {
+					return nil, ErrInstanceMetricsPending
+				}
+
 				return d.getQemuMetricsOrStopped()
 			}
 
 			return nil, fmt.Errorf("Could not get VM metrics from agent: %w", err)
 		}
+
+		qemuAgentWaitClear(d.id)
 
 		return agentMetrics, nil
 	}

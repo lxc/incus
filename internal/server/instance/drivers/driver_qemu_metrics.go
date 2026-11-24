@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/drivers/qemudefault"
 	"github.com/lxc/incus/v7/internal/server/instance/drivers/qmp"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
@@ -63,6 +66,59 @@ func (d *qemu) getQemuMetrics() (*metrics.MetricSet, error) {
 	}
 
 	return metricSet, nil
+}
+
+// qemuAgentMetricsTimeout is how long a VM is left out of the metrics waiting for its agent (paused VM, agent gone).
+const qemuAgentMetricsTimeout = 30 * time.Second
+
+// qemuAgentWaitState is when a QEMU process started waiting for its agent.
+type qemuAgentWaitState struct {
+	pid   int
+	since time.Time
+}
+
+// qemuAgentWait tracks, by instance ID, the QEMU processes whose metrics are waiting for the agent.
+var (
+	qemuAgentWait   = map[int]qemuAgentWaitState{}
+	qemuAgentWaitMu sync.Mutex
+)
+
+// qemuAgentWaitPending reports whether the QEMU process is still within its wait, which restarts for a new process.
+func qemuAgentWaitPending(id int, pid int, now time.Time) bool {
+	qemuAgentWaitMu.Lock()
+	defer qemuAgentWaitMu.Unlock()
+
+	wait, ok := qemuAgentWait[id]
+	if !ok || wait.pid != pid {
+		wait = qemuAgentWaitState{pid: pid, since: now}
+		qemuAgentWait[id] = wait
+	}
+
+	return now.Sub(wait.since) < qemuAgentMetricsTimeout
+}
+
+// qemuAgentWaitClear forgets the instance's wait for its agent.
+func qemuAgentWaitClear(id int) {
+	qemuAgentWaitMu.Lock()
+	defer qemuAgentWaitMu.Unlock()
+
+	delete(qemuAgentWait, id)
+}
+
+// agentMetricsPending reports whether the VM should be left out of the metrics while its agent reconnects.
+func (d *qemu) agentMetricsPending() bool {
+	// Only wait for an agent that was last seen running.
+	if d.LocalConfig()["volatile.last_state.agent"] != instance.AgentStateStarted {
+		qemuAgentWaitClear(d.id)
+		return false
+	}
+
+	pid, err := d.pid()
+	if err != nil || pid == 0 {
+		return false
+	}
+
+	return qemuAgentWaitPending(d.id, pid, time.Now())
 }
 
 // getQemuNetworkMetrics reads the host side counters of every NIC without instantiating the devices.
