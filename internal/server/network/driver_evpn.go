@@ -226,7 +226,8 @@ func (n *evpn) remove(config map[string]string) error {
 		return fmt.Errorf("Failed removing VLAN %s: %w", config["vxlan.vlan"], err)
 	}
 
-	err = runBridge("", "vni", "del", "dev", dev, "vni", config["vxlan.vni"])
+	// "delete" in full: iproute2 before 6.x (Ubuntu 24.04) doesn't take "del" for VNIs.
+	err = runBridge("", "vni", "delete", "dev", dev, "vni", config["vxlan.vni"])
 	if err != nil {
 		return fmt.Errorf("Failed removing VNI %s: %w", config["vxlan.vni"], err)
 	}
