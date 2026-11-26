@@ -17,6 +17,8 @@ var drivers = map[string]func() Network{
 	"ovn":      func() Network { return &ovn{} },
 	"physical": func() Network { return &physical{} },
 	"routed":   func() Network { return &routed{} },
+	"vtep":     func() Network { return &vtep{} },
+	"evpn":     func() Network { return &evpn{} },
 }
 
 // ProjectNetwork is a composite type of project name and network name.
