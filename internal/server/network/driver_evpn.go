@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,6 +117,11 @@ func (n *evpn) siblings(vtepName string) (map[string]map[string]string, error) {
 
 			_, info, _, err := tx.GetNetworkInAnyState(ctx, api.ProjectDefaultName, name)
 			if err != nil {
+				// A network created or deleted in the meantime.
+				if api.StatusErrorCheck(err, http.StatusNotFound) {
+					continue
+				}
+
 				return err
 			}
 
