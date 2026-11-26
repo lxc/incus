@@ -189,7 +189,7 @@ func (n *evpn) apply(config map[string]string) error {
 		return errors.New("No VLAN allocated yet")
 	}
 
-	err := runBridge("exists", "vni", "add", "dev", dev, "vni", config["vxlan.vni"])
+	err := runBridge("File exists", "vni", "add", "dev", dev, "vni", config["vxlan.vni"])
 	if err != nil {
 		return fmt.Errorf("Failed adding VNI %s: %w", config["vxlan.vni"], err)
 	}
@@ -199,7 +199,8 @@ func (n *evpn) apply(config map[string]string) error {
 		return fmt.Errorf("Failed adding VLAN %s: %w", config["vxlan.vlan"], err)
 	}
 
-	err = runBridge("", "vlan", "add", "dev", dev, "vid", config["vxlan.vlan"], "tunnel_info", "id", config["vxlan.vni"])
+	// An existing mapping (after a restart of Incus) is reported as "File exists".
+	err = runBridge("File exists", "vlan", "add", "dev", dev, "vid", config["vxlan.vlan"], "tunnel_info", "id", config["vxlan.vni"])
 	if err != nil {
 		return fmt.Errorf("Failed mapping VLAN %s to VNI %s: %w", config["vxlan.vlan"], config["vxlan.vni"], err)
 	}
