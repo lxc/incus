@@ -214,6 +214,9 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 	return false, ""
 }
 
+// maxIssuerIntermediates is the number of intermediate certificates that CheckTrustStateIssuer accepts from a client.
+const maxIssuerIntermediates = 5
+
 // CheckTrustStateIssuer checks whether the first certificate in the chain was issued by a CA certificate from
 // the trust store and returns the fingerprint of that trust store entry (the closest one in the chain).
 func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x509.Certificate, networkCert *localtls.CertInfo) (bool, string) {
@@ -234,8 +237,21 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 		}
 	}
 
+	// The chain is not verified yet, so bound the number of signature checks it can cause.
+	if len(chain)-1 > maxIssuerIntermediates {
+		return false, ""
+	}
+
+	// Only keep a single candidate per issuer name.
 	intermediates := x509.NewCertPool()
+	subjects := make(map[string]struct{}, len(chain)-1)
 	for _, cert := range chain[1:] {
+		_, ok := subjects[string(cert.RawSubject)]
+		if ok {
+			continue
+		}
+
+		subjects[string(cert.RawSubject)] = struct{}{}
 		intermediates.AddCert(cert)
 	}
 
@@ -246,6 +262,14 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 	for fingerprint, v := range trustedCerts {
 		// Only CA certificates can vouch for other certificates.
 		if !v.BasicConstraintsValid || !v.IsCA {
+			continue
+		}
+
+		// Skip path building, with keys picked by the client, unless this CA issued one of the certificates.
+		issued := slices.ContainsFunc(chain, func(cert *x509.Certificate) bool {
+			return bytes.Equal(cert.RawIssuer, v.RawSubject) && cert.CheckSignatureFrom(&v) == nil
+		})
+		if !issued {
 			continue
 		}
 

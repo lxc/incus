@@ -95,6 +95,7 @@ To do so, copy the client certificate to the server and register it using [`incu
 Instead of adding every client certificate, you can add a CA certificate to the trust store.
 Any client certificate issued by that CA is then trusted as if the CA entry itself had been presented: the client is identified by the fingerprint of the CA entry and inherits its type, restrictions and projects.
 The client must present any intermediate certificate between its own certificate and the trusted CA, and its certificate must allow the `clientAuth` extended key usage if it specifies any.
+At most five intermediate certificates are accepted and only the first one presented for a given subject is considered.
 
 This makes it possible to use short-lived client certificates issued by an internal PKI without updating the trust store on every renewal.
 Revocation lists aren't consulted for such certificates, so remove the CA entry from the trust store to revoke all the certificates it issued.
