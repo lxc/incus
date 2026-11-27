@@ -118,11 +118,26 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 	}
 
 	srcPath := unixDeviceSourcePath(m)
+	srcDevPath := srcPath
+	srcType := ""
+
+	// When nested, hold on to the source so that what gets checked is what gets bind-mounted.
+	if s.OS.RunningInUserNS {
+		// Has to use unix.O_PATH to not open the device itself.
+		f, err := os.OpenFile(srcPath, unix.O_PATH|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return nil, fmt.Errorf("Failed opening source path %q: %w", srcPath, err)
+		}
+
+		defer func() { _ = f.Close() }()
+
+		srcDevPath = fmt.Sprintf("/proc/self/fd/%d", f.Fd())
+	}
 
 	// Get the major/minor of the device we want to create.
 	if m["major"] == "" && m["minor"] == "" {
 		// If no major and minor are set, use those from the device on the host.
-		_, d.Major, d.Minor, err = unixDeviceAttributes(srcPath)
+		srcType, d.Major, d.Minor, err = unixDeviceAttributes(srcDevPath)
 		if err != nil {
 			return nil, fmt.Errorf("Failed to get device attributes for %s: %w", srcPath, err)
 		}
@@ -235,6 +250,11 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 			}
 		}
 	} else {
+		// The source itself is what the instance gets, so it must be a device of the expected type.
+		if srcType != d.Type {
+			return nil, fmt.Errorf("Source path %q isn't a device of the expected type", srcPath)
+		}
+
 		f, err := os.Create(devPath)
 		if err != nil {
 			return nil, err
@@ -242,7 +262,7 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 
 		_ = f.Close()
 
-		err = DiskMount(srcPath, devPath, false, "", nil, "none")
+		err = DiskMount(srcDevPath, devPath, false, "", nil, "none")
 		if err != nil {
 			return nil, err
 		}
