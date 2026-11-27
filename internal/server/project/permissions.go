@@ -1459,15 +1459,37 @@ func allowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, ins
 }
 
 // checkRestrictedVolumeConfig returns an error if a restricted project attempts to set
-// low-level volume options that are passed to filesystem tooling running as root.
+// low-level volume options that are passed to filesystem or storage tooling running as root.
 // Such projects may only use the pool's configured default or keep the volume's current value.
 func checkRestrictedVolumeConfig(tx *db.ClusterTx, info *projectInfo, poolName string, config map[string]string, currentConfig map[string]string) error {
 	if !util.IsTrue(info.Project.Config["restricted"]) {
 		return nil
 	}
 
-	value := config["block.create_options"]
-	if value == "" || value == currentConfig["block.create_options"] {
+	// Find the low-level options being changed.
+	changed := map[string]string{}
+	for key, value := range config {
+		if key != "block.create_options" && !strings.HasPrefix(key, "linstor.raw.") {
+			continue
+		}
+
+		currentValue, ok := currentConfig[key]
+		if (ok && value == currentValue) || (key == "block.create_options" && value == "") {
+			continue
+		}
+
+		changed[key] = value
+	}
+
+	// Raw LINSTOR properties can't be removed either.
+	for key := range currentConfig {
+		_, ok := config[key]
+		if !ok && strings.HasPrefix(key, "linstor.raw.") {
+			changed[key] = ""
+		}
+	}
+
+	if len(changed) == 0 {
 		return nil
 	}
 
@@ -1476,16 +1498,18 @@ func checkRestrictedVolumeConfig(tx *db.ClusterTx, info *projectInfo, poolName s
 		return err
 	}
 
-	if value != pool.Config["volume.block.create_options"] {
-		return errors.New(`Storage volume option "block.create_options" cannot be set in a restricted project`)
+	for key, value := range changed {
+		if value == "" || value != pool.Config["volume."+key] {
+			return fmt.Errorf("Storage volume option %q cannot be set in a restricted project", key)
+		}
 	}
 
 	return nil
 }
 
 // AllowVolumeConfig returns an error if any project-specific restriction is
-// violated by the effective config of a volume being created.
-func AllowVolumeConfig(tx *db.ClusterTx, projectName string, poolName string, config map[string]string) error {
+// violated by the effective config of a volume being created or updated.
+func AllowVolumeConfig(tx *db.ClusterTx, projectName string, poolName string, config map[string]string, currentConfig map[string]string) error {
 	info, err := fetchProject(tx, projectName, true)
 	if err != nil {
 		return err
@@ -1495,7 +1519,7 @@ func AllowVolumeConfig(tx *db.ClusterTx, projectName string, poolName string, co
 		return nil
 	}
 
-	return checkRestrictedVolumeConfig(tx, info, poolName, config, nil)
+	return checkRestrictedVolumeConfig(tx, info, poolName, config, currentConfig)
 }
 
 // hasDiskLimit returns whether the project sets limits.disk or a pool-specific disk limit.

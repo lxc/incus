@@ -2600,6 +2600,14 @@ func storagePoolVolumePut(d *Daemon, r *http.Request) response.Response {
 			}
 		}
 	case db.StoragePoolVolumeTypeContainer, db.StoragePoolVolumeTypeVM:
+		// Check if project restrictions are honored.
+		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+			return project.AllowVolumeConfig(tx, projectName, poolName, req.Config, dbVolume.Config)
+		})
+		if err != nil {
+			return response.SmartError(err)
+		}
+
 		inst, err := instance.LoadByProjectAndName(s, projectName, dbVolume.Name)
 		if err != nil {
 			return response.SmartError(err)
@@ -2772,6 +2780,14 @@ func storagePoolVolumePatch(d *Daemon, r *http.Request) response.Response {
 		if !ok {
 			req.Config[k] = v
 		}
+	}
+
+	// Possibly check if project limits are honored.
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return project.AllowVolumeUpdate(tx, projectName, poolName, volumeName, req, dbVolume.Config)
+	})
+	if err != nil {
+		return response.SmartError(err)
 	}
 
 	// Use an empty operation for this sync response to pass the requestor
