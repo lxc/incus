@@ -341,7 +341,9 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 	logCtx["protocol"] = details.Protocol
 
 	f.logger.Debug("Listing related objects for user", logCtx)
-	resp, err := f.client.ListObjects(ctx).Body(client.ClientListObjectsRequest{
+
+	// The ListObjects API silently caps its results (1000 by default), so use the streamed variant instead.
+	resp, err := f.client.StreamedListObjects(ctx).Body(client.ClientStreamedListObjectsRequest{
 		User:     ObjectUser(username).String(),
 		Relation: string(entitlement),
 		Type:     string(objectType),
@@ -350,10 +352,23 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 		return nil, fmt.Errorf("Failed to OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
 	}
 
-	objects := resp.GetObjects()
+	defer resp.Close()
+
+	objects := map[string]struct{}{}
+	for object := range resp.Objects {
+		objects[object.Object] = struct{}{}
+	}
+
+	// A failed stream also ends the list, so don't treat a partial one as complete.
+	err = <-resp.Errors
+	if err != nil {
+		return nil, fmt.Errorf("Failed to list OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
+	}
 
 	return func(object Object) bool {
-		return slices.Contains(objects, object.String())
+		_, ok := objects[object.String()]
+
+		return ok
 	}, nil
 }
 
