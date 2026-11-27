@@ -69,3 +69,29 @@ func Lock(ctx context.Context, lockName string) (UnlockFunc, error) {
 		}
 	}
 }
+
+// TryLock creates a named lock without blocking if it is already held.
+// On success it returns an unlock function, otherwise nil and the channel closed once the lock is released.
+func TryLock(lockName string) (UnlockFunc, chan struct{}) {
+	locksMutex.Lock()
+	defer locksMutex.Unlock()
+
+	waitCh, ok := locks[lockName]
+	if ok {
+		return nil, waitCh
+	}
+
+	waitCh = make(chan struct{})
+	locks[lockName] = waitCh
+
+	return func() {
+		locksMutex.Lock()
+		defer locksMutex.Unlock()
+
+		doneCh, ok := locks[lockName]
+		if ok {
+			close(doneCh)
+			delete(locks, lockName)
+		}
+	}, nil
+}
