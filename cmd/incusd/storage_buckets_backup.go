@@ -33,8 +33,9 @@ import (
 var storagePoolBucketBackupsCmd = APIEndpoint{
 	Path: "storage-pools/{poolName}/buckets/{bucketName}/backups",
 
+	// POST can return the backup directly, which includes the bucket's S3 keys.
 	Get:  APIEndpointAction{Handler: storagePoolBucketBackupsGet, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanView, "poolName", "bucketName", "location")},
-	Post: APIEndpointAction{Handler: storagePoolBucketBackupsPost, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanManageBackups, "poolName", "bucketName", "location")},
+	Post: APIEndpointAction{Handler: storagePoolBucketBackupsPost, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit, "poolName", "bucketName", "location")},
 }
 
 var storagePoolBucketBackupCmd = APIEndpoint{
@@ -48,7 +49,8 @@ var storagePoolBucketBackupCmd = APIEndpoint{
 var storagePoolBucketBackupsExportCmd = APIEndpoint{
 	Path: "storage-pools/{poolName}/buckets/{bucketName}/backups/{backupName}/export",
 
-	Get: APIEndpointAction{Handler: storagePoolBucketBackupExportGet, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanManageBackups, "poolName", "bucketName", "location")},
+	// Backups include the bucket's S3 keys.
+	Get: APIEndpointAction{Handler: storagePoolBucketBackupExportGet, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit, "poolName", "bucketName", "location")},
 }
 
 // swagger:operation GET /1.0/storage-pools/{poolName}/buckets/{bucketName}/backups storage storage_pool_buckets_backups_get
