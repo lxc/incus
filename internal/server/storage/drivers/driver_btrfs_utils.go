@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -111,6 +112,35 @@ func (d *btrfs) hasSubvolumes(path string) (bool, error) {
 	return stdout.Len() > 0, nil
 }
 
+// isSubvolumeBeneath checks that subPath is a subvolume reached from rootPath without following any symlink.
+func (d *btrfs) isSubvolumeBeneath(rootPath string, subPath string) bool {
+	rootFd, err := unix.Open(rootPath, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = unix.Close(rootFd) }()
+
+	fd, err := unix.Openat2(rootFd, subPath, &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = unix.Close(fd) }()
+
+	stat := unix.Stat_t{}
+	err = unix.Fstat(fd, &stat)
+	if err != nil {
+		return false
+	}
+
+	// Check if BTRFS_FIRST_FREE_OBJECTID is the inode number.
+	return stat.Ino == 256
+}
+
 func (d *btrfs) getSubvolumes(path string) ([]string, error) {
 	// Make sure the path has a trailing slash.
 	if !strings.HasSuffix(path, "/") {
@@ -161,7 +191,7 @@ func (d *btrfs) getSubvolumes(path string) ([]string, error) {
 			return nil, err
 		}
 
-		path = strings.TrimPrefix(path, poolMountPath+"/")
+		prefix := strings.TrimPrefix(path, poolMountPath+"/")
 		scanner := bufio.NewScanner(&stdout)
 		for scanner.Scan() {
 			fields := strings.Fields(scanner.Text())
@@ -170,11 +200,22 @@ func (d *btrfs) getSubvolumes(path string) ([]string, error) {
 				continue
 			}
 
-			if !strings.HasPrefix(fields[8], path) {
+			if !strings.HasPrefix(fields[8], prefix) {
 				continue
 			}
 
-			result = append(result, strings.TrimPrefix(fields[8], path))
+			subVolPath := strings.TrimPrefix(fields[8], prefix)
+
+			// Paths are printed unescaped, a line break in a directory name can forge an entry.
+			if subVolPath == "." || subVolPath != filepath.Clean(subVolPath) || slices.Contains(result, subVolPath) {
+				continue
+			}
+
+			if !d.isSubvolumeBeneath(path, subVolPath) {
+				continue
+			}
+
+			result = append(result, subVolPath)
 		}
 	}
 

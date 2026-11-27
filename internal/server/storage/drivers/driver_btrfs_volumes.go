@@ -2194,6 +2194,7 @@ func (d *btrfs) volumeSnapshotsSorted(vol Volume, op *operations.Operation) ([]s
 	var snapshotNames []string
 
 	snapshotPrefix := fmt.Sprintf("%s-snapshots/%s/", vol.volType, vol.name)
+	snapshotsPath := GetVolumeSnapshotDir(vol.pool, vol.volType, vol.name)
 	scanner := bufio.NewScanner(&stdout)
 
 	for scanner.Scan() {
@@ -2212,7 +2213,14 @@ func (d *btrfs) volumeSnapshotsSorted(vol Volume, op *operations.Operation) ([]s
 			continue
 		}
 
-		snapshotNames = append(snapshotNames, filepath.Base(fields[8]))
+		snapshotName := filepath.Base(fields[8])
+
+		// Paths are printed unescaped, a line break in a directory name can forge an entry.
+		if slices.Contains(snapshotNames, snapshotName) || !d.isSubvolumeBeneath(snapshotsPath, snapshotName) {
+			continue
+		}
+
+		snapshotNames = append(snapshotNames, snapshotName)
 	}
 
 	return snapshotNames, nil
