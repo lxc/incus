@@ -1829,6 +1829,9 @@ func (d *lxc) deviceDetachNIC(configCopy map[string]string, netIF []deviceConfig
 // If the mount DevPath is empty the mount action is treated as unmount.
 func (d *lxc) deviceHandleMounts(mounts []deviceConfig.MountEntryItem) error {
 	for _, mount := range mounts {
+		// The mount helpers refuse symlinks and "..", so only hand them a clean path.
+		targetPath := filepath.Join("/", mount.TargetPath)
+
 		if mount.DevPath != "" {
 			flags := 0
 
@@ -1853,13 +1856,13 @@ func (d *lxc) deviceHandleMounts(mounts []deviceConfig.MountEntryItem) error {
 			}
 
 			// Mount it into the container.
-			err := d.insertMount(mount.DevPath, mount.TargetPath, mount.FSType, flags, idmapType)
+			err := d.insertMount(mount.DevPath, targetPath, mount.FSType, flags, idmapType)
 			if err != nil {
 				return fmt.Errorf("Failed to add mount for device inside container: %s", err)
 			}
 		} else {
 			err := func() error {
-				relativeTargetPath := strings.TrimPrefix(mount.TargetPath, "/")
+				relativeTargetPath := strings.TrimPrefix(targetPath, "/")
 
 				// Connect to files API.
 				files, err := d.FileSFTP()
@@ -1871,13 +1874,13 @@ func (d *lxc) deviceHandleMounts(mounts []deviceConfig.MountEntryItem) error {
 
 				_, err = files.Lstat(relativeTargetPath)
 				if err == nil {
-					err := d.removeMount(mount.TargetPath)
+					err := d.removeMount(targetPath)
 					if err != nil {
 						return fmt.Errorf("Error unmounting the device path inside container: %s", err)
 					}
 
 					// Only remove mountpoints created in /dev.
-					if strings.HasPrefix(mount.TargetPath, "dev/") {
+					if strings.HasPrefix(relativeTargetPath, "dev/") {
 						err := files.Remove(relativeTargetPath)
 						if err != nil {
 							return err
@@ -9363,43 +9366,6 @@ func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID i
 	return nil
 }
 
-func (d *lxc) insertMountLXC(source, target, fstype string, flags int) error {
-	// Get the init PID
-	if d.InitPID() == -1 {
-		// Container isn't running
-		return errors.New("Can't insert mount into stopped container")
-	}
-
-	cname := project.Instance(d.Project().Name, d.Name())
-	configPath := filepath.Join(d.RunPath(), "lxc.conf")
-	if fstype == "" {
-		fstype = "none"
-	}
-
-	if !strings.HasPrefix(target, "/") {
-		target = "/" + target
-	}
-
-	_, err := subprocess.RunCommand(
-		d.state.OS.ExecPath,
-		"forkmount",
-		"lxc-mount",
-		"--",
-		cname,
-		d.state.OS.LxcPath,
-		configPath,
-		source,
-		target,
-		fstype,
-		fmt.Sprintf("%d", flags),
-	)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func (d *lxc) moveMount(source, target, fstype string, flags int, idmapType idmap.StorageType) error {
 	// Get the init PID
 	pid := d.InitPID()
@@ -9455,35 +9421,37 @@ func (d *lxc) insertMount(source, target, fstype string, flags int, idmapType id
 		return d.moveMount(source, target, fstype, flags, idmapType)
 	}
 
-	if idmapType == idmap.StorageTypeNone {
-		return d.insertMountLXC(source, target, fstype, flags)
-	}
-
 	return d.insertMountGo(source, target, fstype, flags, -1, idmapType, false)
 }
 
 func (d *lxc) removeMount(mount string) error {
 	// Get the init PID
-	if d.InitPID() == -1 {
+	pid := d.InitPID()
+	if pid == -1 {
 		// Container isn't running
 		return errors.New("Can't remove mount from stopped container")
 	}
 
-	configPath := filepath.Join(d.RunPath(), "lxc.conf")
-	cname := project.Instance(d.Project().Name, d.Name())
+	pidFdNr, pidFd, err := seccomp.MakePidFd(pid)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(pidFd.Close, "Failed to close PID fd")
 
 	if !strings.HasPrefix(mount, "/") {
 		mount = "/" + mount
 	}
 
-	_, err := subprocess.RunCommand(
+	_, err = subprocess.RunCommandInheritFds(
+		context.Background(),
+		[]*os.File{pidFd},
 		d.state.OS.ExecPath,
 		"forkmount",
-		"lxc-umount",
+		"go-umount",
 		"--",
-		cname,
-		d.state.OS.LxcPath,
-		configPath,
+		fmt.Sprintf("%d", pid),
+		fmt.Sprintf("%d", pidFdNr),
 		mount,
 	)
 	if err != nil {
