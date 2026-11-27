@@ -2809,12 +2809,17 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 		// Mount /run as a tmpfs if it isn't already mounted and the image's /run is empty.
 		if !slices.Contains(lxcMounts, "/run") {
 			runEmpty := true
-			runDir, err := rootfsRoot.Open("run")
+
+			// Only open a directory, anything else (such as a FIFO) could block.
+			runDir, err := rootfsRoot.OpenFile("run", os.O_RDONLY|unix.O_DIRECTORY, 0)
 			if err == nil {
 				names, _ := runDir.Readdirnames(1)
 				runEmpty = len(names) == 0
 
 				_ = runDir.Close()
+			} else if errors.Is(err, unix.ENOTDIR) {
+				// Can't mount over something that isn't a directory.
+				runEmpty = false
 			}
 
 			if runEmpty {
@@ -8137,10 +8142,22 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 					return nil
 				}
 
-				// Open the existing file
-				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
+				// Open the existing file (without blocking on a FIFO).
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC|unix.O_NONBLOCK, 0)
 				if err != nil {
 					return fmt.Errorf("Failed to create template file: %w", err)
+				}
+
+				// Only write to regular files.
+				targetInfo, err := w.Stat()
+				if err != nil {
+					_ = w.Close()
+					return fmt.Errorf("Failed to check template file: %w", err)
+				}
+
+				if !targetInfo.Mode().IsRegular() {
+					_ = w.Close()
+					return fmt.Errorf("Template target %q isn't a regular file", tplPath)
 				}
 			} else {
 				// UID and GID
