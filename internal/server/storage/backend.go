@@ -2224,7 +2224,7 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 		// If the driver supports optimized images then ensure the optimized image volume has been created
 		// for the images's fingerprint and that it matches the pool's current volume settings, and if not
 		// recreating using the pool's current volume settings.
-		err = b.ensureImageVolume(fingerprint, &vol, op)
+		err = b.ensureImageVolume(inst.Project().Name, fingerprint, &vol, op)
 		if err != nil {
 			return err
 		}
@@ -2684,7 +2684,7 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 
 				// Ensure if the image doesn't yet exist on a driver which supports
 				// optimized storage, then it gets created first.
-				err = b.ensureImageVolume(preFiller.Fingerprint, &vol, op)
+				err = b.ensureImageVolume(projectName, preFiller.Fingerprint, &vol, op)
 				if err != nil {
 					return err
 				}
@@ -4931,13 +4931,14 @@ func (b *backend) waitImageCloneSourceReady(imgVol drivers.Volume) error {
 // doesn't already exist. If the volume already exists then it is checked to ensure it matches the pools current
 // volume settings ("volume.size" and "block.filesystem" if applicable). If not the optimized volume is removed
 // and regenerated to apply the pool's current volume settings.
-func (b *backend) EnsureImage(fingerprint string, op *operations.Operation) error {
-	return b.ensureImageVolume(fingerprint, nil, op)
+// The image properties are taken from the image record of the project using the image.
+func (b *backend) EnsureImage(projectName string, fingerprint string, op *operations.Operation) error {
+	return b.ensureImageVolume(projectName, fingerprint, nil, op)
 }
 
 // ensureImageVolume is EnsureImage, bounding the unpack of a new image volume by instVol's size if supplied.
-func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume, op *operations.Operation) error {
-	l := b.logger.AddContext(logger.Ctx{"fingerprint": fingerprint})
+func (b *backend) ensureImageVolume(projectName string, fingerprint string, instVol *drivers.Volume, op *operations.Operation) error {
+	l := b.logger.AddContext(logger.Ctx{"project": projectName, "fingerprint": fingerprint})
 	l.Debug("EnsureImage started")
 	defer l.Debug("EnsureImage finished")
 
@@ -4962,7 +4963,7 @@ func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume,
 
 	// Retry when a concurrent creation on another cluster member was detected and waited out.
 	for range 5 {
-		retry, err := b.ensureImage(l, fingerprint, instVol, op)
+		retry, err := b.ensureImage(l, projectName, fingerprint, instVol, op)
 		if err != nil {
 			return err
 		}
@@ -4978,14 +4979,14 @@ func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume,
 // ensureImage performs a single EnsureImage attempt. It returns true when a concurrent image
 // volume creation by another cluster member was detected and waited out, meaning the attempt
 // should be retried.
-func (b *backend) ensureImage(l logger.Logger, fingerprint string, instVol *drivers.Volume, op *operations.Operation) (bool, error) {
+func (b *backend) ensureImage(l logger.Logger, projectName string, fingerprint string, instVol *drivers.Volume, op *operations.Operation) (bool, error) {
 	var image *api.Image
 
 	err := b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		var err error
 
-		// Load image info from database.
-		_, image, err = tx.GetImageFromAnyProject(ctx, fingerprint)
+		// Load image info from database (image properties are per-project).
+		image, err = imageGetForProject(ctx, tx, projectName, fingerprint)
 
 		return err
 	})
@@ -5216,6 +5217,28 @@ func (b *backend) ensureImage(l logger.Logger, fingerprint string, instVol *driv
 
 	reverter.Success()
 	return false, nil
+}
+
+// imageGetForProject returns the project's record of the image, falling back to another project's without its properties.
+func imageGetForProject(ctx context.Context, tx *db.ClusterTx, projectName string, fingerprint string) (*api.Image, error) {
+	_, image, err := tx.GetImage(ctx, fingerprint, cluster.ImageFilter{Project: &projectName})
+	if err == nil {
+		return image, nil
+	}
+
+	if !response.IsNotFoundError(err) {
+		return nil, err
+	}
+
+	_, image, err = tx.GetImageFromAnyProject(ctx, fingerprint)
+	if err != nil {
+		return nil, err
+	}
+
+	// Don't apply another project's image properties.
+	image.Properties = nil
+
+	return image, nil
 }
 
 // applyImageSizeHint applies the image's size hint to an image volume.

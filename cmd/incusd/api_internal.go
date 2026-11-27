@@ -271,7 +271,7 @@ func internalOptimizeImage(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(err)
 	}
 
-	err = imageCreateInPool(s, &req.Image, req.Pool)
+	err = imageCreateInPool(s, req.Image.Project, &req.Image, req.Pool)
 	if err != nil {
 		return response.SmartError(err)
 	}

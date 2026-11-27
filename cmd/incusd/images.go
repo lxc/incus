@@ -1171,7 +1171,7 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 // the image. No entry in the images database will be created. This implies that
 // imageCreateinPool() should only be called when an image already exists in the
 // database and hence has already a storage volume in at least one storage pool.
-func imageCreateInPool(s *state.State, info *api.Image, storagePool string) error {
+func imageCreateInPool(s *state.State, projectName string, info *api.Image, storagePool string) error {
 	if storagePool == "" {
 		return errors.New("No storage pool specified")
 	}
@@ -1181,7 +1181,7 @@ func imageCreateInPool(s *state.State, info *api.Image, storagePool string) erro
 		return err
 	}
 
-	err = pool.EnsureImage(info.Fingerprint, nil)
+	err = pool.EnsureImage(projectName, info.Fingerprint, nil)
 	if err != nil {
 		return err
 	}
