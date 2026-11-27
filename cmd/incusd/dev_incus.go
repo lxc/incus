@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -453,14 +452,7 @@ var errPIDNotInContainer = errors.New("pid not in container?")
 
 // readCmdline reads the start of a process command line, which the process itself controls.
 func readCmdline(pid int32) ([]byte, error) {
-	f, err := os.Open(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = f.Close() }()
-
-	return io.ReadAll(io.LimitReader(f, 16*1024))
+	return linux.GetProcessCmdline(int(pid))
 }
 
 // statusInOwnPIDNamespace checks whether a /proc/<pid>/status content is that of a process in our own PID namespace.
