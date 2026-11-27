@@ -840,8 +840,8 @@ func genericVFSBackupUnpack(d Driver, sysOS *sys.OS, vol Volume, snapshots []str
 				args = append(args, fmt.Sprintf("--strip-components=%d", len(srcParts)))
 			}
 
-			// Directory to unpack comes after other options.
-			args = append(args, srcPrefix)
+			// Directory to unpack comes after other options and must not be parsed as one.
+			args = append(args, "--", srcPrefix)
 
 			// Extract filesystem volume.
 			d.Logger().Debug(fmt.Sprintf("Unpacking %s filesystem volume", volTypeName), logger.Ctx{"source": srcPrefix, "target": mountPath, "args": fmt.Sprintf("%+v", args)})
