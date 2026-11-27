@@ -2352,6 +2352,10 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			}
 
 			for _, mount := range runConf.Mounts {
+				if mount.TargetPath == "" {
+					return "", nil, fmt.Errorf("Failed to setup device mount %q: %w", dev.Name(), errors.New("Missing mount target path"))
+				}
+
 				if slices.Contains(mount.Opts, "propagation") && !liblxc.RuntimeLiblxcVersionAtLeast(liblxc.Version(), 3, 0, 0) {
 					return "", nil, fmt.Errorf("Failed to setup device mount %q: %w", dev.Name(), errors.New("liblxc 3.0 is required for mount propagation configuration"))
 				}
