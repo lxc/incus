@@ -3929,7 +3929,7 @@ func (b *backend) CreateInstanceSnapshot(inst instance.Instance, src instance.In
 
 	// Lock this operation to ensure that the only one snapshot is made at the time.
 	// Other operations will wait for this one to finish.
-	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateInstanceSnapshot", b.name, volType, contentType, src.Name()))
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateInstanceSnapshot", b.name, volType, contentType, project.Instance(src.Project().Name, src.Name())))
 	if err != nil {
 		return err
 	}
@@ -4390,7 +4390,7 @@ func (b *backend) DeleteInstanceSnapshot(inst instance.Instance, cleanupDependen
 
 	// Lock this operation to ensure only one snapshot is deleted at a time.
 	// Other operations will wait until this one completes.
-	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("DeleteInstanceSnapshot", b.name, vol.Type(), vol.ContentType(), parentName))
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("DeleteInstanceSnapshot", b.name, vol.Type(), vol.ContentType(), parentStorageName))
 	if err != nil {
 		return err
 	}
