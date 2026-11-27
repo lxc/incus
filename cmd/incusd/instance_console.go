@@ -48,7 +48,10 @@ type consoleWs struct {
 	// map dynamic websocket connections to their associated console file
 	dynamic map[*websocket.Conn]*os.File
 
-	// locks needed to access the "conns" member
+	// set once the session has ended and its connections were closed
+	closed bool
+
+	// locks needed to access the "conns", "dynamic" and "closed" members
 	connsLock sync.Mutex
 
 	// channel to wait until all websockets are properly connected
@@ -69,6 +72,9 @@ type consoleWs struct {
 	// channel type (either console or vga)
 	protocol string
 }
+
+// errConsoleEnded is returned to websockets connecting after their session ended.
+var errConsoleEnded = errors.New("Console session has ended")
 
 func (s *consoleWs) metadata() any {
 	fds := jmap.Map{}
@@ -112,7 +118,15 @@ func (s *consoleWs) connectConsole(r *http.Request, w http.ResponseWriter) error
 				return err
 			}
 
+			// Don't let a connection outlive its session.
 			s.connsLock.Lock()
+			if s.closed {
+				s.connsLock.Unlock()
+				_ = conn.Close()
+
+				return errConsoleEnded
+			}
+
 			s.conns[fd] = conn
 			s.connsLock.Unlock()
 
@@ -159,7 +173,15 @@ func (s *consoleWs) connectVGA(r *http.Request, w http.ResponseWriter) error {
 		if fd == -1 {
 			logger.Debug("VGA control websocket connected")
 
+			// Don't let a connection outlive its session.
 			s.connsLock.Lock()
+			if s.closed {
+				s.connsLock.Unlock()
+				_ = conn.Close()
+
+				return errConsoleEnded
+			}
+
 			s.conns[fd] = conn
 			s.connsLock.Unlock()
 
@@ -175,6 +197,19 @@ func (s *consoleWs) connectVGA(r *http.Request, w http.ResponseWriter) error {
 			return err
 		}
 
+		// Record the channel before mirroring so that it can't outlive its session.
+		s.connsLock.Lock()
+		if s.closed {
+			s.connsLock.Unlock()
+			_ = conn.Close()
+			_ = console.Close()
+
+			return errConsoleEnded
+		}
+
+		s.dynamic[conn] = console
+		s.connsLock.Unlock()
+
 		// Mirror the console and websocket.
 		go func() {
 			l := logger.AddContext(logger.Ctx{"address": conn.RemoteAddr().String()})
@@ -189,10 +224,6 @@ func (s *consoleWs) connectVGA(r *http.Request, w http.ResponseWriter) error {
 			_ = conn.Close()
 			<-writeDone
 		}()
-
-		s.connsLock.Lock()
-		s.dynamic[conn] = console
-		s.connsLock.Unlock()
 
 		return nil
 	}
@@ -329,6 +360,7 @@ func (s *consoleWs) doConsole() error {
 	// Once this function ends ensure that any connected websockets are closed.
 	defer func() {
 		s.connsLock.Lock()
+		s.closed = true
 
 		consoleConn := s.conns[0]
 		ctrlConn := s.conns[-1]
@@ -393,11 +425,16 @@ func (s *consoleWs) doVGA() error {
 	s.connsLock.Unlock()
 	err := control.Close()
 
-	// Close all dynamic connections.
+	// Close all dynamic connections and mark the session as ended.
+	s.connsLock.Lock()
+	s.closed = true
+
 	for conn, console := range s.dynamic {
 		_ = conn.Close()
 		_ = console.Close()
 	}
+
+	s.connsLock.Unlock()
 
 	// Indicate to the control socket go routine to end if not already.
 	close(s.controlConnected)
@@ -417,11 +454,16 @@ func (s *consoleWs) cancel(*operations.Operation) error {
 
 	_ = conn.Close()
 
-	// Close all dynamic connections.
+	// Close all dynamic connections and mark the session as ended.
+	s.connsLock.Lock()
+	s.closed = true
+
 	for conn, console := range s.dynamic {
 		_ = conn.Close()
 		_ = console.Close()
 	}
+
+	s.connsLock.Unlock()
 
 	return nil
 }
