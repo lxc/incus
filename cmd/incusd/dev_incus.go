@@ -508,6 +508,20 @@ func readCmdline(pid int32) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, 16*1024))
 }
 
+// statusInOwnPIDNamespace checks whether a /proc/<pid>/status content is that of a process in our own PID namespace.
+func statusInOwnPIDNamespace(status string, pid int32) bool {
+	expected := fmt.Sprintf("NSpid:\t%d", pid)
+
+	// Match the whole line, the process controls its Name line.
+	for line := range strings.SplitSeq(status, "\n") {
+		if line == expected {
+			return true
+		}
+	}
+
+	return false
+}
+
 // devIncusNSCacheTTL is how long a PID namespace is remembered as belonging to a container.
 const devIncusNSCacheTTL = 30 * time.Second
 
@@ -605,7 +619,7 @@ func monitorNameForPid(pid int32) (string, error) {
 			return "", err
 		}
 
-		if strings.HasPrefix(string(cmdline), "[lxc monitor]") && strings.Contains(string(status), fmt.Sprintf("NSpid:	%d\n", pid)) {
+		if strings.HasPrefix(string(cmdline), "[lxc monitor]") && statusInOwnPIDNamespace(string(status), pid) {
 			// container names can't have spaces
 			parts := strings.Split(string(cmdline), " ")
 			return strings.TrimSuffix(parts[len(parts)-1], "\x00"), nil
