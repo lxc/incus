@@ -403,6 +403,12 @@ func (d *btrfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcDat
 	}
 
 	for _, copyOp := range copyOps {
+		// Later streams may have replaced it or a directory leading to it.
+		err = d.checkReceivedSubvolume(copyOp.src)
+		if err != nil {
+			return nil, nil, err
+		}
+
 		err = d.setSubvolumeReadonlyProperty(copyOp.src, false)
 		if err != nil {
 			return nil, nil, err
@@ -803,6 +809,12 @@ func (d *btrfs) createVolumeFromMigrationOptimized(vol Volume, conn io.ReadWrite
 
 	// Make all received subvolumes read-write and move them to their final destination
 	for _, op := range copyOps {
+		// Later streams may have replaced it or a directory leading to it.
+		err = d.checkReceivedSubvolume(op.src)
+		if err != nil {
+			return err
+		}
+
 		err = d.setSubvolumeReadonlyProperty(op.src, false)
 		if err != nil {
 			return err
