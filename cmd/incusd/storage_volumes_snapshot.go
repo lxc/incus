@@ -245,7 +245,7 @@ func storagePoolVolumeSnapshotsTypePost(d *Daemon, r *http.Request) response.Res
 			return nil
 		})
 
-		req.Name = fmt.Sprintf(renderedPattern, i)
+		req.Name = strings.Replace(renderedPattern, "%d", strconv.Itoa(i), 1)
 	} else if req.Name == "" && renderedPattern != pattern {
 		req.Name = renderedPattern
 	} else if req.Name != "" {
