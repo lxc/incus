@@ -26,6 +26,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
@@ -84,6 +85,9 @@ const consoleConnectTimeout = 10 * time.Second
 
 // errConsoleEnded is returned to websockets connecting after their session ended.
 var errConsoleEnded = errors.New("Console session has ended")
+
+// consoleScreenshotTimeout is how long the client gets to retrieve a screenshot.
+const consoleScreenshotTimeout = time.Minute
 
 func (s *consoleWs) metadata() any {
 	fds := jmap.Map{}
@@ -791,16 +795,26 @@ func instanceConsoleLogGet(d *Daemon, r *http.Request) response.Response {
 
 		var headers map[string]string
 		if consoleLogType == "vga" {
+			// Only keep one screenshot per instance so that unread ones can't pile up.
+			unlock, _ := locking.TryLock(fmt.Sprintf("ConsoleScreenshot_%d", inst.ID()))
+			if unlock == nil {
+				return response.Conflict(errors.New("A screenshot of this instance is already being retrieved"))
+			}
+
 			// QEMU opens the file by path, so use a per-request name in a directory only root can write to.
 			screenshotFile, err := os.CreateTemp(internalUtil.RunPath(), fmt.Sprintf("screenshot_%d_*", inst.ID()))
 			if err != nil {
+				unlock()
 				return response.SmartError(fmt.Errorf("Couldn't create screenshot file: %w", err))
 			}
 
 			ent.Cleanup = func() {
 				_ = screenshotFile.Close()
 				_ = os.Remove(screenshotFile.Name())
+				unlock()
 			}
+
+			ent.Timeout = consoleScreenshotTimeout
 
 			err = v.ConsoleScreenshot(screenshotFile)
 			if err != nil {
