@@ -62,24 +62,38 @@ func Connect(address string, networkCert *localtls.CertInfo, serverCert *localtl
 		if r != nil {
 			ctx := r.Context()
 
-			// Only a cluster member may relay requestor details; drop any copied from a client request.
-			if ctx.Value(request.CtxProtocol) != "cluster" {
-				for _, header := range request.ForwardedHeaders {
-					req.Header.Del(header)
+			// Requestor details are always rebuilt, drop any copied from the request.
+			for _, header := range request.ForwardedHeaders {
+				req.Header.Del(header)
+			}
+
+			usernameKey := request.CtxUsername
+			protocolKey := request.CtxProtocol
+			remoteAddr := r.RemoteAddr
+
+			// Keep the original requestor if the request was itself relayed by another member.
+			forwardedProtocol, ok := ctx.Value(request.CtxForwardedProtocol).(string)
+			if ok && forwardedProtocol != "" && ctx.Value(request.CtxProtocol) == "cluster" {
+				usernameKey = request.CtxForwardedUsername
+				protocolKey = request.CtxForwardedProtocol
+
+				remoteAddr, ok = ctx.Value(request.CtxForwardedAddress).(string)
+				if !ok {
+					remoteAddr = ""
 				}
 			}
 
-			val, ok := ctx.Value(request.CtxUsername).(string)
+			val, ok := ctx.Value(usernameKey).(string)
 			if ok {
 				req.Header.Add(request.HeaderForwardedUsername, val)
 			}
 
-			val, ok = ctx.Value(request.CtxProtocol).(string)
+			val, ok = ctx.Value(protocolKey).(string)
 			if ok {
 				req.Header.Add(request.HeaderForwardedProtocol, val)
 			}
 
-			req.Header.Add(request.HeaderForwardedAddress, r.RemoteAddr)
+			req.Header.Add(request.HeaderForwardedAddress, remoteAddr)
 		}
 
 		return nil, nil
