@@ -291,9 +291,25 @@ func (r *Route) Replace() error {
 
 // List lists matching routes.
 func (r *Route) List() ([]Route, error) {
-	route, err := r.netlinkRoute(routeQuery)
+	routes := []Route{}
+
+	err := r.ListIter(func(route Route) bool {
+		routes = append(routes, route)
+
+		return true
+	})
 	if err != nil {
 		return nil, err
+	}
+
+	return routes, nil
+}
+
+// ListIter passes each matching route to the given function until it returns false, without keeping them.
+func (r *Route) ListIter(f func(route Route) (cont bool)) error {
+	route, err := r.netlinkRoute(routeQuery)
+	if err != nil {
+		return err
 	}
 
 	filterMask := routeFilterMask(route)
@@ -303,14 +319,10 @@ func (r *Route) List() ([]Route, error) {
 		filterMask &^= netlink.RT_FILTER_OIF
 	}
 
-	netlinkRoutes, err := netlink.RouteListFiltered(route.Family, route, filterMask)
-	if err != nil {
-		return nil, fmt.Errorf("Failed to list routes matching %+v: %w", route, err)
-	}
+	// Only resolve each device once.
+	devNames := map[int]string{}
 
-	routes := make([]Route, 0, len(netlinkRoutes))
-
-	for _, netlinkRoute := range netlinkRoutes {
+	err = netlink.RouteListFilteredIter(route.Family, route, filterMask, func(netlinkRoute netlink.Route) (cont bool) {
 		var table string
 
 		switch netlinkRoute.Table {
@@ -327,13 +339,20 @@ func (r *Route) List() ([]Route, error) {
 		devName := r.DevName
 
 		if devName == "" && netlinkRoute.LinkIndex != 0 {
-			lnk, err := netlink.LinkByIndex(netlinkRoute.LinkIndex)
-			if err == nil {
-				devName = lnk.Attrs().Name
+			var ok bool
+
+			devName, ok = devNames[netlinkRoute.LinkIndex]
+			if !ok {
+				lnk, err := netlink.LinkByIndex(netlinkRoute.LinkIndex)
+				if err == nil {
+					devName = lnk.Attrs().Name
+				}
+
+				devNames[netlinkRoute.LinkIndex] = devName
 			}
 		}
 
-		routes = append(routes, Route{
+		return f(Route{
 			DevName: devName,
 			Route:   netlinkRoute.Dst,
 			Src:     netlinkRoute.Src,
@@ -344,7 +363,10 @@ func (r *Route) List() ([]Route, error) {
 			Proto:   netlinkRoute.Protocol.String(),
 			Family:  Family(netlinkRoute.Family),
 		})
+	})
+	if err != nil {
+		return fmt.Errorf("Failed to list routes matching %+v: %w", route, err)
 	}
 
-	return routes, nil
+	return nil
 }
