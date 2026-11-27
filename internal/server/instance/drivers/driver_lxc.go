@@ -4933,8 +4933,10 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 
 	defer op.Done(nil)
 
-	// Clean things up.
-	d.cleanup()
+	// Clean things up (a snapshot's paths are nested in those of its instance).
+	if !d.IsSnapshot() {
+		d.cleanup()
+	}
 
 	pool, err := storagePools.LoadByInstance(d.state, d)
 	if err != nil {
@@ -5009,25 +5011,28 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 		return fmt.Errorf("Failed renaming instance: %w", err)
 	}
 
-	// Rename the logging path.
-	newFullName := project.Instance(d.Project().Name, d.Name())
-	_ = os.RemoveAll(internalUtil.LogPath(newFullName))
-	if util.PathExists(d.LogPath()) {
-		err := os.Rename(d.LogPath(), internalUtil.LogPath(newFullName))
-		if err != nil {
-			d.logger.Error("Failed renaming instance", ctxMap)
-			return fmt.Errorf("Failed renaming instance: %w", err)
+	// Move the host-side paths (a snapshot has none of its own).
+	if !d.IsSnapshot() {
+		// Rename the logging path.
+		newFullName := project.Instance(d.Project().Name, d.Name())
+		_ = os.RemoveAll(internalUtil.LogPath(newFullName))
+		if util.PathExists(d.LogPath()) {
+			err := os.Rename(d.LogPath(), internalUtil.LogPath(newFullName))
+			if err != nil {
+				d.logger.Error("Failed renaming instance", ctxMap)
+				return fmt.Errorf("Failed renaming instance: %w", err)
+			}
 		}
-	}
 
-	// Rename the runtime path.
-	newFullName = project.Instance(d.Project().Name, d.Name())
-	_ = os.RemoveAll(internalUtil.RunPath(newFullName))
-	if util.PathExists(d.RunPath()) {
-		err := os.Rename(d.RunPath(), internalUtil.RunPath(newFullName))
-		if err != nil {
-			d.logger.Error("Failed renaming instance", ctxMap)
-			return fmt.Errorf("Failed renaming instance: %w", err)
+		// Rename the runtime path.
+		newFullName = project.Instance(d.Project().Name, d.Name())
+		_ = os.RemoveAll(internalUtil.RunPath(newFullName))
+		if util.PathExists(d.RunPath()) {
+			err := os.Rename(d.RunPath(), internalUtil.RunPath(newFullName))
+			if err != nil {
+				d.logger.Error("Failed renaming instance", ctxMap)
+				return fmt.Errorf("Failed renaming instance: %w", err)
+			}
 		}
 	}
 
@@ -9335,7 +9340,7 @@ func (d *lxc) removeUnixDevices() error {
 
 		// Unmount bind mounts left behind by a failed restore before removing their mountpoints.
 		devicePath := filepath.Join(d.DevicesPath(), f.Name())
-		err := unix.Unmount(devicePath, 0)
+		err := unix.Unmount(devicePath, unix.UMOUNT_NOFOLLOW)
 		if err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOENT) {
 			errs = append(errs, fmt.Errorf("Failed unmounting unix device %q: %w", devicePath, err))
 			continue
@@ -9509,7 +9514,7 @@ func (d *lxc) removeDiskDevices() error {
 		}
 
 		// Always try to unmount the host side
-		_ = unix.Unmount(filepath.Join(d.DevicesPath(), f.Name()), unix.MNT_DETACH)
+		_ = unix.Unmount(filepath.Join(d.DevicesPath(), f.Name()), unix.MNT_DETACH|unix.UMOUNT_NOFOLLOW)
 
 		// Remove the entry
 		diskPath := filepath.Join(d.DevicesPath(), f.Name())
