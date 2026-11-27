@@ -15,19 +15,18 @@ import (
 
 func authenticateAgentCert(s *state.State, r *http.Request) (bool, instance.Instance, error) {
 	var vsockID int
-	trusted := false
 
 	_, err := fmt.Sscanf(r.RemoteAddr, "vm(%d)", &vsockID)
 	if err != nil {
 		return false, nil, err
 	}
 
-	var clusterInst *cluster.Instance
+	var clusterInsts []cluster.Instance
 
 	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		var err error
 
-		clusterInst, err = tx.GetLocalInstanceWithVsockID(ctx, vsockID)
+		clusterInsts, err = tx.GetLocalInstancesWithVsockID(ctx, vsockID)
 		if err != nil {
 			return err
 		}
@@ -38,15 +37,27 @@ func authenticateAgentCert(s *state.State, r *http.Request) (bool, instance.Inst
 		return false, nil, err
 	}
 
-	inst, err := instance.LoadByProjectAndName(s, clusterInst.Project, clusterInst.Name)
-	if err != nil {
-		return false, nil, err
+	if len(r.TLS.PeerCertificates) == 0 {
+		return false, nil, nil
 	}
 
-	agentCert := inst.(instance.VM).AgentCertificate()
+	for _, clusterInst := range clusterInsts {
+		inst, err := instance.LoadByProjectAndName(s, clusterInst.Project, clusterInst.Name)
+		if err != nil {
+			return false, nil, err
+		}
 
-	if len(r.TLS.PeerCertificates) > 0 {
-		trusted, _ = localUtil.CheckTrustState(*r.TLS.PeerCertificates[0], map[string]x509.Certificate{"0": *agentCert}, nil, false)
+		// Only a running instance can hold the vsock ID, other records are left from a previous start.
+		if inst.InitPID() <= 0 {
+			continue
+		}
+
+		agentCert := inst.(instance.VM).AgentCertificate()
+		if agentCert == nil {
+			continue
+		}
+
+		trusted, _ := localUtil.CheckTrustState(*r.TLS.PeerCertificates[0], map[string]x509.Certificate{"0": *agentCert}, nil, false)
 		if trusted {
 			return true, inst, nil
 		}
