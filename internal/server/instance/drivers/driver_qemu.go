@@ -9350,17 +9350,19 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 	changedConfig := []string{}
 	for key := range oldExpandedConfig {
 		if oldExpandedConfig[key] != d.expandedConfig[key] {
-			if !slices.Contains(changedConfig, key) {
-				changedConfig = append(changedConfig, key)
-			}
+			changedConfig = append(changedConfig, key)
 		}
 	}
 
 	for key := range d.expandedConfig {
-		if oldExpandedConfig[key] != d.expandedConfig[key] {
-			if !slices.Contains(changedConfig, key) {
-				changedConfig = append(changedConfig, key)
-			}
+		// Keys present in the old config were handled above.
+		_, ok := oldExpandedConfig[key]
+		if ok {
+			continue
+		}
+
+		if d.expandedConfig[key] != "" {
+			changedConfig = append(changedConfig, key)
 		}
 	}
 
