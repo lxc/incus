@@ -63,7 +63,13 @@ func (c *cmdDaemon) run(cmd *cobra.Command, args []string) error {
 
 	// Connect.
 	logger.Debug("Connecting to the daemon")
-	client, err := incus.ConnectIncusUnix("", nil)
+	socketPath, socketProject := incus.ResolveUnixSocket("")
+	if socketProject != "" {
+		// Without a daemon socket, the lookup returns our own socket.
+		return errors.New("Unable to connect to the daemon: Daemon socket not found")
+	}
+
+	client, err := incus.ConnectIncusUnix(socketPath, nil)
 	if err != nil {
 		return fmt.Errorf("Unable to connect to the daemon: %w", err)
 	}
