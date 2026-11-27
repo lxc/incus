@@ -950,7 +950,7 @@ func getSourceImageFromInstanceSource(ctx context.Context, s *state.State, tx *d
 	// As its possible for a remote cached image to have its profiles modified after download.
 	if source.Server != "" {
 		for _, architecture := range s.OS.Architectures {
-			cachedFingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, source.Server, source.Protocol, *imageRef, instType, architecture)
+			cachedFingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, projectName, source.Server, source.Protocol, *imageRef, instType, architecture)
 			if err == nil && cachedFingerprint != sourceImageHash {
 				sourceImageHash = cachedFingerprint
 				break
