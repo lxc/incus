@@ -25,7 +25,6 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/ip"
 	"github.com/lxc/incus/v7/internal/server/network"
-	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/warnings"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
@@ -669,18 +668,15 @@ func (d *proxy) stopNATMonitor() {
 }
 
 func (d *proxy) setupProxyProcInfo() (*proxyProcInfo, error) {
-	cname := project.Instance(d.inst.Project().Name, d.inst.Name())
-	cc, err := instance.NewLXCContainer(cname, d.state.OS.LxcPath)
-	if err != nil {
-		return nil, err
+	c, ok := d.inst.(instance.Container)
+	if !ok {
+		return nil, errors.New("Instance is not a container")
 	}
 
-	defer logger.WarnOnError(cc.Release, "Failed to release container")
-
-	containerPid := strconv.Itoa(cc.InitPid())
+	containerPid := strconv.Itoa(c.InitPID())
 	daemonPid := strconv.Itoa(os.Getpid())
 
-	cPidFd, err := cc.InitPidFd()
+	cPidFd, err := c.InitPidFd()
 	if err != nil {
 		return nil, err
 	}
