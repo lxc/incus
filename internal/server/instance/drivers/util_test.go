@@ -105,3 +105,19 @@ func TestQcow2L2CacheSize(t *testing.T) {
 	// Unknown geometry gives no size.
 	require.Equal(t, int64(0), qcow2L2CacheSize(gib, 0, false, gib))
 }
+
+// Test qemuBitmapCheckLimits.
+func TestQemuBitmapCheckLimits(t *testing.T) {
+	// QEMU's default granularity and anything from the minimum up are accepted.
+	require.NoError(t, qemuBitmapCheckLimits("root", 0, 0))
+	require.NoError(t, qemuBitmapCheckLimits("root", qemuBitmapMinGranularity, 0))
+	require.NoError(t, qemuBitmapCheckLimits("root", 65536, qemuBitmapMaxPerDisk-1))
+
+	// Finer bitmaps are refused, QEMU would accept them down to 512 bytes.
+	require.Error(t, qemuBitmapCheckLimits("root", 512, 0))
+	require.Error(t, qemuBitmapCheckLimits("root", qemuBitmapMinGranularity/2, 0))
+
+	// A full disk takes no more bitmaps.
+	require.Error(t, qemuBitmapCheckLimits("root", 0, qemuBitmapMaxPerDisk))
+	require.Error(t, qemuBitmapCheckLimits("root", 65536, qemuBitmapMaxPerDisk+1))
+}
