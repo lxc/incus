@@ -15,6 +15,7 @@ import (
 	"github.com/lxc/incus/v6/internal/server/db/cluster"
 	"github.com/lxc/incus/v6/internal/server/device"
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
+	"github.com/lxc/incus/v6/internal/server/device/nictype"
 	"github.com/lxc/incus/v6/internal/server/instance"
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v6/internal/server/project"
@@ -76,9 +77,8 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 	// Validate the changed devices against the local instances before saving, as a change an
 	// instance refuses would otherwise stay recorded without being applied.
 	for _, inst := range insts {
-		if inst.Node != "" && inst.Node != s.ServerName {
-			continue
-		}
+		// Only OVN NICs can be validated for instances on other members.
+		remote := inst.Node != "" && inst.Node != s.ServerName
 
 		newProfiles := make([]api.Profile, 0, len(inst.Profiles))
 		for _, profile := range inst.Profiles {
@@ -97,6 +97,13 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 		for name, conf := range newDevices {
 			if maps.Equal(oldDevices[name], conf) {
 				continue
+			}
+
+			if remote {
+				nicType, err := nictype.NICType(s, inst.Project, conf)
+				if err != nil || nicType != "ovn" {
+					continue
+				}
 			}
 
 			if loaded == nil {

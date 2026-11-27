@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 
@@ -17,7 +18,9 @@ import (
 	"github.com/lxc/incus/v6/internal/server/db/cluster"
 	"github.com/lxc/incus/v6/internal/server/db/operationtype"
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
+	"github.com/lxc/incus/v6/internal/server/device/nictype"
 	"github.com/lxc/incus/v6/internal/server/instance"
+	"github.com/lxc/incus/v6/internal/server/network"
 	"github.com/lxc/incus/v6/internal/server/operations"
 	projecthelpers "github.com/lxc/incus/v6/internal/server/project"
 	"github.com/lxc/incus/v6/internal/server/request"
@@ -28,6 +31,7 @@ import (
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/osarch"
 	"github.com/lxc/incus/v6/shared/revert"
+	"github.com/lxc/incus/v6/shared/util"
 )
 
 // swagger:operation PUT /1.0/instances/{name} instances instance_put
@@ -226,6 +230,64 @@ func instancePut(d *Daemon, r *http.Request) response.Response {
 	return operations.OperationResponse(op)
 }
 
+// snapshotRestoreCheckRoutes checks that the OVN external routes a restore brings back aren't used by another instance.
+func snapshotRestoreCheckRoutes(s *state.State, inst instance.Instance, source instance.Instance) error {
+	oldDevices := inst.ExpandedDevices()
+
+	for name, dev := range source.ExpandedDevices() {
+		// A device the restore leaves as is can't add a conflict.
+		if maps.Equal(oldDevices[name], dev) {
+			continue
+		}
+
+		nicType, err := nictype.NICType(s, inst.Project().Name, dev)
+		if err != nil || nicType != "ovn" {
+			continue
+		}
+
+		var routes []*net.IPNet
+		for _, key := range []string{"ipv4.routes.external", "ipv6.routes.external"} {
+			if dev[key] == "" {
+				continue
+			}
+
+			routes, err = network.SubnetParseAppend(routes, util.SplitNTrimSpace(dev[key], ",", -1, false)...)
+			if err != nil {
+				return fmt.Errorf("Device validation failed for %q: %w", name, err)
+			}
+		}
+
+		if len(routes) == 0 {
+			continue
+		}
+
+		networkProjectName, _, err := projecthelpers.NetworkProjectForName(s.DB.Cluster, inst.Project().Name, dev["network"])
+		if err != nil {
+			return fmt.Errorf("Failed loading network project name: %w", err)
+		}
+
+		n, err := network.LoadByName(s, networkProjectName, dev["network"])
+		if err != nil {
+			return fmt.Errorf("Failed loading network %q: %w", dev["network"], err)
+		}
+
+		ovnNet, ok := n.(interface {
+			InstanceDevicePortValidateExternalRoutes(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalRoutes []*net.IPNet) error
+		})
+		if !ok {
+			continue
+		}
+
+		// The restore replaces all of the instance's NICs, so none of the current ones is a conflict.
+		err = ovnNet.InstanceDevicePortValidateExternalRoutes(inst.Project(), inst, "", routes)
+		if err != nil {
+			return fmt.Errorf("Device validation failed for %q: %w", name, err)
+		}
+	}
+
+	return nil
+}
+
 func instanceSnapRestore(s *state.State, projectName string, name string, snap string, stateful bool, diskOnly bool, op *operations.Operation) error {
 	// normalize snapshot name
 	if !internalInstance.IsSnapshot(snap) {
@@ -277,6 +339,11 @@ func instanceSnapRestore(s *state.State, projectName string, name string, snap s
 	// Snapshot devices aren't validated on creation, so validate them before applying them to the instance.
 	if !diskOnly {
 		err = instance.ValidDevices(s, inst.Project(), inst.Type(), source.LocalDevices(), nil)
+		if err != nil {
+			return fmt.Errorf("Invalid devices: %w", err)
+		}
+
+		err = snapshotRestoreCheckRoutes(s, inst, source)
 		if err != nil {
 			return fmt.Errorf("Invalid devices: %w", err)
 		}
