@@ -9,6 +9,7 @@ package seccomp
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <linux/seccomp.h>
 #include <linux/types.h>
 #include <linux/kdev_t.h>
@@ -270,11 +271,48 @@ static int seccomp_notify_id_valid(int notify_fd, __u64 id)
 	return 0;
 }
 
+#ifndef CAP_BPF
+#define CAP_BPF 39
+#endif
+
+// Load a device cgroup program with just the CAP_BPF and CAP_NET_ADMIN it needs.
+// CAP_PERFMON or CAP_SYS_ADMIN would allow the program to read kernel memory.
+static int bpf_prog_load_restricted(union bpf_attr *attr, size_t size, bool *caps_lost)
+{
+	struct __user_cap_header_struct hdr = {
+		.version = _LINUX_CAPABILITY_VERSION_3,
+	};
+	struct __user_cap_data_struct caps[_LINUX_CAPABILITY_U32S_3] = {},
+				      load_caps[_LINUX_CAPABILITY_U32S_3];
+	int fd, saved_errno;
+
+	if (syscall(__NR_capget, &hdr, caps))
+		return -1;
+
+	// The two capabilities each live in a word of their own.
+	memcpy(load_caps, caps, sizeof(caps));
+	load_caps[CAP_TO_INDEX(CAP_NET_ADMIN)].effective &= CAP_TO_MASK(CAP_NET_ADMIN);
+	load_caps[CAP_TO_INDEX(CAP_BPF)].effective &= CAP_TO_MASK(CAP_BPF);
+
+	if (syscall(__NR_capset, &hdr, load_caps))
+		return -1;
+
+	fd = bpf(BPF_PROG_LOAD, attr, size);
+	saved_errno = errno;
+
+	// The caller must not reuse this thread if it can't get its capabilities back.
+	if (syscall(__NR_capset, &hdr, caps))
+		*caps_lost = true;
+
+	errno = saved_errno;
+	return fd;
+}
+
 static int handle_bpf_syscall(pid_t pid_target, int notify_fd, int mem_fd,
 			      int tgid, struct seccomp_notify_proxy_msg *msg,
 			      struct seccomp_notif *req, struct seccomp_notif_resp *resp,
 			      int *bpf_cmd, int *bpf_prog_type, int *bpf_attach_type,
-			      unsigned int flags)
+			      bool *caps_lost, unsigned int flags)
 {
 	__do_close int pidfd = -EBADF, bpf_target_fd = -EBADF, bpf_attach_fd = -EBADF,
 		       bpf_prog_fd = -EBADF;
@@ -349,7 +387,15 @@ static int handle_bpf_syscall(pid_t pid_target, int notify_fd, int mem_fd,
 		if (ret != insn_size)
 			return -EIO;
 
-		memcpy(&new_attr, &attr, sizeof(attr));
+		// Only pass plain values, file descriptors and pointers would refer to our own process.
+		new_attr.prog_type		= attr.prog_type;
+		new_attr.insn_cnt		= attr.insn_cnt;
+		new_attr.log_level		= attr.log_level;
+		new_attr.log_size		= attr.log_size;
+		new_attr.kern_version		= attr.kern_version;
+		new_attr.prog_flags		= attr.prog_flags;
+		new_attr.expected_attach_type	= attr.expected_attach_type;
+		memcpy(new_attr.prog_name, attr.prog_name, sizeof(new_attr.prog_name));
 
 		if (attr.log_size > sizeof(log_buf))
 			new_attr.log_size = sizeof(log_buf);
@@ -362,7 +408,7 @@ static int handle_bpf_syscall(pid_t pid_target, int notify_fd, int mem_fd,
 
 		new_attr.insns		= ptr_to_u64(insn);
 		new_attr.license	= ptr_to_u64(license);
-		bpf_prog_fd = bpf(cmd, &new_attr, sizeof(new_attr));
+		bpf_prog_fd = bpf_prog_load_restricted(&new_attr, sizeof(new_attr), caps_lost);
 		if (bpf_prog_fd < 0) {
 			int saved_errno = errno;
 
@@ -2317,6 +2363,7 @@ func (srv *Server) HandleBpfSyscall(c Instance, siov *Iovec) int {
 	defer logger.Debug("Handling bpf syscall", ctx)
 	var bpfCmd, bpfProgType, bpfAttachType, tgid C.int
 	var flags C.uint
+	var capsLost C.bool
 
 	if util.IsFalseOrEmpty(c.ExpandedConfig()["security.syscalls.intercept.bpf.devices"]) {
 		ctx["syscall_continue"] = "true"
@@ -2338,8 +2385,7 @@ func (srv *Server) HandleBpfSyscall(c Instance, siov *Iovec) int {
 		}
 	}
 
-	// Locking to a thread shouldn't be necessary but it still makes me
-	// queezy that Go could just wander off to somewhere.
+	// Programs get loaded with reduced capabilities which are per thread.
 	runtime.LockOSThread()
 	ret := C.handle_bpf_syscall(
 		C.pid_t(siov.req.pid),
@@ -2351,8 +2397,17 @@ func (srv *Server) HandleBpfSyscall(c Instance, siov *Iovec) int {
 		siov.resp,
 		&bpfCmd,
 		&bpfProgType,
-		&bpfAttachType, flags)
-	runtime.UnlockOSThread()
+		&bpfAttachType,
+		&capsLost, flags,
+	)
+
+	if capsLost {
+		// Stay locked so Go terminates the thread rather than reusing it.
+		logger.Error("Failed to restore capabilities after loading bpf program", ctx)
+	} else {
+		runtime.UnlockOSThread()
+	}
+
 	ctx["bpf_cmd"] = fmt.Sprintf("%d", bpfCmd)
 	ctx["bpf_prog_type"] = fmt.Sprintf("%d", bpfProgType)
 	ctx["bpf_attach_type"] = fmt.Sprintf("%d", bpfAttachType)
