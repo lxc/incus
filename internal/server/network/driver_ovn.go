@@ -9999,9 +9999,12 @@ func (n *ovn) PeerCreate(peer api.NetworkPeersPost) error {
 		}
 
 		// The target may not exist yet when setting up a mutual peering, so only check it if it does.
-		targetNet, err := LoadByName(n.state, peer.TargetProject, peer.TargetNetwork)
-		if err == nil && targetNet.Config()["parent"] != "" {
-			return api.StatusErrorf(http.StatusBadRequest, "Target network %q is a child network, peer with %q instead", peer.TargetNetwork, targetNet.Config()["parent"])
+		// Don't reveal anything about the networks of other projects, those peerings just stay pending.
+		if peer.TargetProject == n.Project() {
+			targetNet, err := LoadByName(n.state, peer.TargetProject, peer.TargetNetwork)
+			if err == nil && targetNet.Type() == "ovn" && targetNet.Config()["parent"] != "" {
+				return api.StatusErrorf(http.StatusBadRequest, "Target network %q is a child network, peer with %q instead", peer.TargetNetwork, targetNet.Config()["parent"])
+			}
 		}
 
 	case "remote":
