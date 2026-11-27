@@ -575,6 +575,11 @@ func (d *zone) Content() (*strings.Builder, error) {
 
 						// Convert leases to usable PTR records.
 						for _, lease := range leases {
+							// Skip leases without a hostname (recorded as "*" by dnsmasq).
+							if lease.Hostname == "" || lease.Hostname == "*" {
+								continue
+							}
+
 							ip := net.ParseIP(lease.Address)
 
 							// Get the record.
@@ -595,6 +600,11 @@ func (d *zone) Content() (*strings.Builder, error) {
 
 					// Convert leases to usable records.
 					for _, lease := range leases {
+						// Skip leases without a hostname (recorded as "*" by dnsmasq).
+						if lease.Hostname == "" || lease.Hostname == "*" {
+							continue
+						}
+
 						ip := net.ParseIP(lease.Address)
 
 						// Get the record.
