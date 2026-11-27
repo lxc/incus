@@ -528,7 +528,8 @@ func (d *nicSRIOV) findParent() (string, error) {
 		network.SRIOVVirtualFunctionMutex.Lock()
 		for _, port := range nic.Ports {
 			// Skip any port that the project isn't allowed to use.
-			if !project.NetworkAllowed(d.inst.Project().Config, port.ID, false) {
+			instProject := d.inst.Project()
+			if !project.NetworkAllowed(&instProject, port.ID, false) {
 				d.logger.Debug("Skip port not allowed in project", logger.Ctx{"pci": nic.PCIAddress, "port": port.ID})
 				continue
 			}

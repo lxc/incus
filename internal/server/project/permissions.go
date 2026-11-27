@@ -1100,20 +1100,20 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 				// Check if the NIC's parent/network setting is allowed based on the
 				// restricted.devices.nic and restricted.networks.access settings.
 				if device["network"] != "" {
-					if !NetworkAllowed(project.Config, device["network"], true) {
+					if !NetworkAllowed(&project, device["network"], true) {
 						return errors.New("Network not allowed in project")
 					}
 				} else if device["parent"] != "" {
-					if !NetworkAllowed(project.Config, device["parent"], false) {
+					if !NetworkAllowed(&project, device["parent"], false) {
 						return errors.New("Network not allowed in project")
 					}
 				}
 
-				if device["failover"] != "" && !NetworkAllowed(project.Config, device["failover"], false) {
+				if device["failover"] != "" && !NetworkAllowed(&project, device["failover"], false) {
 					return errors.New("Failover network not allowed in project")
 				}
 
-				if device["vrf"] != "" && !NetworkAllowed(project.Config, device["vrf"], false) {
+				if device["vrf"] != "" && !NetworkAllowed(&project, device["vrf"], false) {
 					return errors.New("VRF not allowed in project")
 				}
 

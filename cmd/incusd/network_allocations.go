@@ -204,7 +204,7 @@ func networkAllocationsGet(d *Daemon, r *http.Request) response.Response {
 				continue
 			}
 
-			if !project.NetworkAllowed(p.Config, key.NetworkName, true) {
+			if !project.NetworkAllowed(&p, key.NetworkName, true) {
 				continue
 			}
 

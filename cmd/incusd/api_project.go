@@ -873,7 +873,7 @@ func projectChange(ctx context.Context, s *state.State, project *api.Project, re
 		}
 
 		// Prevent networks shared from the default project from conflicting with the project's own networks.
-		if util.IsTrue(req.Config["restricted"]) && util.IsTrue(req.Config["features.networks"]) && req.Config["restricted.networks.access"] != "" {
+		if project.Name != api.ProjectDefaultName && util.IsTrue(req.Config["restricted"]) && util.IsTrue(req.Config["features.networks"]) && req.Config["restricted.networks.access"] != "" {
 			networks, err := tx.GetNetworks(ctx, project.Name)
 			if err != nil {
 				return err
