@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 
@@ -93,6 +94,11 @@ func instancePut(d *Daemon, r *http.Request) response.Response {
 	err = json.NewDecoder(r.Body).Decode(&configRaw)
 	if err != nil {
 		return response.BadRequest(err)
+	}
+
+	// The project checks may add keys back.
+	if configRaw.Config == nil {
+		configRaw.Config = map[string]string{}
 	}
 
 	reverter := revert.New()
@@ -259,7 +265,7 @@ func instanceSnapRestore(s *state.State, projectName string, name string, snap s
 
 	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		return projecthelpers.AllowInstanceUpdate(tx, projectName, name, inst.ID(), api.InstancePut{
-			Config:   source.LocalConfig(),
+			Config:   maps.Clone(source.LocalConfig()),
 			Devices:  source.LocalDevices().CloneNative(),
 			Profiles: profiles,
 		})

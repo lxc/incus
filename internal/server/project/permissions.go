@@ -340,32 +340,13 @@ func checkRestrictionsOnVolatileConfig(project api.Project, instanceType instanc
 		return nil
 	}
 
-	// Checker for safe volatile keys.
-	isSafeKey := func(key string) bool {
-		if slices.Contains([]string{"volatile.apply_template", "volatile.base_image", "volatile.last_state.power"}, key) {
-			return true
-		}
-
-		if strings.HasPrefix(key, instance.ConfigVolatilePrefix) {
-			if strings.HasSuffix(key, ".apply_quota") {
-				return true
-			}
-
-			if strings.HasSuffix(key, ".hwaddr") && !strings.Contains(key, ".last_state.") {
-				return true
-			}
-		}
-
-		return false
-	}
-
 	for key, value := range config {
 		if !strings.HasPrefix(key, instance.ConfigVolatilePrefix) {
 			continue
 		}
 
 		// Allow given safe volatile keys to be set
-		if isSafeKey(key) {
+		if isSafeVolatileKey(key) {
 			continue
 		}
 
@@ -408,6 +389,55 @@ func StripRestrictedVolatileConfig(tx *db.ClusterTx, projectName string, instanc
 	}
 
 	return nil
+}
+
+// isSafeVolatileKey returns whether a volatile.* key may be set in restricted projects.
+func isSafeVolatileKey(key string) bool {
+	if slices.Contains([]string{"volatile.apply_template", "volatile.base_image", "volatile.last_state.power"}, key) {
+		return true
+	}
+
+	if strings.HasPrefix(key, instance.ConfigVolatilePrefix) {
+		if strings.HasSuffix(key, ".apply_quota") {
+			return true
+		}
+
+		if strings.HasSuffix(key, ".hwaddr") && !strings.Contains(key, ".last_state.") {
+			return true
+		}
+	}
+
+	return false
+}
+
+// Keep the unsafe volatile.* keys that an update leaves out, the server relies on them to release host resources.
+func keepRestrictedVolatileConfig(project api.Project, instanceType instancetype.Type, config, currentConfig map[string]string) {
+	if config == nil || util.IsFalseOrEmpty(project.Config["restricted"]) {
+		return
+	}
+
+	var restrictedLowLevel string
+	switch instanceType {
+	case instancetype.Container:
+		restrictedLowLevel = "restricted.containers.lowlevel"
+	case instancetype.VM:
+		restrictedLowLevel = "restricted.virtual-machines.lowlevel"
+	}
+
+	if project.Config[restrictedLowLevel] == "allow" {
+		return
+	}
+
+	for key, value := range currentConfig {
+		if !strings.HasPrefix(key, instance.ConfigVolatilePrefix) || isSafeVolatileKey(key) {
+			continue
+		}
+
+		_, ok := config[key]
+		if !ok {
+			config[key] = value
+		}
+	}
 }
 
 // AllowBucketCreation returns an error if the project's storage pool restrictions forbid the pool.
@@ -1162,6 +1192,7 @@ func isVMLowLevelOptionForbidden(key string) bool {
 // AllowInstanceUpdate returns an error if any project-specific limit or
 // restriction is violated when updating an existing instance.
 // The check fails if the name no longer belongs to the instance with the given ID.
+// Unsafe volatile.* keys missing from req.Config are added back in restricted projects.
 func AllowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, instanceID int, req api.InstancePut) error {
 	// The checks below use the type of the named instance, so it must be the one being updated.
 	id, err := tx.GetInstanceID(context.Background(), projectName, instanceName)
@@ -1208,6 +1239,8 @@ func AllowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, ins
 	if err != nil {
 		return err
 	}
+
+	keepRestrictedVolatileConfig(info.Project, instType, req.Config, currentConfig)
 
 	// Special case restriction checks on volatile.* keys, since we want to
 	// detect if they were changed or added.
