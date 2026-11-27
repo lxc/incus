@@ -1196,6 +1196,11 @@ func (d *nicOVN) findRepresentorPort(volatile map[string]string) (string, error)
 
 // Stop is run when the device is removed from the instance.
 func (d *nicOVN) Stop() (*deviceConfig.RunConfig, error) {
+	// Ignore detached NICs.
+	if !util.IsTrueOrEmpty(d.config["attached"]) {
+		return &deviceConfig.RunConfig{}, nil
+	}
+
 	runConf := deviceConfig.RunConfig{
 		PostHooks: []func() error{d.postStop},
 	}
@@ -1487,8 +1492,8 @@ func (d *nicOVN) State() (*api.InstanceStateNetwork, error) {
 
 // Register sets up anything needed on startup.
 func (d *nicOVN) Register() error {
-	// Skip when not using a managed network.
-	if d.config["network"] == "" {
+	// Skip when detached or not using a managed network.
+	if d.config["network"] == "" || !util.IsTrueOrEmpty(d.config["attached"]) {
 		return nil
 	}
 

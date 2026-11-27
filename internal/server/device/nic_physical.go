@@ -436,6 +436,11 @@ func (d *nicPhysical) startVMUSB(name string) (*deviceConfig.RunConfig, error) {
 
 // Stop is run when the device is removed from the instance.
 func (d *nicPhysical) Stop() (*deviceConfig.RunConfig, error) {
+	// Ignore detached NICs.
+	if !util.IsTrueOrEmpty(d.config["attached"]) {
+		return &deviceConfig.RunConfig{}, nil
+	}
+
 	// Handle the case where the parent is a bridge.
 	isParentBridge := util.PathExists(fmt.Sprintf("/sys/class/net/%s/bridge", d.config["parent"]))
 	if isParentBridge {
@@ -506,7 +511,8 @@ func (d *nicPhysical) postStop() error {
 		if err != nil {
 			return err
 		}
-	} else if d.inst.Type() == instancetype.Container {
+	} else if d.inst.Type() == instancetype.Container && v["host_name"] != "" {
+		// Only restore the parent interface if it was handed to the instance.
 		hostName := network.GetHostDevice(d.config["parent"], d.config["vlan"])
 
 		// This will delete the parent interface if we created it for VLAN parent.
