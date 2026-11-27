@@ -8976,7 +8976,7 @@ func (d *qemu) Rename(newName string, applyTemplateTrigger bool) error {
 	// Move the host-side paths (a snapshot has none of its own).
 	if !d.IsSnapshot() {
 		// Rename the logging path.
-		newFullName := project.Instance(d.Project().Name, d.Name())
+		newFullName := project.Instance(d.Project().Name, newName)
 		_ = os.RemoveAll(internalUtil.LogPath(newFullName))
 		if util.PathExists(d.LogPath()) {
 			err := os.Rename(d.LogPath(), internalUtil.LogPath(newFullName))
@@ -8987,7 +8987,6 @@ func (d *qemu) Rename(newName string, applyTemplateTrigger bool) error {
 		}
 
 		// Rename the runtime path.
-		newFullName = project.Instance(d.Project().Name, d.Name())
 		_ = os.RemoveAll(internalUtil.RunPath(newFullName))
 		if util.PathExists(d.RunPath()) {
 			err := os.Rename(d.RunPath(), internalUtil.RunPath(newFullName))
