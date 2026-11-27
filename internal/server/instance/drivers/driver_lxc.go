@@ -3752,9 +3752,9 @@ func (d *lxc) Rebuild(img *api.Image, op *operations.Operation) error {
 // exit so the container's cgroup can be fully cleaned up.
 func (d *lxc) stopDHCPClient() {
 	networkPath := filepath.Join(d.Path(), "network")
-	pidPath := filepath.Join(networkPath, "dhcp.pid")
 
-	dhcpPIDStr, err := readRegularFileInRoot(networkPath, "dhcp.pid")
+	// The network directory itself can't be trusted either.
+	dhcpPIDStr, err := readRegularFileInRoot(d.Path(), "network/dhcp.pid")
 	if err != nil {
 		return
 	}
@@ -3786,7 +3786,13 @@ func (d *lxc) stopDHCPClient() {
 	fds := []unix.PollFd{{Fd: int32(pidFd.Fd()), Events: unix.POLLIN}}
 	_, _ = unix.Poll(fds, 5000)
 
-	_ = os.Remove(pidPath)
+	instRoot, err := os.OpenRoot(d.Path())
+	if err != nil {
+		return
+	}
+
+	_ = instRoot.Remove("network/dhcp.pid")
+	_ = instRoot.Close()
 }
 
 // onStopNS is triggered by LXC's stop hook once a container is shutdown but before the container's
