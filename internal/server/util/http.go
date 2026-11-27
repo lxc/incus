@@ -298,6 +298,9 @@ func IsJSONRequest(r *http.Request) bool {
 	return false
 }
 
+// maxJwtTokenSize is the longest token that CheckJwtToken parses, signed tokens are well below it.
+const maxJwtTokenSize = 8192
+
 // CheckJwtToken checks whether the given request has JWT token that is valid and
 // signed with client certificate from the trusted certificates.
 // Returns whether or not the token is valid, the fingerprint of the certificate and the certificate.
@@ -320,6 +323,11 @@ func CheckJwtToken(r *http.Request, trustedCerts map[string]x509.Certificate) (b
 
 	// Return if no token found.
 	if tokenString == "" {
+		return false, "", nil
+	}
+
+	// The token isn't authenticated yet and parsing it takes many times its size in memory.
+	if len(tokenString) > maxJwtTokenSize {
 		return false, "", nil
 	}
 

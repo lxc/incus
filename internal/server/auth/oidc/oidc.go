@@ -24,6 +24,9 @@ import (
 	"github.com/lxc/incus/v6/shared/util"
 )
 
+// maxTokenSize is the longest access or ID token that the verifier parses.
+const maxTokenSize = 64 * 1024
+
 // Verifier holds all information needed to verify an access token offline.
 type Verifier struct {
 	accessTokenVerifier *op.AccessTokenVerifier
@@ -302,6 +305,11 @@ func (o *Verifier) Callback(w http.ResponseWriter, r *http.Request) {
 // VerifyAccessToken is a wrapper around op.VerifyAccessToken which avoids having to deal with Go generics elsewhere. It validates the access token (issuer, signature and expiration).
 func (o *Verifier) VerifyAccessToken(ctx context.Context, r *http.Request, token string) (*oidc.AccessTokenClaims, error) {
 	var err error
+
+	// The token isn't authenticated yet and parsing it takes many times its size in memory.
+	if len(token) > maxTokenSize {
+		return nil, errors.New("OIDC token is too long")
+	}
 
 	if o.accessTokenVerifier == nil {
 		o.accessTokenVerifier, err = getAccessTokenVerifier(o.issuer)
