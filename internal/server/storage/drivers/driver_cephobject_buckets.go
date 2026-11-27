@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -212,6 +214,21 @@ func (d *cephobject) bucketKeyRadosgwAccessRole(roleName string) (string, error)
 	}
 
 	return "", api.StatusErrorf(http.StatusBadRequest, "Invalid bucket key role")
+}
+
+// ValidateBucketKey validates the supplied bucket key config.
+func (d *cephobject) ValidateBucketKey(keyName string, creds S3Credentials, roleName string) error {
+	err := d.common.ValidateBucketKey(keyName, creds, roleName)
+	if err != nil {
+		return err
+	}
+
+	// The credentials are handed to radosgw-admin through CEPH_ARGS which is split on spaces.
+	if strings.ContainsFunc(creds.AccessKey, unicode.IsSpace) || strings.ContainsFunc(creds.SecretKey, unicode.IsSpace) {
+		return api.StatusErrorf(http.StatusBadRequest, "Bucket key credentials cannot contain whitespace")
+	}
+
+	return nil
 }
 
 // CreateBucket creates a new bucket.

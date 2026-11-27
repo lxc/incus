@@ -3,10 +3,13 @@ package drivers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lxc/incus/v6/internal/linux"
 	"github.com/lxc/incus/v6/shared/api"
@@ -16,6 +19,11 @@ import (
 
 // radosgwadmin wrapper around radosgw-admin command.
 func (d *cephobject) radosgwadmin(ctx context.Context, args ...string) (string, error) {
+	return d.radosgwadminWithSecrets(ctx, nil, args...)
+}
+
+// radosgwadminWithSecrets runs radosgw-admin with secretArgs kept off its command line.
+func (d *cephobject) radosgwadminWithSecrets(ctx context.Context, secretArgs []string, args ...string) (string, error) {
 	_, ok := ctx.Deadline()
 	if !ok {
 		// Set default timeout of 30s if no deadline context provided.
@@ -27,7 +35,29 @@ func (d *cephobject) radosgwadmin(ctx context.Context, args ...string) (string, 
 	cmd := []string{"radosgw-admin", "--cluster", d.config["cephobject.cluster_name"], "--id", d.config["cephobject.user.name"]}
 	cmd = append(cmd, args...)
 
-	return subprocess.RunCommandContext(ctx, cmd[0], cmd[1:]...)
+	var env []string
+	if len(secretArgs) > 0 {
+		// Ceph tools split CEPH_ARGS on spaces and have no way to quote them.
+		for _, arg := range secretArgs {
+			if strings.ContainsFunc(arg, unicode.IsSpace) {
+				return "", errors.New("Secret radosgw-admin arguments cannot contain whitespace")
+			}
+		}
+
+		// The command line is readable by every local user, the environment isn't.
+		cephArgs := strings.Join(secretArgs, " ")
+
+		curCephArgs := os.Getenv("CEPH_ARGS")
+		if curCephArgs != "" {
+			cephArgs += " " + curCephArgs
+		}
+
+		env = append(os.Environ(), "CEPH_ARGS="+cephArgs)
+	}
+
+	stdout, _, err := subprocess.RunCommandSplit(ctx, env, nil, cmd[0], cmd[1:]...)
+
+	return stdout, err
 }
 
 // radosgwadminGetUser returns credentials for an existing radosgw user (and its sub users).
@@ -142,19 +172,22 @@ func (d *cephobject) radosgwadminSubUserAdd(ctx context.Context, user string, su
 
 	args := []string{"subuser", "create", "--uid", user, "--key-type", "s3", "--subuser", subuser, "--access", accessRole}
 
+	// Supplied credentials must not show up in the process list.
+	var secretArgs []string
+
 	if accessKey == "" {
 		args = append(args, "--gen-access-key")
 	} else {
-		args = append(args, "--access-key", accessKey)
+		secretArgs = append(secretArgs, "--access-key="+accessKey)
 	}
 
 	if secretKey == "" {
 		args = append(args, "--gen-secret")
 	} else {
-		args = append(args, "--secret", secretKey)
+		secretArgs = append(secretArgs, "--secret="+secretKey)
 	}
 
-	out, err := d.radosgwadmin(ctx, args...)
+	out, err := d.radosgwadminWithSecrets(ctx, secretArgs, args...)
 	if err != nil {
 		return nil, err
 	}
