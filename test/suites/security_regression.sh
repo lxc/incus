@@ -2328,7 +2328,7 @@ EOF
         false
     fi
 
-    if ! printf '%s\n' "${out}" | grep -qF "Invalid image fingerprint"; then
+    if ! printf '%s\n' "${out}" | grep -qE "Invalid image fingerprint|Invalid Incus-Image-Hash header"; then
         echo "FAIL: a server-supplied traversal image hash was not rejected" >&2
         printf '  got: %s\n' "${out}" >&2
         rm -f "${victim}" "${ready}"
