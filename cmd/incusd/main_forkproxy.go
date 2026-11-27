@@ -275,6 +275,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/network"
 	_ "github.com/lxc/incus/v7/shared/cgo" // Used by cgo
 	"github.com/lxc/incus/v7/shared/logger"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 const forkproxyUDSSockFDNum int = C.FORKPROXY_UDS_SOCK_FD_NUM
@@ -796,7 +797,7 @@ func (c *cmdForkproxy) run(cmd *cobra.Command, args []string) error {
 				continue
 			}
 
-			err := listenerInstance(epFd, lAddr, cAddr, curFd, srcConn, args[11] == "true")
+			err := listenerInstance(epFd, lAddr, cAddr, curFd, srcConn, util.IsTrue(args[11]))
 			if err != nil {
 				proxyWarn("Failed to prepare new listener instance: %v", err)
 			}
