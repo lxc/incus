@@ -1556,13 +1556,19 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 			}
 		}
 
-		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			imgID, _, err := tx.GetImageByFingerprintPrefix(ctx, info.Fingerprint, dbCluster.ImageFilter{Project: &projectName})
-			if err != nil {
-				return fmt.Errorf("Fetch image %q: %w", info.Fingerprint, err)
-			}
+		var imgID int
 
-			for _, alias := range req.Aliases {
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			imgID, _, err = tx.GetImageByFingerprintPrefix(ctx, info.Fingerprint, dbCluster.ImageFilter{Project: &projectName})
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("Fetch image %q: %w", info.Fingerprint, err)
+		}
+
+		// Use one transaction per alias so that a long list doesn't hold the database.
+		for _, alias := range req.Aliases {
+			err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 				_, _, err := tx.GetImageAlias(ctx, projectName, alias.Name, true)
 				if !response.IsNotFoundError(err) {
 					if err != nil {
@@ -1577,19 +1583,19 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 					return fmt.Errorf("Add new image alias to the database: %w", err)
 				}
 
-				// Add the image alias to the authorizer.
-				err = s.Authorizer.AddImageAlias(ctx, projectName, alias.Name)
-				if err != nil {
-					logger.Error("Failed to add image alias to authorizer", logger.Ctx{"name": alias.Name, "project": projectName, "error": err})
-				}
-
-				s.Events.SendLifecycle(projectName, lifecycle.ImageAliasCreated.Event(alias.Name, projectName, op.Requestor(), logger.Ctx{"target": info.Fingerprint}))
+				return nil
+			})
+			if err != nil {
+				return err
 			}
 
-			return nil
-		})
-		if err != nil {
-			return err
+			// Add the image alias to the authorizer.
+			err = s.Authorizer.AddImageAlias(s.ShutdownCtx, projectName, alias.Name)
+			if err != nil {
+				logger.Error("Failed to add image alias to authorizer", logger.Ctx{"name": alias.Name, "project": projectName, "error": err})
+			}
+
+			s.Events.SendLifecycle(projectName, lifecycle.ImageAliasCreated.Event(alias.Name, projectName, op.Requestor(), logger.Ctx{"target": info.Fingerprint}))
 		}
 
 		// Sync the images between each node in the cluster on demand
