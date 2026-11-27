@@ -796,23 +796,34 @@ func ovnRuleSubjectToOVNACLMatch(s *state.State, direction string, aclNameIDs ma
 		if validate.IsNetworkRange(subjectCriterion) == nil {
 			criterionParts := strings.SplitN(subjectCriterion, "-", 2)
 			if len(criterionParts) > 1 {
-				ip := net.ParseIP(criterionParts[0])
-				if ip != nil {
+				// Use the parsed addresses as OVN refuses IPv4-mapped ones in an ip4 match.
+				start := net.ParseIP(criterionParts[0])
+				end := net.ParseIP(criterionParts[1])
+				if start != nil && end != nil {
 					protocol := "ip4"
-					if ip.To4() == nil {
+					if start.To4() == nil {
 						protocol = "ip6"
 					}
 
-					fieldParts = append(fieldParts, fmt.Sprintf("(%s.%s >= %s && %s.%s <= %s)", protocol, direction, criterionParts[0], protocol, direction, criterionParts[1]))
+					fieldParts = append(fieldParts, fmt.Sprintf("(%s.%s >= %s && %s.%s <= %s)", protocol, direction, start.String(), protocol, direction, end.String()))
 				}
 			} else {
 				return "", false, false, nil, fmt.Errorf("Invalid IP range %q", subjectCriterion)
 			}
 		} else {
 			// Try parsing subject as single IP or CIDR.
+			// Use the parsed value as OVN refuses CIDRs with host bits set and IPv4-mapped addresses.
+			var subject string
+
 			ip := net.ParseIP(subjectCriterion)
-			if ip == nil {
-				ip, _, _ = net.ParseCIDR(subjectCriterion)
+			if ip != nil {
+				subject = ip.String()
+			} else {
+				_, ipNet, err := net.ParseCIDR(subjectCriterion)
+				if err == nil {
+					ip = ipNet.IP
+					subject = ipNet.String()
+				}
 			}
 
 			if ip != nil {
@@ -821,7 +832,7 @@ func ovnRuleSubjectToOVNACLMatch(s *state.State, direction string, aclNameIDs ma
 					protocol = "ip6"
 				}
 
-				fieldParts = append(fieldParts, fmt.Sprintf("%s.%s == %s", protocol, direction, subjectCriterion))
+				fieldParts = append(fieldParts, fmt.Sprintf("%s.%s == %s", protocol, direction, subject))
 			} else {
 				// If not valid IP subnet, check if subject is ACL name or network peer name.
 				var subjectPortSelector ovn.OVNPortGroup
