@@ -2827,9 +2827,19 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			return "", nil, err
 		}
 
-		err = os.MkdirAll(filepath.Join(d.RootfsPath(), "etc"), 0o755)
-		if err != nil && !os.IsExist(err) {
+		err = rootfsRoot.Mkdir("etc", 0o755)
+		if err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", nil, err
+		}
+
+		// Refuse an image-planted /etc that isn't a directory.
+		etcInfo, err := rootfsRoot.Lstat("etc")
+		if err != nil {
+			return "", nil, err
+		}
+
+		if !etcInfo.IsDir() {
+			return "", nil, errors.New("Invalid OCI container: /etc isn't a directory")
 		}
 
 		err = instRoot.WriteFile("network/hosts", fmt.Appendf(nil, `127.0.0.1   localhost
