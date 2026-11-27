@@ -399,8 +399,15 @@ func (n *ovn) getExternalSubnetInUse(uplinkNetworkName string) ([]externalSubnet
 		return nil, err
 	}
 
+	// Get static addresses of the NICs that are connected to our uplink directly.
+	uplinkNICAddresses, err := n.uplinkNICAddresses(uplinkNetworkName)
+	if err != nil {
+		return nil, err
+	}
+
 	externalSubnets = append(externalSubnets, ovnNetworkExternalSubnets...)
 	externalSubnets = append(externalSubnets, ovnNICExternalRoutes...)
+	externalSubnets = append(externalSubnets, uplinkNICAddresses...)
 
 	return externalSubnets, nil
 }
@@ -5768,6 +5775,41 @@ func (n *ovn) ovnNICExternalRoutes(ovnProjectNetworksWithOurUplink map[string][]
 	}
 
 	return externalRoutes, nil
+}
+
+// uplinkNICAddresses returns a list of the static addresses used by NICs connected directly to the uplink network.
+func (n *ovn) uplinkNICAddresses(uplinkNetworkName string) ([]externalSubnetUsage, error) {
+	nicAddresses := make([]externalSubnetUsage, 0)
+
+	// Uplink networks are always in the default project and are never OVN networks.
+	err := UsedByInstanceDevices(n.state, api.ProjectDefaultName, uplinkNetworkName, "", func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
+		for _, key := range []string{"ipv4.address", "ipv6.address"} {
+			// Routed and IPVLAN NICs accept a list of addresses.
+			for _, address := range util.SplitNTrimSpace(nicConfig[key], ",", -1, true) {
+				nicIP := net.ParseIP(address)
+				if nicIP == nil {
+					continue
+				}
+
+				nicAddresses = append(nicAddresses, externalSubnetUsage{
+					subnet:          IPToNet(nicIP),
+					networkProject:  api.ProjectDefaultName,
+					networkName:     uplinkNetworkName,
+					instanceProject: inst.Project,
+					instanceName:    inst.Name,
+					instanceDevice:  nicName,
+					usageType:       subnetUsageInstance,
+				})
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return nicAddresses, nil
 }
 
 // validateRouterForUplink checks the NIC external routes and listen addresses on our logical router against a new uplink.
