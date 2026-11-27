@@ -113,7 +113,13 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 
 	defer logger.WarnOnError(root.Close, "Failed to close file")
 
-	hardLinks := []uint64{}
+	// Inode numbers are only unique per device.
+	type inode struct {
+		dev uint64
+		ino uint64
+	}
+
+	hardLinks := []inode{}
 	convert := func(f *os.File, fi os.FileInfo) error {
 		p := f.Name()
 		fd := int(f.Fd())
@@ -128,11 +134,12 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 		}
 
 		if stat.Nlink >= 2 {
-			if slices.Contains(hardLinks, stat.Ino) {
+			ino := inode{dev: uint64(stat.Dev), ino: stat.Ino}
+			if slices.Contains(hardLinks, ino) {
 				return nil
 			}
 
-			hardLinks = append(hardLinks, stat.Ino)
+			hardLinks = append(hardLinks, ino)
 		}
 
 		uid := int64(stat.Uid)
