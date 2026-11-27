@@ -9409,7 +9409,7 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 	isRunning := d.IsRunning()
 
 	// Use the device interface to apply update changes.
-	err = d.devicesUpdate(d, removeDevices, addDevices, updateDevices, oldExpandedDevices, isRunning, userRequested)
+	rootDiskUpdate, err := d.devicesUpdate(d, removeDevices, addDevices, updateDevices, oldExpandedDevices, isRunning, userRequested)
 	if err != nil {
 		return err
 	}
@@ -9581,21 +9581,24 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 	d.ClearLimitsCPUNodes(changedConfig)
 
 	if d.architectureSupportsUEFI(d.architecture) && (slices.Contains(changedConfig, "security.secureboot") || slices.Contains(changedConfig, "security.csm")) {
-		// setupNvram() requires instance's config volume to be mounted.
-		// The easiest way to detect that is to check if instance is running.
-		// TODO: extend storage API to be able to check if volume is already mounted?
-		if !isRunning {
-			// Mount the instance's config volume.
-			_, err := d.mount()
-			if err != nil {
-				return err
+		// The instance gets unmounted again right away as its root disk can't be resized while in use.
+		err = func() error {
+			// setupNvram() requires instance's config volume to be mounted.
+			// The easiest way to detect that is to check if instance is running.
+			// TODO: extend storage API to be able to check if volume is already mounted?
+			if !isRunning {
+				// Mount the instance's config volume.
+				_, err := d.mount()
+				if err != nil {
+					return err
+				}
+
+				defer logger.WarnOnError(d.unmount, "Failed to unmount instance")
 			}
 
-			defer logger.WarnOnError(d.unmount, "Failed to unmount instance")
-		}
-
-		// Re-generate the NVRAM.
-		err = d.setupNvram()
+			// Re-generate the NVRAM.
+			return d.setupNvram()
+		}()
 		if err != nil {
 			return err
 		}
@@ -9607,6 +9610,12 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	// Update the root disk last as a resize can't be reverted if something else fails.
+	err = rootDiskUpdate()
+	if err != nil {
+		return err
 	}
 
 	// Finally, apply the changes to the database.
