@@ -305,7 +305,8 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 			return nil, err
 		}
 
-		_, err := util.SafeCopy(hash256, req.MetaFile)
+		// Only hash what gets returned, a failed attempt may have left more behind.
+		_, err := util.SafeCopy(hash256, io.LimitReader(req.MetaFile, resp.MetaSize))
 		if err != nil {
 			return nil, err
 		}
@@ -317,7 +318,7 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 			return nil, err
 		}
 
-		_, err := util.SafeCopy(hash256, req.RootfsFile)
+		_, err := util.SafeCopy(hash256, io.LimitReader(req.RootfsFile, resp.RootfsSize))
 		if err != nil {
 			return nil, err
 		}
