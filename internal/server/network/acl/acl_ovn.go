@@ -455,6 +455,51 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 	return cleanup, nil
 }
 
+// OVNValidateACLPeers returns an error if any of the ACLs has a rule for a peer of a network other than the one specified.
+func OVNValidateACLPeers(s *state.State, projectName string, networkName string, aclNames ...string) error {
+	return s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		for _, aclName := range aclNames {
+			_, aclInfo, err := cluster.GetNetworkACLAPI(ctx, tx.Tx(), projectName, aclName)
+			if err != nil {
+				return fmt.Errorf("Failed loading ACL %q: %w", aclName, err)
+			}
+
+			if ovnRulesNeedOtherNetworkPeer(networkName, append(aclInfo.Ingress, aclInfo.Egress...)...) {
+				return fmt.Errorf("ACL %q requiring a peer of another network cannot be applied to network %q", aclName, networkName)
+			}
+		}
+
+		return nil
+	})
+}
+
+// ovnRulesNeedOtherNetworkPeer returns whether any enabled rule has a peer of another network as a subject.
+func ovnRulesNeedOtherNetworkPeer(networkName string, rules ...api.NetworkACLRule) bool {
+	for _, rule := range rules {
+		if rule.State == "disabled" {
+			continue
+		}
+
+		subjects := util.SplitNTrimSpace(rule.Source, ",", -1, true)
+		subjects = append(subjects, util.SplitNTrimSpace(rule.Destination, ",", -1, true)...)
+
+		for _, subject := range subjects {
+			// Only peer subjects (@<network>/<peer>) are tied to a network.
+			after, ok := strings.CutPrefix(subject, "@")
+			if !ok {
+				continue
+			}
+
+			peerNetworkName, _, ok := strings.Cut(after, "/")
+			if ok && peerNetworkName != networkName {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // ovnAddReferencedACLs adds to the referencedACLNames any ACLs referenced by the rules in the supplied ACL.
 func ovnAddReferencedACLs(info *api.NetworkACL, referencedACLNames map[string]struct{}) {
 	addACLNamesFrom := func(ruleSubjects []string) {
