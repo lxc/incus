@@ -1,7 +1,6 @@
 package device
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -1659,18 +1658,16 @@ func (d *nicBridged) networkClearLease(name string, network string, hwaddr strin
 	}
 
 	// Iterate the dnsmasq leases file looking for matching leases for this instance to release.
-	file, err := os.Open(leaseFile)
+	// Lease lines hold the client supplied DUID, so can exceed the bufio.Scanner line limit.
+	content, err := os.ReadFile(leaseFile)
 	if err != nil {
 		return err
 	}
 
-	defer func() { _ = file.Close() }()
-
 	var dstDUID string
 	errs := []error{}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+	for lease := range strings.SplitSeq(string(content), "\n") {
+		fields := strings.Fields(lease)
 		fieldsLen := len(fields)
 
 		// Handle lease lines
@@ -1721,11 +1718,6 @@ func (d *nicBridged) networkClearLease(name string, network string, hwaddr strin
 
 	if len(errs) > 0 {
 		return fmt.Errorf("%v", errs)
-	}
-
-	err = scanner.Err()
-	if err != nil {
-		return err
 	}
 
 	return nil

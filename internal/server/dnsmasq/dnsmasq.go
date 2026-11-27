@@ -213,16 +213,14 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 	}
 
 	// Next read all dynamic allocated IPs.
-	file, err := os.Open(internalUtil.VarPath("networks", network, "dnsmasq.leases"))
+	// Lease lines hold the client supplied DUID, so can exceed the bufio.Scanner line limit.
+	content, err := os.ReadFile(internalUtil.VarPath("networks", network, "dnsmasq.leases"))
 	if err != nil {
 		return nil, nil, err
 	}
 
-	defer func() { _ = file.Close() }()
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+	for lease := range strings.SplitSeq(string(content), "\n") {
+		fields := strings.Fields(lease)
 		if len(fields) == 5 {
 			IP := net.ParseIP(fields[2])
 			if IP == nil {
@@ -263,11 +261,6 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 				}
 			}
 		}
-	}
-
-	err = scanner.Err()
-	if err != nil {
-		return nil, nil, err
 	}
 
 	return IPv4s, IPv6s, nil
