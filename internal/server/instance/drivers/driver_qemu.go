@@ -10036,6 +10036,11 @@ func (d *qemu) cpuTopology(limit string) (*cpuTopology, error) {
 		return nil, err
 	}
 
+	// A reversed range doesn't select any CPU.
+	if len(pins) == 0 {
+		return nil, fmt.Errorf("No CPUs requested: %s", limit)
+	}
+
 	// Match tracking.
 	vcpus := map[uint64]uint64{}
 	sockets := map[uint64][]uint64{}
