@@ -213,8 +213,8 @@ func ImageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 	defer func() { unlock() }()
 
 	// If auto-update is on and we're being given the image by
-	// alias, try to use a locally cached image matching the given
-	// server/protocol/alias, regardless of whether it's stale or
+	// alias, try to use the project's locally cached image matching the
+	// given server/protocol/alias, regardless of whether it's stale or
 	// not (we can assume that it will be not *too* stale since
 	// auto-update is on).
 	interval := s.GlobalConfig.ImagesAutoUpdateIntervalHours()
@@ -222,7 +222,7 @@ func ImageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 	if args.PreferCached && interval > 0 && alias != fp {
 		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 			for _, architecture := range s.OS.Architectures {
-				cachedFingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, args.Server, args.Protocol, alias, args.Type, architecture)
+				cachedFingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, args.ProjectName, args.Server, args.Protocol, alias, args.Type, architecture)
 				if err == nil && cachedFingerprint != fp {
 					fp = cachedFingerprint
 					break

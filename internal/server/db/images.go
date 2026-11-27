@@ -252,9 +252,10 @@ func (c *ClusterTx) CreateImageSource(ctx context.Context, id int, server string
 }
 
 // GetCachedImageSourceFingerprint tries to find a source entry of a locally
-// cached image that matches the given remote details (server, protocol and
-// alias). Return the fingerprint linked to the matching entry, if any.
-func (c *ClusterTx) GetCachedImageSourceFingerprint(ctx context.Context, server string, protocol string, alias string, typeName string, architecture int) (string, error) {
+// cached image in the given project that matches the given remote details
+// (server, protocol and alias). Return the fingerprint linked to the matching
+// entry, if any.
+func (c *ClusterTx) GetCachedImageSourceFingerprint(ctx context.Context, project string, server string, protocol string, alias string, typeName string, architecture int) (string, error) {
 	imageType := instancetype.Any
 	if typeName != "" {
 		var err error
@@ -275,14 +276,25 @@ func (c *ClusterTx) GetCachedImageSourceFingerprint(ctx context.Context, server 
 		return "", fmt.Errorf("Invalid protocol: %s", protocol)
 	}
 
+	enabled, err := cluster.ProjectHasImages(ctx, c.tx, project)
+	if err != nil {
+		return "", fmt.Errorf("Check if project has images: %w", err)
+	}
+
+	if !enabled {
+		project = "default"
+	}
+
 	q := `SELECT images.fingerprint
 			FROM images_source
 			INNER JOIN images
 			ON images_source.image_id=images.id
-			WHERE server=? AND protocol=? AND alias=? AND auto_update=1 AND images.architecture=?
+			INNER JOIN projects
+			ON images.project_id=projects.id
+			WHERE projects.name=? AND server=? AND protocol=? AND alias=? AND auto_update=1 AND images.architecture=?
 `
 
-	args := []any{server, protocolInt, alias, architecture}
+	args := []any{project, server, protocolInt, alias, architecture}
 	if imageType != instancetype.Any {
 		q += "AND images.type=?\n"
 		args = append(args, imageType)
