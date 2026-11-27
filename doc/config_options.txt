@@ -1707,6 +1707,7 @@ The custom policy routing table ID to add IPv4 static routes to (in addition to 
 :default: "254"
 :shortdesc: "Comma-delimited list of routing tables IDs to add IPv4 static routes to"
 :type: "string"
+When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 The `local` routing table (255) cannot be used.
 
 ```
@@ -1755,6 +1756,7 @@ The custom policy routing table ID to add IPv6 static routes to (in addition to 
 :default: "254"
 :shortdesc: "Comma-delimited list of routing tables IDs to add IPv6 static routes to"
 :type: "string"
+When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 The `local` routing table (255) cannot be used.
 
 ```

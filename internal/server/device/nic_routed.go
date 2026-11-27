@@ -303,6 +303,7 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv4.host_tables)
 		//
+		// When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 		// The `local` routing table (255) cannot be used.
 		//
 		// ---
@@ -313,6 +314,7 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv6.host_tables)
 		//
+		// When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 		// The `local` routing table (255) cannot be used.
 		//
 		// ---
@@ -1067,7 +1069,7 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 	return &runConf, nil
 }
 
-// hostTables returns the routing tables the host routes of an IP family go into.
+// hostTables returns the routing tables the host routes of an IP family go into, besides the VRF's own table.
 func (d *nicRouted) hostTables(keyPrefix string) []string {
 	// New plural form, honor exactly what the user gives.
 	v := d.config[fmt.Sprintf("%s.host_tables", keyPrefix)]
@@ -1075,14 +1077,22 @@ func (d *nicRouted) hostTables(keyPrefix string) []string {
 		return util.SplitNTrimSpace(v, ",", -1, true)
 	}
 
+	// The VRF table always gets the routes, keep them out of the main table unless asked for.
+	inVRF := d.config["vrf"] != ""
+
 	// Legacy single key, include it plus 254.
 	v = d.config[fmt.Sprintf("%s.host_table", keyPrefix)]
 	if v != "" {
-		if v == "254" {
-			return []string{"254"} // user asked for main only
+		if v == "254" || inVRF {
+			return []string{v} // user asked for main only, or custom + VRF
 		}
 
 		return []string{v, "254"} // custom + main
+	}
+
+	// Default, VRF only.
+	if inVRF {
+		return nil
 	}
 
 	// Default, main only.
