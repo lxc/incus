@@ -153,7 +153,8 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 			return nil, fmt.Errorf("Bad mode %s in device %s", m["mode"], srcPath)
 		}
 
-		d.Mode = os.FileMode(tmp)
+		// Only keep the permission bits, the file type comes from the device type.
+		d.Mode = os.FileMode(tmp) & os.ModePerm
 	} else if !defaultMode {
 		// If not specified mode in device config, and default mode is false, then try and
 		// read the source device's mode and use that inside the instance.
@@ -547,8 +548,9 @@ func unixValidOctalFileMode(value string) error {
 		return nil
 	}
 
-	_, err := strconv.ParseUint(value, 8, 32)
-	if err != nil {
+	// The file type can't be set through the mode.
+	mode, err := strconv.ParseUint(value, 8, 32)
+	if err != nil || mode > 0o7777 {
 		return errors.New("Invalid value for an octal file mode")
 	}
 
