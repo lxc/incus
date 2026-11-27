@@ -108,11 +108,18 @@ func GetProfilesIfEnabled(ctx context.Context, tx *sql.Tx, projectName string, n
 		projectName = "default"
 	}
 
+	// Only query each profile once as the list of names may come from a client and hold duplicates.
+	profilesByName := map[string]*Profile{}
 	profiles := make([]Profile, 0, len(names))
 	for _, name := range names {
-		profile, err := GetProfile(ctx, tx, projectName, name)
-		if err != nil {
-			return nil, err
+		profile, found := profilesByName[name]
+		if !found {
+			profile, err = GetProfile(ctx, tx, projectName, name)
+			if err != nil {
+				return nil, err
+			}
+
+			profilesByName[name] = profile
 		}
 
 		profiles = append(profiles, *profile)
