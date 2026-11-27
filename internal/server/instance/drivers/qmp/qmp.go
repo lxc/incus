@@ -2,6 +2,7 @@ package qmp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -179,14 +180,87 @@ func (qmp *qemuMachineProtocol) getEvents(context.Context) (<-chan qmpEvent, err
 	return qmp.events, nil
 }
 
+// maxMessageSize is the largest QMP message that gets loaded into memory.
+const maxMessageSize = 16 * 1024 * 1024
+
+// readMessage reads the next line into buf, skipping it with ErrMonitorMessageTooLong if above maxMessageSize.
+func readMessage(r *bufio.Reader, buf []byte) ([]byte, error) {
+	buf = buf[:0]
+	tooLong := false
+
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(buf)+len(chunk) > maxMessageSize {
+			// Release what was read so far and skip the rest of the line.
+			tooLong = true
+			buf = nil
+		}
+
+		if !tooLong {
+			buf = append(buf, chunk...)
+		}
+
+		// Keep reading until the end of the line.
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+
+		if err == nil && tooLong {
+			return nil, ErrMonitorMessageTooLong
+		}
+
+		// Data ahead of a read error is returned as a last message.
+		if err != nil && len(buf) == 0 {
+			return nil, err
+		}
+
+		return bytes.TrimRight(buf, "\r\n"), nil
+	}
+}
+
+// failReplies returns the error to all pending requests.
+func failReplies(replies *sync.Map, err error) {
+	replies.Range(func(k any, v any) bool {
+		replies.Delete(k)
+
+		reply, ok := v.(chan rawResponse)
+		if !ok {
+			// Skip bad messages.
+			logger.Error("Failed to cast QMP reply to chan rawResponse")
+
+			return true
+		}
+
+		reply <- rawResponse{err: err}
+
+		return true
+	})
+}
+
 func (qmp *qemuMachineProtocol) listen(r io.Reader, events chan<- qmpEvent, replies *sync.Map) {
 	defer close(events)
 
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
+	reader := bufio.NewReaderSize(r, 64*1024)
+
+	var b []byte
+	var readErr error
+
+	for {
+		b, readErr = readMessage(reader, b)
+		if errors.Is(readErr, ErrMonitorMessageTooLong) {
+			// QEMU is still alive, so only fail the command waiting for a reply.
+			logger.Warn("Skipped oversized QMP message", logger.Ctx{"limit": maxMessageSize})
+			failReplies(replies, readErr)
+
+			continue
+		}
+
+		if readErr != nil {
+			break
+		}
+
 		var e qmpEvent
 
-		b := scanner.Bytes()
 		err := json.Unmarshal(b, &e)
 		if err != nil {
 			continue
@@ -241,28 +315,14 @@ func (qmp *qemuMachineProtocol) listen(r io.Reader, events chan<- qmpEvent, repl
 		events <- e
 	}
 
-	err := scanner.Err()
-	if err == nil {
-		err = errors.New("Monitor has exited")
+	if errors.Is(readErr, io.EOF) {
+		readErr = errors.New("Monitor has exited")
+	} else if !errors.Is(readErr, net.ErrClosed) {
+		logger.Warn("QMP monitor read failed", logger.Ctx{"err": readErr})
 	}
 
 	// Return the error to all existing requests.
-	replies.Range(func(k any, v any) bool {
-		reply, ok := v.(chan rawResponse)
-		if !ok {
-			// Skip bad messages.
-			logger.Error("Failed to cast QMP reply to chan rawResponse")
-
-			return true
-		}
-
-		reply <- rawResponse{err: err}
-
-		return true
-	})
-
-	// Clear the map.
-	replies.Clear()
+	failReplies(replies, readErr)
 }
 
 // run executes the given QAPI command against a domain's QEMU instance.
