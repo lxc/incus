@@ -245,6 +245,7 @@ When using network ACLs with a bridge network, be aware of the following limitat
 - Traffic belonging to an established connection is allowed ahead of the ACL rules, and connections are tracked for the host as a whole.
   The rules therefore rely on instances not being able to send traffic from an address that isn't theirs.
   Enable `security.ipv4_filtering` and `security.ipv6_filtering` on the NICs of instances that you do not trust and that share a bridge with instances protected by ACLs.
+- When ACLs are applied directly to the NIC device, any Ethernet frames that are not ARP, IPv4 or IPv6 are dropped, as ACL rules cannot be applied to them.
 
 (network-acls-routed-limitations)=
 ## Routed NIC limitations
