@@ -28,6 +28,7 @@ func (s *starlarkObject) String() string {
 
 // Freeze freezes the starlark object.
 func (s *starlarkObject) Freeze() {
+	s.d.Freeze()
 }
 
 // Hash returns a hash of the starlark object.

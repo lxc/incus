@@ -232,3 +232,18 @@ func TestStarlarkMarshal(t *testing.T) {
 		})
 	}
 }
+
+// TestStarlarkObjectFreeze checks that freezing a marshalled struct also freezes what it holds.
+func TestStarlarkObjectFreeze(t *testing.T) {
+	type Inner struct {
+		Config *starlark.Dict
+	}
+
+	config := starlark.NewDict(1)
+
+	sv, err := StarlarkMarshal(struct{ Inner Inner }{Inner: Inner{Config: config}})
+	assert.NoError(t, err)
+
+	sv.Freeze()
+	assert.Error(t, config.SetKey(starlark.String("name"), starlark.String("foo")))
+}

@@ -33,7 +33,12 @@ func (s *Scriptlet) CheckPermission(ctx context.Context, r *http.Request, object
 	actualDetails := details.actualDetails()
 	peerCertificates, apiCert := s.clientCertificates(r, actualDetails)
 
-	authorized, err := authScriptlet.AuthorizationRun(logger.Log, actualDetails, peerCertificates, apiCert, object.String(), string(entitlement))
+	scriptletDetails, err := authScriptlet.AuthorizationDetails(actualDetails, peerCertificates, apiCert)
+	if err != nil {
+		return unavailableError{api.StatusErrorf(http.StatusForbidden, "Authorization scriptlet execution failed with error: %v", err)}
+	}
+
+	authorized, err := authScriptlet.AuthorizationRun(logger.Log, scriptletDetails, object.String(), string(entitlement))
 	if err != nil {
 		return unavailableError{api.StatusErrorf(http.StatusForbidden, "Authorization scriptlet execution failed with error: %v", err)}
 	}
@@ -91,8 +96,15 @@ func (s *Scriptlet) GetPermissionChecker(ctx context.Context, r *http.Request, e
 	actualDetails := details.actualDetails()
 	peerCertificates, apiCert := s.clientCertificates(r, actualDetails)
 
+	// Convert the details once rather than per object, the client controls the size of both.
+	scriptletDetails, err := authScriptlet.AuthorizationDetails(actualDetails, peerCertificates, apiCert)
+	if err != nil {
+		logger.Error("Authorization scriptlet execution failed", logger.Ctx{"err": err})
+		return allowFunc(false), nil
+	}
+
 	permissionChecker := func(o Object) bool {
-		authorized, err := authScriptlet.AuthorizationRun(logger.Log, actualDetails, peerCertificates, apiCert, o.String(), string(entitlement))
+		authorized, err := authScriptlet.AuthorizationRun(logger.Log, scriptletDetails, o.String(), string(entitlement))
 		if err != nil {
 			logger.Error("Authorization scriptlet execution failed", logger.Ctx{"err": err})
 			return false

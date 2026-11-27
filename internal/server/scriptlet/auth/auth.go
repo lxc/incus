@@ -15,8 +15,30 @@ import (
 	"github.com/lxc/incus/v7/shared/scriptlet"
 )
 
-// AuthorizationRun runs the authorization scriptlet.
-func AuthorizationRun(l logger.Logger, details *common.RequestDetails, peerCertificates []*x509.Certificate, apiCertificate *api.CertificatePut, object string, entitlement string) (bool, error) {
+// AuthorizationDetails converts the request details for AuthorizationRun, frozen so that several runs can share them.
+func AuthorizationDetails(details *common.RequestDetails, peerCertificates []*x509.Certificate, apiCertificate *api.CertificatePut) (starlark.Value, error) {
+	extendedDetails := struct {
+		*common.RequestDetails
+		Chain       []*x509.Certificate
+		Certificate *api.CertificatePut
+	}{
+		details,
+		peerCertificates,
+		apiCertificate,
+	}
+
+	detailsv, err := scriptlet.StarlarkMarshal(extendedDetails)
+	if err != nil {
+		return nil, fmt.Errorf("Marshalling details failed: %w", err)
+	}
+
+	detailsv.Freeze()
+
+	return detailsv, nil
+}
+
+// AuthorizationRun runs the authorization scriptlet on details obtained from AuthorizationDetails.
+func AuthorizationRun(l logger.Logger, details starlark.Value, object string, entitlement string) (bool, error) {
 	logFunc := log.CreateLogger(l, "Authorization scriptlet")
 
 	// Remember to match the entries in scriptletLoad.AuthorizationCompile() with this list so Starlark can
@@ -45,26 +67,11 @@ func AuthorizationRun(l logger.Logger, details *common.RequestDetails, peerCerti
 		return false, errors.New("Scriptlet missing authorize function")
 	}
 
-	extendedDetails := struct {
-		*common.RequestDetails
-		Chain       []*x509.Certificate
-		Certificate *api.CertificatePut
-	}{
-		details,
-		peerCertificates,
-		apiCertificate,
-	}
-
-	detailsv, err := scriptlet.StarlarkMarshal(extendedDetails)
-	if err != nil {
-		return false, fmt.Errorf("Marshalling details failed: %w", err)
-	}
-
 	// Call starlark function from Go.
 	v, err := starlark.Call(thread, authorizer, nil, []starlark.Tuple{
 		{
 			starlark.String("details"),
-			detailsv,
+			details,
 		}, {
 			starlark.String("object"),
 			starlark.String(object),
