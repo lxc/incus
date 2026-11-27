@@ -728,16 +728,28 @@ func (d *Daemon) Authenticate(w http.ResponseWriter, r *http.Request) (bool, str
 		return true, userName, api.AuthenticationMethodOIDC, claims, nil
 	}
 
+	// A certificate with its own trust store entry doesn't inherit from its issuer.
+	peerEntry := ""
+	if peerCert != nil {
+		peerEntry = d.trustStoreFingerprint(peerCert)
+	}
+
 	// Validate metrics TLS certificates.
 	if r.URL.Path == "/1.0/metrics" && peerCert != nil {
 		trusted, username := localUtil.CheckTrustState(*peerCert, trustedCerts[certificate.TypeMetrics], d.endpoints.NetworkCert(), trustCACertificates)
 		if trusted {
-			return true, d.trustStoreFingerprint(peerCert, username), api.AuthenticationMethodTLS, nil, nil
+			if peerEntry != "" {
+				username = peerEntry
+			}
+
+			return true, username, api.AuthenticationMethodTLS, nil, nil
 		}
 
-		trusted, username = localUtil.CheckTrustStateIssuer(r.TLS.PeerCertificates, trustedCerts[certificate.TypeMetrics], d.endpoints.NetworkCert())
-		if trusted {
-			return true, username, api.AuthenticationMethodTLS, nil, nil
+		if peerEntry == "" {
+			trusted, username = localUtil.CheckTrustStateIssuer(r.TLS.PeerCertificates, trustedCerts[certificate.TypeMetrics], d.endpoints.NetworkCert())
+			if trusted {
+				return true, username, api.AuthenticationMethodTLS, nil, nil
+			}
 		}
 	}
 
@@ -745,7 +757,10 @@ func (d *Daemon) Authenticate(w http.ResponseWriter, r *http.Request) (bool, str
 	if peerCert != nil {
 		trusted, username := localUtil.CheckTrustState(*peerCert, trustedCerts[certificate.TypeClient], d.endpoints.NetworkCert(), trustCACertificates)
 		if trusted {
-			username = d.trustStoreFingerprint(peerCert, username)
+			if peerEntry != "" {
+				username = peerEntry
+			}
+
 			_, isMetrics := trustedCerts[certificate.TypeMetrics][username]
 			if !isMetrics {
 				return true, username, api.AuthenticationMethodTLS, nil, nil
@@ -754,23 +769,24 @@ func (d *Daemon) Authenticate(w http.ResponseWriter, r *http.Request) (bool, str
 	}
 
 	// Validate TLS certificates issued by a trusted CA certificate.
-	trusted, username := localUtil.CheckTrustStateIssuer(r.TLS.PeerCertificates, trustedCerts[certificate.TypeClient], d.endpoints.NetworkCert())
-	_, isMetrics := trustedCerts[certificate.TypeMetrics][username]
-	if trusted && !isMetrics {
-		return true, username, api.AuthenticationMethodTLS, nil, nil
+	if peerEntry == "" {
+		trusted, username := localUtil.CheckTrustStateIssuer(r.TLS.PeerCertificates, trustedCerts[certificate.TypeClient], d.endpoints.NetworkCert())
+		if trusted {
+			return true, username, api.AuthenticationMethodTLS, nil, nil
+		}
 	}
 
 	// Reject unauthorized.
 	return false, "", "", nil, nil
 }
 
-// trustStoreFingerprint maps a CA-issued certificate to its trust store entry by what the CA signed,
-// so a re-encoded signature can't shed the entry's restrictions. Returns the presented fingerprint
-// when there is no matching entry.
-func (d *Daemon) trustStoreFingerprint(cert *x509.Certificate, fingerprint string) string {
+// trustStoreFingerprint returns the fingerprint of the certificate's trust store entry, matching on what
+// the issuer signed so a re-encoded signature can't shed the entry. Returns an empty string without one.
+func (d *Daemon) trustStoreFingerprint(cert *x509.Certificate) string {
 	certs := d.clientCerts.GetCertificates()
 	certTypes := []certificate.Type{certificate.TypeClient, certificate.TypeMetrics}
 
+	fingerprint := localtls.CertFingerprint(cert)
 	for _, certType := range certTypes {
 		_, ok := certs[certType][fingerprint]
 		if ok {
@@ -786,7 +802,7 @@ func (d *Daemon) trustStoreFingerprint(cert *x509.Certificate, fingerprint strin
 		}
 	}
 
-	return fingerprint
+	return ""
 }
 
 // State creates a new State instance linked to our internal db and os.
