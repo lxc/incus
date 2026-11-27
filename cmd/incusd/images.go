@@ -744,6 +744,12 @@ func imgPostURLInfo(ctx context.Context, s *state.State, r *http.Request, req ap
 		return nil, errors.New("Missing Incus-Image-Hash header")
 	}
 
+	// Local images are looked up by prefix, so only accept a full fingerprint.
+	err = validate.IsSHA256(hash)
+	if err != nil {
+		return nil, errors.New("Invalid Incus-Image-Hash header")
+	}
+
 	imageURL := raw.Header.Get("Incus-Image-URL")
 	if imageURL == "" {
 		return nil, errors.New("Missing Incus-Image-URL header")
