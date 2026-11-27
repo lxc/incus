@@ -8,6 +8,12 @@ Incus does not learn or flood remote MAC addresses on the VXLAN device.
 A BGP EVPN daemon on the host does this, for example BIRD or FRR.
 The daemon reads the `vtep` and `evpn` networks to know the VNIs, the VLANs and the route targets.
 
+```{note}
+FRR with `advertise-all-vni` finds the VNIs on the VXLAN device itself and makes its own route targets from its AS number and the VNI.
+It does not read `evpn.route_target` or `evpn.route_target.asn`.
+On FRR hosts, set the same route targets in the FRR configuration.
+```
+
 In a cluster, each member has its own `local` address.
 Set it with `--target` on each member before you create the network:
 
