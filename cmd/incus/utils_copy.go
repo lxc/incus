@@ -378,7 +378,7 @@ func (h *pullHandlerSFTP) mkdir(path string, perm os.FileMode) error {
 
 	// Apply the requested owner first as changing it can reset mode bits.
 	if h.uid >= 0 || h.gid >= 0 {
-		err = sftpSetOwnerMode(h.conn, path, incus.InstanceFileArgs{UID: int64(h.uid), GID: int64(h.gid), Mode: -1})
+		err = sftpSetOwnerMode(h.conn, nil, path, incus.InstanceFileArgs{UID: int64(h.uid), GID: int64(h.gid), Mode: -1})
 		if err != nil {
 			return err
 		}
