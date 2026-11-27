@@ -835,6 +835,12 @@ func (d *Daemon) createCmd(restAPI *mux.Router, version string, c APIEndpoint) {
 			return
 		}
 
+		// The client decides when its body arrives, stop reading it once the client lost access.
+		if trusted && protocol == api.AuthenticationMethodTLS && r.Body != nil && r.Body != http.NoBody {
+			untrack := trackRequestBody(r, username)
+			defer untrack()
+		}
+
 		// Dump full request JSON when in debug mode
 		if daemon.Debug && r.Method != "GET" && localUtil.IsJSONRequest(r) {
 			newBody := &bytes.Buffer{}

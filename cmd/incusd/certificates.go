@@ -9,10 +9,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -316,10 +319,61 @@ func updateCertificateCache(d *Daemon) {
 		return protocol == api.AuthenticationMethodTLS && slices.Contains(changed, username)
 	}
 
+	revokeRequestBodies(changed)
 	s.Events.CloseListeners(match)
 	response.CloseUpgradedConnections(func(r *http.Request) bool {
 		return match(requestIdentity(r))
 	})
+}
+
+// requestBody is the body of a request from a TLS client, it fails once that client lost access.
+type requestBody struct {
+	io.ReadCloser
+
+	revoked atomic.Bool
+}
+
+// Read also fails on data that arrived before the check, as it may have been sent after the client lost access.
+func (b *requestBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.revoked.Load() {
+		return 0, api.StatusErrorf(http.StatusForbidden, "Client is no longer trusted")
+	}
+
+	return n, err
+}
+
+var (
+	requestBodiesMu sync.Mutex
+	requestBodies   = map[*requestBody]string{}
+)
+
+// trackRequestBody wraps the request body so it can be revoked, the returned function ends the tracking.
+func trackRequestBody(r *http.Request, fingerprint string) func() {
+	body := &requestBody{ReadCloser: r.Body}
+	r.Body = body
+
+	requestBodiesMu.Lock()
+	requestBodies[body] = fingerprint
+	requestBodiesMu.Unlock()
+
+	return func() {
+		requestBodiesMu.Lock()
+		delete(requestBodies, body)
+		requestBodiesMu.Unlock()
+	}
+}
+
+// revokeRequestBodies fails the request bodies still being received from the given certificates.
+func revokeRequestBodies(fingerprints []string) {
+	requestBodiesMu.Lock()
+	defer requestBodiesMu.Unlock()
+
+	for body, fingerprint := range requestBodies {
+		if slices.Contains(fingerprints, fingerprint) {
+			body.revoked.Store(true)
+		}
+	}
 }
 
 // requestIdentity returns the protocol and user name a request was authenticated with.
