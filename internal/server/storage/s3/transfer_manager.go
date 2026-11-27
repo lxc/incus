@@ -34,18 +34,22 @@ type TransferManager struct {
 	secretKey string
 
 	// serverCert is the certificate expected from the S3 endpoint.
-	// When set, it's pinned during the TLS handshake, otherwise verification is skipped.
+	// When set, it's pinned during the TLS handshake, otherwise the endpoint is verified against rootCAs.
 	serverCert *x509.Certificate
+
+	// rootCAs is the set of CAs trusted for the S3 endpoint (system CAs when unset).
+	rootCAs *x509.CertPool
 }
 
 // NewTransferManager instantiates a new TransferManager struct.
-// When serverCert is set, the endpoint's certificate is pinned against it.
-func NewTransferManager(s3URL *url.URL, accessKey string, secretKey string, serverCert *x509.Certificate) TransferManager {
+// When serverCert is set, the endpoint's certificate is pinned against it, otherwise it's verified against rootCAs.
+func NewTransferManager(s3URL *url.URL, accessKey string, secretKey string, serverCert *x509.Certificate, rootCAs *x509.CertPool) TransferManager {
 	return TransferManager{
 		s3URL:      s3URL,
 		accessKey:  accessKey,
 		secretKey:  secretKey,
 		serverCert: serverCert,
+		rootCAs:    rootCAs,
 	}
 }
 
@@ -188,7 +192,7 @@ func (t TransferManager) UploadAllFiles(bucketName string, srcData io.ReadSeeker
 func (t TransferManager) getS3Client() (*s3.Client, error) {
 	httpClient := &http.Client{}
 	if t.isSecureEndpoint() {
-		httpClient.Transport = getTransport(t.serverCert)
+		httpClient.Transport = getTransport(t.serverCert, t.rootCAs)
 	}
 
 	cfg := aws.Config{
@@ -223,15 +227,18 @@ func (t TransferManager) isSecureEndpoint() bool {
 	return t.s3URL.Scheme == "https"
 }
 
-func getTransport(serverCert *x509.Certificate) *http.Transport {
+func getTransport(serverCert *x509.Certificate, rootCAs *x509.CertPool) *http.Transport {
 	// Get a basic TLS configuration.
 	tlsConfig := localtls.InitTLSConfig()
 
-	// The endpoint uses a self-signed certificate with no usable server name, so the
-	// default chain validation is disabled and the certificate is pinned instead when known.
-	tlsConfig.InsecureSkipVerify = true
+	// Remote endpoints go through the default chain and server name validation.
+	tlsConfig.RootCAs = rootCAs
 
 	if serverCert != nil {
+		// Our own endpoint uses a self-signed certificate with no usable server name, so the
+		// default chain validation is disabled and the certificate is pinned instead.
+		tlsConfig.InsecureSkipVerify = true
+
 		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) < 1 {
 				return errors.New("Missing server certificate")
