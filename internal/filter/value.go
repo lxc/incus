@@ -9,20 +9,22 @@ import (
 
 // DotPrefixMatch finds the shortest unambiguous identifier for a given namespace.
 func DotPrefixMatch(short string, full string) bool {
-	fullMembs := strings.Split(full, ".")
-	shortMembs := strings.Split(short, ".")
+	// Compare member by member without splitting.
+	for {
+		shortMemb, shortRest, shortMore := strings.Cut(short, ".")
+		fullMemb, fullRest, fullMore := strings.Cut(full, ".")
 
-	if len(fullMembs) != len(shortMembs) {
-		return false
-	}
-
-	for i := range fullMembs {
-		if !strings.HasPrefix(fullMembs[i], shortMembs[i]) {
+		if shortMore != fullMore || !strings.HasPrefix(fullMemb, shortMemb) {
 			return false
 		}
-	}
 
-	return true
+		if !shortMore {
+			return true
+		}
+
+		short = shortRest
+		full = fullRest
+	}
 }
 
 // ValueOf returns the value of the given field.
