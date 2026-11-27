@@ -244,10 +244,7 @@ func deviceNetlinkListener() (chan []string, chan device.USBEvent, chan device.U
 					continue
 				}
 
-				var pci string
-				if strings.HasPrefix(props["DEVPATH"], "/devices/pci") {
-					pci = filepath.Base(strings.Split(props["DEVPATH"], "/usb")[0])
-				}
+				pci := device.UnixHotplugPCIAddress(props["DEVPATH"])
 
 				vendor := ""
 				product := ""
