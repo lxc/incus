@@ -103,6 +103,9 @@ type Daemon struct {
 	// Serialize refreshes of clientCerts from the database.
 	clientCertsMutex sync.Mutex
 
+	// Trust store entries known to be issued by the PKI.
+	pkiTrust pkiTrust
+
 	// Event servers
 	devIncusEvents   *events.DevIncusServer
 	events           *events.Server
@@ -603,9 +606,56 @@ func (d *Daemon) getTrustedCertificates() (map[certificate.Type]map[string]x509.
 	}
 
 	// If in PKI mode, filter certificates that aren't trusted by the CA.
-	certPool, err := localtls.ReadCerts(internalUtil.VarPath("server.ca"))
+	bundle, err := os.ReadFile(internalUtil.VarPath("server.ca"))
 	if err != nil {
 		return nil, err
+	}
+
+	err = d.pkiTrust.filter(certs, bundle, time.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	return certs, nil
+}
+
+// pkiTrust records which trust store entries are issued by the PKI.
+type pkiTrust struct {
+	mu sync.Mutex
+
+	// Content of server.ca and the CA certificates it holds.
+	bundle []byte
+	roots  *x509.CertPool
+
+	// Whether a certificate is issued by the PKI, by fingerprint.
+	issued map[string]bool
+
+	// When the certificates started being recorded.
+	since time.Time
+}
+
+// pkiTrustLifetime is how long a certificate goes without being verified again.
+const pkiTrustLifetime = time.Minute
+
+// filter removes the non-server certificates which aren't issued by the PKI as of the given time.
+func (p *pkiTrust) filter(certs map[certificate.Type]map[string]x509.Certificate, bundle []byte, now time.Time) error {
+	// Concurrent requests wait here rather than each verify the same certificates.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	// Start over if server.ca changed, and regularly as certificates also expire.
+	if !bytes.Equal(p.bundle, bundle) || now.Before(p.since) || now.Sub(p.since) > pkiTrustLifetime {
+		roots := x509.NewCertPool()
+
+		ok := roots.AppendCertsFromPEM(bundle)
+		if !ok {
+			return errors.New("Invalid certificate bundle file")
+		}
+
+		p.bundle = bundle
+		p.roots = roots
+		p.issued = map[string]bool{}
+		p.since = now
 	}
 
 	for certType, certEntries := range certs {
@@ -614,18 +664,26 @@ func (d *Daemon) getTrustedCertificates() (map[certificate.Type]map[string]x509.
 		}
 
 		for name, entry := range certEntries {
-			_, err := entry.Verify(x509.VerifyOptions{
-				Roots:     certPool,
-				KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-			})
-			if err != nil {
+			ok, known := p.issued[name]
+			if !known {
+				_, err := entry.Verify(x509.VerifyOptions{
+					Roots:       p.roots,
+					CurrentTime: now,
+					KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+				})
+
+				ok = err == nil
+				p.issued[name] = ok
+			}
+
+			if !ok {
 				// Skip certificates that aren't signed by the PKI.
 				delete(certs[certType], name)
 			}
 		}
 	}
 
-	return certs, nil
+	return nil
 }
 
 // Authenticate validates an incoming http Request
