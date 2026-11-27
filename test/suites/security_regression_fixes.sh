@@ -7301,6 +7301,12 @@ EOF
             break
         fi
 
+        # Newer versions keep a process record instead.
+        if [ -s "${INCUS_DIR}/run/secreg-g104ff/forkfile.yaml" ]; then
+            fpid="$(sed -n 's/^pid: //p' "${INCUS_DIR}/run/secreg-g104ff/forkfile.yaml")"
+            break
+        fi
+
         sleep 0.5
         i=$((i + 1))
     done
