@@ -135,6 +135,16 @@ func Create(projectName string, instanceName string, apiOp *operations.Operation
 // Returns ErrWaitedForMatching if it waited for a matching operation to finish and it's finished successfully and
 // so didn't return create a new operation.
 func CreateWaitGet(projectName string, instanceName string, apiOp *operations.Operation, action Action, inheritableActions []Action, createReusuable bool, reuseExisting bool) (*InstanceOperation, error) {
+	return createWaitGet(projectName, instanceName, apiOp, action, inheritableActions, false, createReusuable, reuseExisting)
+}
+
+// CreateWaitGetOwn is CreateWaitGet but only inherits an operation created for the same API operation.
+func CreateWaitGetOwn(projectName string, instanceName string, apiOp *operations.Operation, action Action, inheritableActions []Action, createReusuable bool, reuseExisting bool) (*InstanceOperation, error) {
+	return createWaitGet(projectName, instanceName, apiOp, action, inheritableActions, true, createReusuable, reuseExisting)
+}
+
+// createWaitGet is the implementation of CreateWaitGet and CreateWaitGetOwn.
+func createWaitGet(projectName string, instanceName string, apiOp *operations.Operation, action Action, inheritableActions []Action, inheritOwnOnly bool, createReusuable bool, reuseExisting bool) (*InstanceOperation, error) {
 	op := Get(projectName, instanceName)
 
 	// No existing operation, call create.
@@ -156,9 +166,12 @@ func CreateWaitGet(projectName string, instanceName string, apiOp *operations.Op
 		return nil, ErrNonReusuableSucceeded
 	}
 
+	// Without an API operation, the caller can't be told apart from another request.
+	ownOp := apiOp != nil && op.op == apiOp
+
 	// Operation action matches one the inheritable actions, return the operation.
 	// Locks taken by the instance itself (stop hook) are never shared with other requests.
-	if op.ActionMatch(inheritableActions...) && !op.GetInstanceInitiated() {
+	if op.ActionMatch(inheritableActions...) && !op.GetInstanceInitiated() && (ownOp || !inheritOwnOnly) {
 		logger.Debug("Instance operation lock inherited", logger.Ctx{"project": op.projectName, "instance": op.instanceName, "action": op.action, "reusable": op.reusable, "inheritedByAction": action})
 
 		return op, nil
