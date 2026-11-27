@@ -1157,6 +1157,33 @@ func OVNApplyUplinkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, provi
 	return nil
 }
 
+// ovnBaselineRouterSolicitationMatch returns the match for IPv6 router solicitations to the router.
+func ovnBaselineRouterSolicitationMatch(routerPortName ovn.OVNSwitchPort) string {
+	return fmt.Sprintf(`outport == "%s" && ip6.dst == ff02::2 && nd_rs`, routerPortName)
+}
+
+// ovnBaselineDHCPMatch returns the match for broadcast and multicast DHCP requests to the router.
+func ovnBaselineDHCPMatch(routerPortName ovn.OVNSwitchPort) string {
+	return fmt.Sprintf(`outport == "%s" && ((ip4.dst == 255.255.255.255 && udp.dst == 67) || (ip6.dst == ff02::1:2 && udp.dst == 547))`, routerPortName)
+}
+
+// ovnBaselineRouterDHCPRule returns the rule allowing unicast DHCP to an internal router IP.
+func ovnBaselineRouterDHCPRule(routerPortName ovn.OVNSwitchPort, routerIP net.IP) ovn.OVNACLRule {
+	ipVersion := 4
+	dhcpPort := 67
+	if routerIP.To4() == nil {
+		ipVersion = 6
+		dhcpPort = 547
+	}
+
+	return ovn.OVNACLRule{
+		Direction: "to-lport",
+		Action:    "allow",
+		Priority:  ovnACLPrioritySwitchAllow,
+		Match:     fmt.Sprintf(`outport == "%s" && ip%d.dst == %s && udp.dst == %d`, routerPortName, ipVersion, routerIP, dhcpPort),
+	}
+}
+
 // ovnBaselineEgressRules returns the from-lport counterparts of the baseline rules for traffic sent by the NICs.
 func ovnBaselineEgressRules(routerPortName ovn.OVNSwitchPort, rules []ovn.OVNACLRule) []ovn.OVNACLRule {
 	egressRules := make([]ovn.OVNACLRule, 0, len(rules))
@@ -1174,6 +1201,51 @@ func ovnBaselineEgressRules(routerPortName ovn.OVNSwitchPort, rules []ovn.OVNACL
 	}
 
 	return egressRules
+}
+
+// OVNUpgradeNetworkBaselineRules narrows the DHCP and router solicitation baseline rules of an existing switch.
+// It also adds the from-lport baseline rules if missing.
+func OVNUpgradeNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, routerPortName ovn.OVNSwitchPort, intRouterIPs []net.IP) error {
+	rules, err := client.GetLogicalSwitchACLRules(context.TODO(), switchName)
+	if err != nil {
+		return err
+	}
+
+	// The from-lport rules are derived from the to-lport ones.
+	existingRules := len(rules)
+	rules = slices.DeleteFunc(rules, func(rule ovn.OVNACLRule) bool { return rule.Direction != "to-lport" })
+
+	oldRouterSolicitationMatch := fmt.Sprintf(`outport == "%s" && nd_rs`, routerPortName)
+	oldDHCPMatch := fmt.Sprintf(`outport == "%s" && ((ip4 && udp.dst == 67) || (ip6 && udp.dst == 547))`, routerPortName)
+
+	changed := false
+	for i, rule := range rules {
+		switch rule.Match {
+		case oldRouterSolicitationMatch:
+			rules[i].Match = ovnBaselineRouterSolicitationMatch(routerPortName)
+			changed = true
+		case oldDHCPMatch:
+			rules[i].Match = ovnBaselineDHCPMatch(routerPortName)
+			changed = true
+
+			for _, intRouterIP := range intRouterIPs {
+				rules = append(rules, ovnBaselineRouterDHCPRule(routerPortName, intRouterIP))
+			}
+		}
+	}
+
+	rules = append(rules, ovnBaselineEgressRules(routerPortName, rules)...)
+
+	if !changed && len(rules) == existingRules {
+		return nil
+	}
+
+	err = client.UpdateLogicalSwitchACLRules(context.TODO(), switchName, rules...)
+	if err != nil {
+		return fmt.Errorf("Failed applying baseline ACL rules to logical switch %q: %w", switchName, err)
+	}
+
+	return nil
 }
 
 // OVNApplyNetworkBaselineRules applies preset baseline logical switch rules to a allow access to network services.
@@ -1195,7 +1267,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			Direction: "to-lport",
 			Action:    "allow",
 			Priority:  ovnACLPrioritySwitchAllow,
-			Match:     fmt.Sprintf(`outport == "%s" && ip6.dst == ff02::2 && nd_rs`, routerPortName), // IPv6 router solicitation to router.
+			Match:     ovnBaselineRouterSolicitationMatch(routerPortName), // IPv6 router solicitation to router.
 		},
 		{
 			Direction: "to-lport",
@@ -1213,7 +1285,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			Direction: "to-lport",
 			Action:    "allow",
 			Priority:  ovnACLPrioritySwitchAllow,
-			Match:     fmt.Sprintf(`outport == "%s" && ((ip4.dst == 255.255.255.255 && udp.dst == 67) || (ip6.dst == ff02::1:2 && udp.dst == 547))`, routerPortName), // DHCP broadcast/multicast to router.
+			Match:     ovnBaselineDHCPMatch(routerPortName), // DHCP broadcast/multicast to router.
 		},
 		// These 3 rules allow packets sent by the ACL when matching a reject rule. It is very important
 		// that they are allowed when no stateful rules are in use, otherwise a bug in OVN causes it to
@@ -1244,12 +1316,10 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 		ipVersion := 4
 		icmpPingType := 8
 		icmpPingReplyType := 0
-		dhcpPort := 67
 		if intRouterIP.IP.To4() == nil {
 			ipVersion = 6
 			icmpPingType = 128
 			icmpPingReplyType = 129
-			dhcpPort = 547
 		}
 
 		rules = append(
@@ -1266,12 +1336,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 				Priority:  ovnACLPrioritySwitchAllow,
 				Match:     fmt.Sprintf(`inport == "%s" && icmp%d.type == %d && ip%d.src == %s`, routerPortName, ipVersion, icmpPingReplyType, ipVersion, intRouterIP.IP),
 			},
-			ovn.OVNACLRule{
-				Direction: "to-lport",
-				Action:    "allow",
-				Priority:  ovnACLPrioritySwitchAllow,
-				Match:     fmt.Sprintf(`outport == "%s" && ip%d.dst == %s && udp.dst == %d`, routerPortName, ipVersion, intRouterIP.IP, dhcpPort),
-			},
+			ovnBaselineRouterDHCPRule(routerPortName, intRouterIP.IP),
 		)
 	}
 

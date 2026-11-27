@@ -120,6 +120,8 @@ var patches = []patch{
 	{name: "instance_devices_permissions", stage: patchPostDaemonStorage, run: patchInstanceDevicesPermissions},
 	{name: "auth_openfga_shared_networks_project", stage: patchPostNetworks, run: patchGenericAuthorization},
 	{name: "network_ovn_router_policy_uplink_spoofing", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNRouterPolicy)},
+	{name: "network_ovn_acl_rules", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLAddressSets)},
+	{name: "network_ovn_acl_direction", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLAddressSets)},
 }
 
 type patchRun func(name string, d *Daemon) error
@@ -2322,7 +2324,52 @@ func patchNetworkOVNACLAddressSets(_ string, d *Daemon) error {
 		return errRetryNextTime
 	}
 
-	// Re-apply the ACL rules on all ACL port groups.
+	// Update the baseline rules of the existing networks and find those with pre-split instance NIC default rules.
+	legacyNetworks := map[int64]string{}
+	for _, projectNetworks := range networks {
+		for netID, netInfo := range projectNetworks {
+			if netInfo.Type != "ovn" {
+				continue
+			}
+
+			intRouterIPs := []net.IP{}
+			for _, key := range []string{"ipv4.address", "ipv6.address"} {
+				intRouterIP, _, err := net.ParseCIDR(netInfo.Config[key])
+				if err == nil {
+					intRouterIPs = append(intRouterIPs, intRouterIP)
+				}
+			}
+
+			err = acl.OVNUpgradeNetworkBaselineRules(ovnnb, acl.OVNIntSwitchName(netID), acl.OVNIntSwitchRouterPortName(netID), intRouterIPs)
+			if errors.Is(err, ovn.ErrNotFound) {
+				continue
+			}
+
+			// The egress default rules can't be moved without the from-lport baseline rules.
+			if err != nil {
+				logger.Error("Failed updating OVN baseline ACL rules", logger.Ctx{"network": netInfo.Name, "err": err})
+
+				return errRetryNextTime
+			}
+
+			legacy, err := acl.OVNInstanceNICDefaultRulesNeedUpgrade(ovnnb, netID)
+			if errors.Is(err, ovn.ErrNotFound) {
+				continue
+			}
+
+			if err != nil {
+				logger.Error("Failed checking OVN instance NIC default ACL rules", logger.Ctx{"network": netInfo.Name, "err": err})
+
+				return errRetryNextTime
+			}
+
+			if legacy {
+				legacyNetworks[netID] = netInfo.Name
+			}
+		}
+	}
+
+	// Get the ACLs of all projects.
 	projectACLs := make(map[string][]dbCluster.NetworkACL)
 	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		projects, err := dbCluster.GetProjects(ctx, tx.Tx())
@@ -2345,40 +2392,80 @@ func patchNetworkOVNACLAddressSets(_ string, d *Daemon) error {
 		return err
 	}
 
-	for projectName, networkACLs := range projectACLs {
-		aclNameIDs := make(map[string]int64, len(networkACLs))
-		for _, networkACL := range networkACLs {
-			aclNameIDs[networkACL.Name] = int64(networkACL.ID)
-		}
-
-		for _, networkACL := range networkACLs {
-			// Get networks using this ACL directly or via a NIC.
-			aclNets := map[string]acl.NetworkACLUsage{}
-			err = acl.NetworkUsage(s, projectName, []string{networkACL.Name}, aclNets)
-			if err != nil {
-				return fmt.Errorf("Failed getting ACL network usage: %w", err)
+	reapplyACLs := func(transitional bool) error {
+		for projectName, networkACLs := range projectACLs {
+			aclNameIDs := make(map[string]int64, len(networkACLs))
+			for _, networkACL := range networkACLs {
+				aclNameIDs[networkACL.Name] = int64(networkACL.ID)
 			}
 
-			aclOVNNets := map[string]acl.NetworkACLUsage{}
-			for k, v := range aclNets {
-				if v.Type != "ovn" {
+			for _, networkACL := range networkACLs {
+				// Get networks using this ACL directly or via a NIC.
+				aclNets := map[string]acl.NetworkACLUsage{}
+				err = acl.NetworkUsage(s, projectName, []string{networkACL.Name}, aclNets)
+				if err != nil {
+					return fmt.Errorf("Failed getting ACL network usage: %w", err)
+				}
+
+				aclOVNNets := map[string]acl.NetworkACLUsage{}
+				for k, v := range aclNets {
+					if v.Type != "ovn" {
+						continue
+					}
+
+					aclOVNNets[k] = v
+				}
+
+				if len(aclOVNNets) < 1 {
 					continue
 				}
 
-				aclOVNNets[k] = v
-			}
+				var cleanup revert.Hook
+				if transitional {
+					cleanup, err = acl.OVNEnsureACLsTransitional(s, logger.AddContext(logger.Ctx{}), ovnnb, projectName, aclNameIDs, aclOVNNets, []string{networkACL.Name})
+				} else {
+					cleanup, err = acl.OVNEnsureACLs(s, logger.AddContext(logger.Ctx{}), ovnnb, projectName, aclNameIDs, aclOVNNets, []string{networkACL.Name}, true)
+				}
 
-			if len(aclOVNNets) < 1 {
-				continue
-			}
+				// An ACL that can't be applied mustn't prevent startup.
+				if err != nil {
+					logger.Warn("Failed ensuring ACL is configured in OVN", logger.Ctx{"project": projectName, "networkACL": networkACL.Name, "err": err})
 
-			cleanup, err := acl.OVNEnsureACLs(s, logger.AddContext(logger.Ctx{}), ovnnb, projectName, aclNameIDs, aclOVNNets, []string{networkACL.Name}, true)
-			if err != nil {
-				return fmt.Errorf("Failed ensuring ACL %q is configured in OVN: %w", networkACL.Name, err)
-			}
+					continue
+				}
 
-			reverter.Add(cleanup)
+				reverter.Add(cleanup)
+			}
 		}
+
+		return nil
+	}
+
+	// Egress rules and default rules used to be to-lport rules, they are now from-lport ones.
+	// To avoid NICs ever being left with a default rule in one direction and their egress rules in the other,
+	// first add the from-lport egress rules, then move the NIC default rules and only then drop the to-lport egress rules.
+	if len(legacyNetworks) > 0 {
+		err = reapplyACLs(true)
+		if err != nil {
+			return err
+		}
+
+		for netID, netName := range legacyNetworks {
+			err = acl.OVNUpgradeInstanceNICDefaultRules(ovnnb, netID)
+			if err != nil {
+				logger.Error("Failed moving OVN instance NIC default ACL rules", logger.Ctx{"network": netName, "err": err})
+
+				// Keep the egress rules in both directions until all NICs are moved.
+				reverter.Success()
+				return errRetryNextTime
+			}
+		}
+	}
+
+	// Re-apply the ACL rules on all ACL port groups.
+	err = reapplyACLs(false)
+	if err != nil {
+		return err
 	}
 
 	reverter.Success()
