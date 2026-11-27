@@ -98,6 +98,7 @@ type VolumeTargetArgs struct {
 	StoragePool           string
 	DependentVolumes      []DependentVolumeArgs
 	AllowDependentVolumes bool // Whether the dependent volumes of an instance may be created.
+	AllowBaseImage        bool // Whether an instance volume may be pre-filled from its base image.
 
 	DependentVolumeCreated func(deviceName string) // Called for each dependent volume created.
 }
