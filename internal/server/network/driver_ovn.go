@@ -482,7 +482,7 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		"network": validate.IsAny,
 
 		// gendoc:generate(entity=network_ovn, group=common, key=bridge.hwaddr)
-		//
+		// In a restricted project, the router port on the uplink network keeps its generated MAC address.
 		// ---
 		//  type: string
 		//  shortdesc: MAC address for the virtual bridge interface
@@ -1356,7 +1356,21 @@ func (n *ovn) getRouterIntPortName() networkOVN.OVNRouterPort {
 
 // getRouterMAC returns OVN router MAC address to use for ports. Uses a stable seed to return stable random MAC.
 func (n *ovn) getRouterMAC() (net.HardwareAddr, error) {
-	hwAddr := n.config["bridge.hwaddr"]
+	return n.getRouterMACFromConfig(n.config["bridge.hwaddr"])
+}
+
+// getRouterExtMAC returns OVN router MAC address to use for the port on the uplink network.
+func (n *ovn) getRouterExtMAC(p *api.Project) (net.HardwareAddr, error) {
+	// Don't let restricted projects choose their MAC address on the shared uplink.
+	if util.IsTrue(p.Config["restricted"]) {
+		return n.getRouterMACFromConfig("")
+	}
+
+	return n.getRouterMAC()
+}
+
+// getRouterMACFromConfig parses the supplied router MAC address or generates a stable random one if empty.
+func (n *ovn) getRouterMACFromConfig(hwAddr string) (net.HardwareAddr, error) {
 	if hwAddr == "" {
 		// Load server certificate. This is needs to be the same certificate for all nodes in a cluster.
 		cert, err := internalUtil.LoadCert(n.state.OS.VarDir)
@@ -2669,8 +2683,14 @@ func (n *ovn) setup(update bool) error {
 		return err
 	}
 
+	// Get router MAC address on the uplink network.
+	routerExtMAC, err := n.getRouterExtMAC(p)
+	if err != nil {
+		return err
+	}
+
 	// Setup uplink port (do this first to check uplink is suitable).
-	uplinkNet, err := n.setupUplinkPort(routerMAC)
+	uplinkNet, err := n.setupUplinkPort(routerExtMAC)
 	if err != nil {
 		return err
 	}
@@ -2759,7 +2779,7 @@ func (n *ovn) setup(update bool) error {
 		}
 
 		// Create external router port.
-		err = n.ovnnb.CreateLogicalRouterPort(context.TODO(), n.getRouterName(), n.getRouterExtPortName(), routerMAC, bridgeMTU, extRouterIPs, n.getChassisGroupName(), update)
+		err = n.ovnnb.CreateLogicalRouterPort(context.TODO(), n.getRouterName(), n.getRouterExtPortName(), routerExtMAC, bridgeMTU, extRouterIPs, n.getChassisGroupName(), update)
 		if err != nil {
 			return fmt.Errorf("Failed adding external router port: %w", err)
 		}

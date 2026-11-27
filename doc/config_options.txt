@@ -3772,7 +3772,7 @@ User keys can be used in search.
 ```{config:option} bridge.hwaddr network_ovn-common
 :shortdesc: "MAC address for the virtual bridge interface"
 :type: "string"
-
+In a restricted project, the router port on the uplink network keeps its generated MAC address.
 ```
 
 ```{config:option} bridge.mtu network_ovn-common
