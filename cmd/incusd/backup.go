@@ -18,7 +18,6 @@ import (
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	"github.com/lxc/incus/v7/internal/server/db/operationtype"
 	"github.com/lxc/incus/v7/internal/server/instance"
-	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/project"
@@ -29,7 +28,6 @@ import (
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/archive"
-	"github.com/lxc/incus/v7/shared/idmap"
 	"github.com/lxc/incus/v7/shared/ioprogress"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
@@ -204,21 +202,7 @@ func backupCreate(ctx context.Context, s *state.State, args db.InstanceBackup, s
 
 	defer logger.WarnOnError(tarFileWriter.Close, "Failed to close tarball file writer")
 
-	// Get IDMap to unshift container as the tarball is created.
-	var idmapSet *idmap.Set
-	if sourceInst.Type() == instancetype.Container {
-		c, ok := sourceInst.(instance.Container)
-		if !ok {
-			return errors.New("Instance is not container type")
-		}
-
-		idmapSet, err = c.DiskIdmap()
-		if err != nil {
-			return fmt.Errorf("Error getting container IDMAP: %w", err)
-		}
-	}
-
-	// Create the tarball.
+	// Create the tarball, keeping the on-disk owners, ACLs and capabilities.
 	tarPipeReader, tarPipeWriter := io.Pipe()
 	defer logger.WarnOnError(tarPipeWriter.Close, "Failed to close tarball pipe writer") // Ensure that go routine below always ends.
 
@@ -226,7 +210,7 @@ func backupCreate(ctx context.Context, s *state.State, args db.InstanceBackup, s
 	stop := context.AfterFunc(ctx, func() { _ = tarPipeReader.CloseWithError(ctx.Err()) })
 	defer stop()
 
-	tarWriter := instancewriter.NewInstanceTarWriter(tarPipeWriter, idmapSet)
+	tarWriter := instancewriter.NewInstanceTarWriter(tarPipeWriter, nil)
 
 	// Setup tar writer go routine, with optional compression.
 	tarWriterRes := make(chan error, 1)
