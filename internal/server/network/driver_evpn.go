@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/lxc/incus/v7/internal/server/cluster"
 	"github.com/lxc/incus/v7/internal/server/cluster/request"
@@ -56,6 +57,14 @@ func (n *evpn) Validate(config map[string]string, clientType request.ClientType)
 		//  default: the lowest free VLAN on the VTEP
 		//  shortdesc: VLAN of the VXLAN on the VTEP's bridge, only used on the host
 		"vxlan.vlan": validate.Optional(validate.IsInRange(2, 4094)),
+
+		// gendoc:generate(entity=network_evpn, group=common, key=evpn.route_target)
+		// For example to match the route target a switch uses for this VNI.
+		// ---
+		//  type: string
+		//  default: `<evpn.route_target.asn of the VTEP>:<vxlan.vni>`
+		//  shortdesc: Route target (`<asn>:<number>`) of the EVPN instance
+		"evpn.route_target": validate.Optional(evpnValidateRouteTarget),
 
 		// gendoc:generate(entity=network_evpn, group=common, key=user.*)
 		//
@@ -552,6 +561,32 @@ func (n *evpn) handleDependencyChange(netName string, netConfig map[string]strin
 	}
 
 	n.setAvailable()
+
+	return nil
+}
+
+// evpnValidateRouteTarget checks an <asn>:<number> route target: a 2 byte AS number leaves 32 bits for the number,
+// a 4 byte one 16 bits.
+func evpnValidateRouteTarget(value string) error {
+	asn, number, found := strings.Cut(value, ":")
+	if !found {
+		return fmt.Errorf("Route target %q isn't <asn>:<number>", value)
+	}
+
+	asnValue, err := strconv.ParseUint(asn, 10, 32)
+	if err != nil || asnValue == 0 {
+		return fmt.Errorf("Route target %q has an invalid AS number", value)
+	}
+
+	numberBits := 32
+	if asnValue > 65535 {
+		numberBits = 16
+	}
+
+	_, err = strconv.ParseUint(number, 10, numberBits)
+	if err != nil {
+		return fmt.Errorf("Route target %q has an invalid number, it must fit %d bits with this AS number", value, numberBits)
+	}
 
 	return nil
 }

@@ -79,6 +79,15 @@ func (n *vtep) Validate(config map[string]string, clientType request.ClientType)
 		//  shortdesc: MTU of the bridge and its VXLAN device
 		"mtu": validate.Optional(validate.IsNetworkMTU),
 
+		// gendoc:generate(entity=network_vtep, group=common, key=evpn.route_target.asn)
+		// Every member must build the same route target for a VNI, so set this when the members use their own
+		// AS numbers. A 4 byte AS number leaves 16 bits for the VNI.
+		// ---
+		//  type: int
+		//  default: the local AS number of the EVPN daemon
+		//  shortdesc: AS number of the automatic route targets (`<asn>:<vni>`) of the EVPN networks on this VTEP
+		"evpn.route_target.asn": validate.Optional(validate.IsInRange(1, 4294967295)),
+
 		// gendoc:generate(entity=network_vtep, group=common, key=user.*)
 		//
 		// ---
