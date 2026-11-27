@@ -276,6 +276,33 @@ func TestAllowProfileCreation_Restricted(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// The VRF of a routed NIC has to be listed in restricted.networks.access.
+func TestAllowProfileCreation_RestrictedNetworksAccessVRF(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted": "true", "restricted.devices.nic": "allow", "restricted.networks.access": "vrf0"})
+	require.NoError(t, err)
+
+	req := api.ProfilesPost{
+		Name: "routed",
+		ProfilePut: api.ProfilePut{
+			Devices: map[string]map[string]string{"eth0": {"type": "nic", "nictype": "routed", "vrf": "br1"}},
+		},
+	}
+
+	err = project.AllowProfileCreation(tx, "p1", req)
+	assert.ErrorContains(t, err, "VRF not allowed in project")
+
+	req.Devices["eth0"]["vrf"] = "vrf0"
+	err = project.AllowProfileCreation(tx, "p1", req)
+	assert.NoError(t, err)
+}
+
 // Pull mode migration is refused in a restricted project, unless the source is in restricted.migrations.servers.
 func TestAllowInstanceMigrationSource_Restricted(t *testing.T) {
 	tx, cleanup := db.NewTestClusterTx(t)
