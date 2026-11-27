@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -23,7 +22,7 @@ func nicValidationRules(requiredFields []string, optionalFields []string, instCo
 	// Define a set of default validators for each field name.
 	defaultValidators := map[string]func(value string) error{
 		"acceleration":                         validate.Optional(validate.IsOneOf("none", "sriov", "vdpa")),
-		"name":                                 validate.Optional(validate.IsInterfaceName, func(_ string) error { return nicCheckNamesUnique(instConf) }),
+		"name":                                 validate.Optional(validate.IsInterfaceName, func(value string) error { return nicCheckNameUnique(instConf, value) }),
 		"parent":                               validate.IsAny,
 		"network":                              validate.IsAny,
 		"mtu":                                  validate.Optional(validate.IsNetworkMTU),
@@ -224,20 +223,20 @@ func nicNormalizedAddressConfig(config deviceConfig.Device) deviceConfig.Device 
 	return normalized
 }
 
-// nicCheckNamesUnique checks that all the NICs in the instConf's expanded devices have a unique (or unset) name.
-func nicCheckNamesUnique(instConf instance.ConfigReader) error {
-	seenNICNames := []string{}
+// nicCheckNameUnique checks that at most one NIC in the instConf's expanded devices uses the name.
+func nicCheckNameUnique(instConf instance.ConfigReader, name string) error {
+	found := false
 
 	for _, devConfig := range instConf.ExpandedDevices() {
-		if devConfig["type"] != "nic" || devConfig["name"] == "" {
+		if devConfig["name"] != name || devConfig["type"] != "nic" {
 			continue
 		}
 
-		if slices.Contains(seenNICNames, devConfig["name"]) {
-			return fmt.Errorf("Duplicate NIC name detected %q", devConfig["name"])
+		if found {
+			return fmt.Errorf("Duplicate NIC name detected %q", name)
 		}
 
-		seenNICNames = append(seenNICNames, devConfig["name"])
+		found = true
 	}
 
 	return nil
