@@ -67,40 +67,20 @@ func getOptimisedDNATRanges(forward *AddressForward) map[[2]uint64][2]uint64 {
 		return snatRules
 	}
 
-	// For a given listen range, the corresponding target range may not simply be targetRange[i] (where "i"
-	// is the index of the listen range). For example, "100-101,300" to "100-102" would be valid config
-	// because the number of listen and target ports are equal, but there are two listen ranges and one
-	// target range. Instead, to check if there is a target range we create a map of port range starting
-	// values and check if the current target port is in the map.
-	targetPortRanges := portRangesFromSlice(forward.TargetPorts)
-	targetPortRangeMap := make(map[uint64]uint64, len(targetPortRanges))
-	for _, targetPortRange := range targetPortRanges {
-		targetPortRangeMap[targetPortRange[0]] = targetPortRange[1]
-	}
-
 	nProcessedPorts := 0
 	for _, listenPortRange := range listenPortRanges {
 		rangeEndIdx := nProcessedPorts + int(listenPortRange[1])
 
-		currentTargetPort := forward.TargetPorts[nProcessedPorts]
-		targetPortRangeSize, ok := targetPortRangeMap[currentTargetPort]
+		// Only the leading ports that map to themselves can be optimised into one rule.
+		size := 0
+		for nProcessedPorts+size < rangeEndIdx && forward.TargetPorts[nProcessedPorts+size] == forward.ListenPorts[nProcessedPorts+size] {
+			size++
+		}
 
-		// Check that we have a target port range and that the listen and target port ranges start
-		// at the same value.
-		if ok && listenPortRange[0] == currentTargetPort {
-			targetPortRange := [2]uint64{currentTargetPort, targetPortRangeSize}
-
-			// Check if the listen and target ranges are the same size.
-			if listenPortRange[1] == targetPortRangeSize {
-				// Port ranges are identical. One to one mapping.
-				snatRules[listenPortRange] = targetPortRange
-				nProcessedPorts += int(listenPortRange[1])
-			} else {
-				// Port ranges are identical until the end of the target range.
-				// Rules can be optimised for a portion of ports in the listen range.
-				snatRules[[2]uint64{listenPortRange[0], targetPortRangeSize}] = targetPortRange
-				nProcessedPorts += int(targetPortRangeSize)
-			}
+		if size > 0 {
+			portRange := [2]uint64{listenPortRange[0], uint64(size)}
+			snatRules[portRange] = portRange
+			nProcessedPorts += size
 		}
 
 		// Remaining ports in the listen range cannot be optimised.
