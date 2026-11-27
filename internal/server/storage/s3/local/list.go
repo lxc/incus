@@ -1,6 +1,7 @@
 package local
 
 import (
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"io/fs"
@@ -52,7 +53,13 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 
 	token := q.Get("continuation-token")
 	if token != "" {
-		startAfter = token
+		decoded, err := base64.URLEncoding.DecodeString(token)
+		if err != nil {
+			(&s3.Error{Code: s3.ErrorInvalidRequest, Message: "Invalid continuation token."}).Response(w)
+			return
+		}
+
+		startAfter = string(decoded)
 	}
 
 	if !listV2 {
@@ -158,7 +165,8 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 
 	if result.IsTruncated {
 		if listV2 {
-			result.NextContinuationToken = lastKey
+			// Keys can hold bytes which XML can't represent, so the token is encoded.
+			result.NextContinuationToken = base64.URLEncoding.EncodeToString([]byte(lastKey))
 		} else {
 			result.NextMarker = lastKey
 		}
