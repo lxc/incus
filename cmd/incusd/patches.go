@@ -119,6 +119,7 @@ var patches = []patch{
 	{name: "auth_openfga_view_sensitive", stage: patchPostNetworks, run: patchGenericAuthorization},
 	{name: "instance_devices_permissions", stage: patchPostDaemonStorage, run: patchInstanceDevicesPermissions},
 	{name: "auth_openfga_shared_networks_project", stage: patchPostNetworks, run: patchGenericAuthorization},
+	{name: "network_ovn_router_policy_uplink_spoofing", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNRouterPolicy)},
 }
 
 type patchRun func(name string, d *Daemon) error
@@ -2556,6 +2557,88 @@ func patchInstanceDevicesPermissions(_ string, d *Daemon) error {
 			err = os.Chmod(path, 0o710)
 			if err != nil {
 				return fmt.Errorf("Failed to set directory mode %q: %w", path, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// patchNetworkOVNRouterPolicy re-applies the OVN logical router policies.
+func patchNetworkOVNRouterPolicy(_ string, d *Daemon) error {
+	s := d.State()
+
+	// Only apply patch on leader.
+	var err error
+	var localConfig *node.Config
+	isLeader := false
+
+	err = d.db.Node.Transaction(s.ShutdownCtx, func(ctx context.Context, tx *db.NodeTx) error {
+		localConfig, err = node.ConfigLoad(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	leaderAddress, err := s.Cluster.LeaderAddress()
+	if err != nil {
+		// If we're not clustered, we're the leader.
+		if !errors.Is(err, membership.ErrNodeIsNotClustered) {
+			return err
+		}
+
+		isLeader = true
+	} else if localConfig.ClusterAddress() == leaderAddress {
+		isLeader = true
+	}
+
+	if !isLeader {
+		return nil
+	}
+
+	// Get all networks.
+	var networks map[string]map[int64]api.Network
+
+	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		networks, err = tx.GetCreatedNetworks(ctx)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	for projectName, projectNetworks := range networks {
+		for _, netInfo := range projectNetworks {
+			if netInfo.Type != "ovn" {
+				continue
+			}
+
+			// Check that OVN is available.
+			_, _, err := s.OVN()
+			if err != nil {
+				logger.Errorf("Failed to connect to OVN: %v", err)
+				return errRetryNextTime
+			}
+
+			n, err := network.LoadByName(s, projectName, netInfo.Name)
+			if err != nil {
+				return fmt.Errorf("Failed loading network %q in project %q: %w", netInfo.Name, projectName, err)
+			}
+
+			ovnNet, ok := n.(interface{ RouterPolicySetup() error })
+			if !ok {
+				continue
+			}
+
+			err = ovnNet.RouterPolicySetup()
+			if err != nil {
+				if errors.Is(err, ovn.ErrNotFound) {
+					continue // Skip networks that don't exist on the OVN side.
+				}
+
+				return fmt.Errorf("Failed applying router policy for network %q in project %q: %w", netInfo.Name, projectName, err)
 			}
 		}
 	}
