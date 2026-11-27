@@ -1719,7 +1719,7 @@ func getImageMetadata(fname string) (*api.ImageMetadata, string, error) {
 		}
 
 		if hdr.Name == "metadata.yaml" || hdr.Name == "./metadata.yaml" {
-			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024))
+			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024), localUtil.YAMLNoAliases)
 			if err != nil {
 				return nil, "unknown", err
 			}

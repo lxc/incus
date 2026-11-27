@@ -89,7 +89,7 @@ func GetInfo(r io.ReadSeeker, sysOS *sys.OS, outputPath string, maxSize int64) (
 		}
 
 		if hdr.Name == backupIndexPath {
-			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024))
+			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024), localUtil.YAMLNoAliases)
 			if err != nil {
 				return nil, err
 			}
@@ -122,7 +122,7 @@ func GetInfo(r io.ReadSeeker, sysOS *sys.OS, outputPath string, maxSize int64) (
 
 		// Load old backup data.
 		if result.Config == nil && hdr.Name == "backup/container/backup.yaml" {
-			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024))
+			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024), localUtil.YAMLNoAliases)
 			if err != nil {
 				return nil, err
 			}

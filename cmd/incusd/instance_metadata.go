@@ -147,7 +147,7 @@ func instanceMetadataGet(d *Daemon, r *http.Request) response.Response {
 
 	// Parse into the API struct
 	metadata := api.ImageMetadata{}
-	err = yaml.Load(data, &metadata)
+	err = yaml.Load(data, &metadata, localUtil.YAMLNoAliases)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -266,7 +266,7 @@ func instanceMetadataPatch(d *Daemon, r *http.Request) response.Response {
 		}
 
 		// Parse into the API struct
-		err = yaml.Load(data, &metadata)
+		err = yaml.Load(data, &metadata, localUtil.YAMLNoAliases)
 		if err != nil {
 			return response.SmartError(err)
 		}
