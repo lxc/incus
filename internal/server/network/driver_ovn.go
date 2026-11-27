@@ -3906,6 +3906,11 @@ func (n *ovn) Start() error {
 						online = true
 					}
 
+					// Don't export anything for an isolated network.
+					if n.config["network"] == "none" {
+						continue
+					}
+
 					// Prepare advertisement.
 					ipVersion := uint(4)
 					if listenAddr.To4() == nil {
@@ -7945,8 +7950,33 @@ func (n *ovn) forPeers(f func(targetOVNNet *ovn) error) error {
 	return nil
 }
 
+// bgpSetup initializes BGP peers and prefixes.
+func (n *ovn) bgpSetup(oldConfig map[string]string) error {
+	// An isolated network has no uplink to validate its external subnets against, so export nothing.
+	if n.config["network"] == "none" {
+		return n.bgpClear(n.config)
+	}
+
+	return n.common.bgpSetup(oldConfig)
+}
+
+// forwardBGPSetupPrefixes exports external forward addresses as prefixes.
+func (n *ovn) forwardBGPSetupPrefixes() error {
+	// Don't export anything for an isolated network.
+	if n.config["network"] == "none" {
+		return n.state.BGP.RemovePrefixByOwner(fmt.Sprintf("network_%d_forward", n.id))
+	}
+
+	return n.common.forwardBGPSetupPrefixes()
+}
+
 // loadBalancerBGPSetupPrefixes exports external load balancer addresses as prefixes.
 func (n *ovn) loadBalancerBGPSetupPrefixes() error {
+	// Don't export anything for an isolated network.
+	if n.config["network"] == "none" {
+		return n.state.BGP.RemovePrefixByOwner(fmt.Sprintf("network_%d_load_balancer", n.id))
+	}
+
 	listenAddresses := []string{}
 
 	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
