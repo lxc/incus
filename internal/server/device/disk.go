@@ -2968,9 +2968,6 @@ func (d *disk) getParentBlocks(path string) ([]string, error) {
 // generateVMAgent generates an ISO containing the VM agent binary and config.
 // Returns the path to the ISO.
 func (d *disk) generateVMAgentDrive() (string, error) {
-	scratchDir := filepath.Join(d.inst.DevicesPath(), linux.PathNameEncode(d.name))
-	defer func() { _ = os.RemoveAll(scratchDir) }()
-
 	// Check we have the mkisofs or genisoimage tool available.
 	var mkisofsPath string
 	var err error
@@ -2982,11 +2979,13 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 		}
 	}
 
-	// Create agent drive dir.
-	err = os.MkdirAll(scratchDir, 0o100)
+	// Create agent drive dir (always a new one so it can't be another device's path).
+	scratchDir, err := os.MkdirTemp(d.inst.DevicesPath(), "iso.")
 	if err != nil {
 		return "", err
 	}
+
+	defer func() { _ = os.RemoveAll(scratchDir) }()
 
 	// Copy the instance config data over.
 	configPath := filepath.Join(d.inst.Path(), "config")
@@ -3047,20 +3046,19 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 // generateVMConfigDrive generates an ISO containing the cloud init config for a VM.
 // Returns the path to the ISO.
 func (d *disk) generateVMConfigDrive() (string, error) {
-	scratchDir := filepath.Join(d.inst.DevicesPath(), linux.PathNameEncode(d.name))
-	defer func() { _ = os.RemoveAll(scratchDir) }()
-
 	// Check we have the mkisofs tool available.
 	mkisofsPath, err := exec.LookPath("mkisofs")
 	if err != nil {
 		return "", err
 	}
 
-	// Create config drive dir.
-	err = os.MkdirAll(scratchDir, 0o100)
+	// Create config drive dir (always a new one so it can't be another device's path).
+	scratchDir, err := os.MkdirTemp(d.inst.DevicesPath(), "iso.")
 	if err != nil {
 		return "", err
 	}
+
+	defer func() { _ = os.RemoveAll(scratchDir) }()
 
 	instanceConfig := d.inst.ExpandedConfig()
 
