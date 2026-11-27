@@ -1522,6 +1522,11 @@ func (d *lxc) IdmappedStorage(fspath string, fstype string) idmap.StorageType {
 }
 
 func (d *lxc) devIncusEventSend(eventType string, eventMessage map[string]any) error {
+	// Streams opened before the guest API was disabled may still be listening.
+	if util.IsFalse(d.expandedConfig["security.guestapi"]) {
+		return nil
+	}
+
 	event := jmap.Map{}
 	event["type"] = eventType
 	event["timestamp"] = time.Now()
