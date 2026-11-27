@@ -582,8 +582,14 @@ func fileSFTPPost(client *sftp.Client, path string, r *http.Request, onSuccess f
 	case "file":
 		fileMode := os.O_RDWR
 
-		if write == "overwrite" {
-			fileMode |= os.O_CREATE | os.O_TRUNC
+		// Only a file created by this request gets the requested owner and mode.
+		_, err := client.Lstat(path)
+		created := err != nil && write == "overwrite"
+
+		if created {
+			fileMode |= os.O_CREATE | os.O_EXCL
+		} else if write == "overwrite" {
+			fileMode |= os.O_TRUNC
 		}
 
 		// Open/create the file.
@@ -594,19 +600,7 @@ func fileSFTPPost(client *sftp.Client, path string, r *http.Request, onSuccess f
 
 		defer logger.WarnOnError(file.Close, "Failed to close file")
 
-		// Go to the end of the file.
-		_, err = file.Seek(0, io.SeekEnd)
-		if err != nil {
-			return response.InternalError(err)
-		}
-
-		// Transfer the file into the instance.
-		_, err = util.SafeCopy(file, r.Body)
-		if err != nil {
-			return response.InternalError(err)
-		}
-
-		if !exists {
+		if created {
 			// Set file permissions.
 			if mode >= 0 {
 				err = file.Chmod(fs.FileMode(mode))
@@ -622,6 +616,18 @@ func fileSFTPPost(client *sftp.Client, path string, r *http.Request, onSuccess f
 					return response.SmartError(err)
 				}
 			}
+		}
+
+		// Go to the end of the file.
+		_, err = file.Seek(0, io.SeekEnd)
+		if err != nil {
+			return response.InternalError(err)
+		}
+
+		// Transfer the file into the instance.
+		_, err = util.SafeCopy(file, r.Body)
+		if err != nil {
+			return response.InternalError(err)
 		}
 
 		onSuccess()
