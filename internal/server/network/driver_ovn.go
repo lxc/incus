@@ -4634,6 +4634,9 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Proje
 		}
 	}
 
+	// A restricted project using a network from another project can't take over its SNAT addresses.
+	snatAddressesAllowed := instanceProject.Name == n.project || util.IsFalseOrEmpty(instanceProject.Config["restricted"])
+
 	// Check if uplink has routed ingress anycast mode enabled, as this relaxes the overlap checks.
 	ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
 	ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
@@ -4666,7 +4669,7 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Proje
 		// Check the external port route doesn't fall within any existing OVN network external subnets.
 		for _, externalSubnetUser := range externalSubnetsInUse {
 			// Skip our own network's SNAT address (as it can be used for NICs in the network).
-			if externalSubnetUser.usageType == subnetUsageNetworkSNAT && externalSubnetUser.networkProject == n.project && externalSubnetUser.networkName == n.name {
+			if snatAddressesAllowed && externalSubnetUser.usageType == subnetUsageNetworkSNAT && externalSubnetUser.networkProject == n.project && externalSubnetUser.networkName == n.name {
 				continue
 			}
 
