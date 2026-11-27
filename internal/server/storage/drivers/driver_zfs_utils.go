@@ -463,6 +463,19 @@ type ZFSMetaDataHeader struct {
 	SnapshotDatasets []ZFSDataset `json:"snapshot_datasets" yaml:"snapshot_datasets"`
 }
 
+// validate ensures every snapshot name can only refer to a snapshot of the volume.
+// It must be called on any header decoded from untrusted input (migration wire).
+func (h *ZFSMetaDataHeader) validate() error {
+	for _, dataset := range h.SnapshotDatasets {
+		err := validateSnapshotName(dataset.Name)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (d *zfs) datasetHeader(vol Volume, snapshots []string) (*ZFSMetaDataHeader, error) {
 	migrationHeader := ZFSMetaDataHeader{
 		SnapshotDatasets: make([]ZFSDataset, len(snapshots)),

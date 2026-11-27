@@ -943,6 +943,11 @@ func (d *zfs) CreateVolumeFromMigration(vol Volume, conn io.ReadWriteCloser, vol
 		if err != nil {
 			return fmt.Errorf("Failed decoding ZFS migration header: %w", err)
 		}
+
+		err = migrationHeader.validate()
+		if err != nil {
+			return err
+		}
 	}
 
 	// If we're refreshing, send back all snapshots of the target.
@@ -2806,6 +2811,11 @@ func (d *zfs) MigrateVolume(vol Volume, conn io.ReadWriteCloser, volSrcArgs *loc
 		err = json.Unmarshal(buf, &migrationHeader)
 		if err != nil {
 			return fmt.Errorf("Failed decoding ZFS migration header: %w", err)
+		}
+
+		err = migrationHeader.validate()
+		if err != nil {
+			return err
 		}
 
 		// If the target has no snapshots we cannot use incremental streams and will do a normal copy operation instead.

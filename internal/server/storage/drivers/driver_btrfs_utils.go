@@ -698,10 +698,18 @@ type BTRFSMetaDataHeader struct {
 	Subvolumes []BTRFSSubVolume `json:"subvolumes" yaml:"subvolumes"` // Sub volumes inside the volume (including the top level ones).
 }
 
-// validate ensures every subvolume path stays within the volume once joined to its mount path.
+// validate ensures every snapshot name is a single path segment and every subvolume path stays within the volume.
 // It must be called on any header decoded from untrusted input (backup tarballs, migration wire).
 func (h *BTRFSMetaDataHeader) validate() error {
 	for _, subVol := range h.Subvolumes {
+		// An empty snapshot name refers to the main volume.
+		if subVol.Snapshot != "" {
+			err := validateSnapshotName(subVol.Snapshot)
+			if err != nil {
+				return err
+			}
+		}
+
 		rel := strings.TrimPrefix(subVol.Path, string(filepath.Separator))
 		if rel != "" && !filepath.IsLocal(rel) {
 			return fmt.Errorf("Invalid subvolume path %q", subVol.Path)
