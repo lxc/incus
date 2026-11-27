@@ -140,9 +140,10 @@ type OVNSwitchPortOpts struct {
 }
 
 // OVNACLRule represents an ACL rule that can be added to a logical switch or port group.
+// The "from-lport" rules are always applied after load balancing (see aclRuleOptions).
 type OVNACLRule struct {
 	Direction string // Either "from-lport" or "to-lport".
-	Action    string // Either "allow-related", "allow", "drop", or "reject".
+	Action    string // Either "allow-related", "allow-stateless", "allow", "drop", or "reject".
 	Match     string // Match criteria. See OVN Southbound database's Logical_Flow table match column usage.
 	Priority  int    // Priority (between 0 and 32767, inclusive). Higher values take precedence.
 	Log       bool   // Whether or not to log matched packets.
@@ -3617,6 +3618,78 @@ func (o *NB) qosRuleDeleteOperations(ctx context.Context, entityTable string, en
 	return operations, nil
 }
 
+// aclRuleOptions returns the ACL options to use for a rule direction.
+func aclRuleOptions(direction string) map[string]string {
+	// OVN has two from-lport stages with independent priorities, before and after the switch load balancers.
+	// Use the latter for all rules so that they are a single table matching on the actual (backend) destination.
+	if direction == "from-lport" {
+		return map[string]string{"apply-after-lb": "true"}
+	}
+
+	return map[string]string{}
+}
+
+// UpdatePortGroupACLRulesFunc updates in place the ACL rules of a port group that the update function changes.
+// The update function returns whether it changed the rule. All updates are applied in a single transaction.
+// Returns the number of rules updated.
+func (o *NB) UpdatePortGroupACLRulesFunc(ctx context.Context, portGroupName OVNPortGroup, update func(rule *OVNACLRule) bool) (int, error) {
+	operations := []ovsdb.Operation{}
+
+	// Get the port group.
+	pg := ovnNB.PortGroup{
+		Name: string(portGroupName),
+	}
+
+	err := o.get(ctx, &pg)
+	if err != nil {
+		return 0, err
+	}
+
+	updated := 0
+	for _, aclUUID := range pg.ACLs {
+		acl := ovnNB.ACL{UUID: aclUUID}
+
+		err = o.get(ctx, &acl)
+		if err != nil {
+			return 0, err
+		}
+
+		rule := OVNACLRule{
+			Direction: acl.Direction,
+			Action:    acl.Action,
+			Match:     acl.Match,
+			Priority:  acl.Priority,
+		}
+
+		if !update(&rule) {
+			continue
+		}
+
+		// The log settings aren't updated.
+		acl.Direction = rule.Direction
+		acl.Action = rule.Action
+		acl.Match = rule.Match
+		acl.Priority = rule.Priority
+		acl.Options = aclRuleOptions(rule.Direction)
+
+		updateOps, err := o.client.Where(&acl).Update(&acl, &acl.Direction, &acl.Action, &acl.Match, &acl.Priority, &acl.Options)
+		if err != nil {
+			return 0, err
+		}
+
+		operations = append(operations, updateOps...)
+		updated++
+	}
+
+	// Apply the changes.
+	err = o.transact(ctx, operations)
+	if err != nil {
+		return 0, err
+	}
+
+	return updated, nil
+}
+
 // aclRuleAddOperations returns the operations to add the provided ACL rules to the specified OVN entity.
 func (o *NB) aclRuleAddOperations(ctx context.Context, entityTable string, entityName string, externalIDs map[string]string, matchReplace map[string]string, aclRules ...OVNACLRule) ([]ovsdb.Operation, error) {
 	operations := []ovsdb.Operation{}
@@ -3635,6 +3708,7 @@ func (o *NB) aclRuleAddOperations(ctx context.Context, entityTable string, entit
 			Priority:    rule.Priority,
 			Match:       rule.Match,
 			ExternalIDs: map[string]string{},
+			Options:     aclRuleOptions(rule.Direction),
 		}
 
 		if rule.Log {
