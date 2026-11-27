@@ -16,6 +16,9 @@ import (
 // metaSuffix is appended to the data filename to form the metadata.
 const metaSuffix = ".meta"
 
+// maxMetaSize is well above what request headers can produce.
+const maxMetaSize = 8 * 1024 * 1024
+
 // objectMeta is the metadata stored alongside object data files.
 type objectMeta struct {
 	ContentType string            `json:"content_type,omitempty"`
@@ -26,9 +29,20 @@ type objectMeta struct {
 }
 
 func readMeta(metaPath string) (*objectMeta, error) {
-	b, err := os.ReadFile(metaPath)
+	f, err := os.Open(metaPath)
 	if err != nil {
 		return nil, err
+	}
+
+	defer logger.WarnOnError(f.Close, "Failed to close file")
+
+	b, err := io.ReadAll(io.LimitReader(f, maxMetaSize+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if len(b) > maxMetaSize {
+		return nil, errors.New("Object metadata is too large")
 	}
 
 	m := &objectMeta{}
