@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/sync/errgroup"
 
@@ -11792,7 +11793,8 @@ func (b *backend) GetCustomVolumeNBD(projectName string, volName string, writabl
 
 // connectOfflineNBD spawns qemu-nbd for the given volume.
 func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn, func(), error) {
-	socketPath := filepath.Join(internalUtil.RunPath(fmt.Sprintf("%s-nbd.sock", vol.Name())))
+	// Use a socket per request, the volume name isn't unique across pools and volume types.
+	socketPath := internalUtil.RunPath(fmt.Sprintf("nbd-%s.sock", uuid.New().String()))
 
 	cmd := exec.Command("qemu-nbd", fmt.Sprintf("--socket=%s", socketPath))
 	if !writable {
@@ -11816,6 +11818,9 @@ func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn
 	errCh := make(chan string, 1)
 
 	go func() {
+		// Nothing reuses the socket, don't leave it behind.
+		defer func() { _ = os.Remove(socketPath) }()
+
 		err := b.Driver().ActivateTask(vol, func(devPath string, op *operations.Operation) error {
 			volDiskPath, err := b.Driver().GetVolumeDiskPath(vol)
 			if err != nil {
