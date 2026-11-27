@@ -200,3 +200,45 @@ func TestIdmapHostIDMapRange(t *testing.T) {
 	assert.Equal(t, false, combinedEntry.HostIDsCoveredBy(nil, allowedCombinedMaps))
 	assert.Equal(t, true, combinedEntry.HostIDsCoveredBy(allowedCombinedMaps, allowedCombinedMaps))
 }
+
+func TestNewSetFromIncusIDMap_invalidRanges(t *testing.T) {
+	// IDs that don't fit in 32 bits and inverted ranges must be rejected.
+	for _, value := range []string{
+		"uid 4294967296 0",
+		"uid 0 4294967296",
+		"uid 9223372036854775807 0",
+		"uid 9223372032559808512-9223372036854775807 0-4294967295",
+		"uid 2000-999 2000-999",
+		"gid 1001-1000 1-0",
+		"both -1 0",
+	} {
+		_, err := NewSetFromIncusIDMap(value)
+		assert.Error(t, err, value)
+	}
+
+	set, err := NewSetFromIncusIDMap("both 1000-1999 0-999\nuid 5000 5000\ngid 4294967294-4294967295 4294967294-4294967295")
+	assert.NoError(t, err)
+	assert.Equal(t, []Entry{
+		{IsUID: true, IsGID: true, HostID: 1000, NSID: 0, MapRange: 1000},
+		{IsUID: true, HostID: 5000, NSID: 5000, MapRange: 1},
+		{IsGID: true, HostID: 4294967294, NSID: 4294967294, MapRange: 2},
+	}, set.Entries)
+}
+
+func TestIdmapHostIDsCoveredBy_wraparound(t *testing.T) {
+	allowed := []Entry{{IsUID: true, IsGID: true, HostID: 1000, NSID: -1, MapRange: 1}}
+
+	// Negative, empty and wrapping ranges are never covered.
+	for _, entry := range []Entry{
+		{IsUID: true, HostID: 9223372036854775807, NSID: 0, MapRange: 1},
+		{IsGID: true, HostID: 9223372032559808512, NSID: 0, MapRange: 4294967296},
+		{IsUID: true, HostID: 2000, NSID: 2000, MapRange: -1000},
+		{IsUID: true, IsGID: true, HostID: 1000, NSID: 0, MapRange: 0},
+		{IsUID: true, HostID: -1, NSID: 0, MapRange: 1},
+	} {
+		assert.False(t, entry.HostIDsCoveredBy(allowed, allowed), entry)
+	}
+
+	entry := Entry{IsUID: true, IsGID: true, HostID: 1000, NSID: 0, MapRange: 1}
+	assert.True(t, entry.HostIDsCoveredBy(allowed, allowed))
+}
