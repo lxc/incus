@@ -221,11 +221,25 @@ test_cgroup() {
 
     incus config device set c1 root limits.read= limits.write=
 
+    echo "==> Testing disk limits at startup with multiple disks"
+    incus stop -f c1
+    incus storage volume create "${poolName}" c1-vol
+    incus config device add c1 vol1 disk pool="${poolName}" source=c1-vol path=/mnt/vol1 limits.read=10MB limits.write=20MB
+    incus config device add c1 vol2 disk pool="${poolName}" source=c1-vol path=/mnt/vol2
+    incus start c1
+    if [ -e /sys/fs/cgroup/init.scope/io.max ]; then
+        incus exec c1 -- grep -q "rbps=10000000 wbps=20000000" /sys/fs/cgroup/io.max
+    else
+        incus exec c1 -- grep -q "10000000$" /sys/fs/cgroup/blkio/blkio.throttle.read_bps_device
+        incus exec c1 -- grep -q "20000000$" /sys/fs/cgroup/blkio/blkio.throttle.write_bps_device
+    fi
+
     echo "==> Testing the freezer"
     incus pause c1
     ! incus exec c1 bash || false
     incus start c1
 
     incus delete -f c1
+    incus storage volume delete "${poolName}" c1-vol
     incus network delete incusbr0
 }
