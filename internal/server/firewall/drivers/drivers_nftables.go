@@ -1271,23 +1271,22 @@ func (d Nftables) aclRuleCriteriaToRules(networkName string, ipVersion uint, rul
 		if len(ruleFragments) > 0 {
 			// Combine each existing fragment with each destination fragment.
 			var combined [][]string
-			contains := func(fragMap [][]string, item []string) bool {
-				for _, s := range fragMap {
-					if strings.Join(s, " ") == strings.Join(item, " ") {
-						return true
-					}
-				}
-
-				return false
-			}
+			seen := make(map[string]struct{})
 
 			for _, frag := range ruleFragments {
 				for _, df := range matchFragments {
 					newRule := append(slices.Clone(frag), df)
 
-					if !contains(combined, newRule) {
-						combined = append(combined, newRule)
+					// Skip duplicates (same subject listed more than once).
+					key := strings.Join(newRule, " ")
+
+					_, found := seen[key]
+					if found {
+						continue
 					}
+
+					seen[key] = struct{}{}
+					combined = append(combined, newRule)
 				}
 			}
 
