@@ -18,6 +18,7 @@ import (
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/idmap"
+	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
 	"github.com/lxc/incus/v7/shared/subprocess"
 	localtls "github.com/lxc/incus/v7/shared/tls"
@@ -170,6 +171,37 @@ func userHomePath(home string, uid uint32) string {
 	}
 
 	return home
+}
+
+// serverUserIsSetup returns whether the user has both its directory and its project.
+func serverUserIsSetup(uid uint32) bool {
+	if !util.PathExists(internalUtil.VarPath("users", fmt.Sprintf("%d", uid))) {
+		return false
+	}
+
+	projectNamesMu.RLock()
+	defer projectNamesMu.RUnlock()
+
+	return slices.Contains(projectNames, fmt.Sprintf("user-%d", uid))
+}
+
+// serverEnsureUser sets up the user if needed, sharing one check and setup between concurrent connections of a user.
+func serverEnsureUser(uid uint32) error {
+	_, err, _ := setupGroup.Do(fmt.Sprintf("%d", uid), func() (any, error) {
+		if serverUserIsSetup(uid) {
+			return nil, nil
+		}
+
+		// Only run one setup at a time.
+		setupMu.Lock()
+		defer setupMu.Unlock()
+
+		logger.Infof("Setting up for uid %d", uid)
+
+		return nil, serverSetupUser(uid)
+	})
+
+	return err
 }
 
 func serverSetupUser(uid uint32) error {
@@ -369,9 +401,12 @@ func serverSetupUser(uid uint32) error {
 	reverter.Add(func() { _ = client.DeleteCertificate(localtls.CertFingerprint(x509Cert)) })
 
 	// Add the new project to our list.
+	projectNamesMu.Lock()
 	if !slices.Contains(projectNames, projectName) {
 		projectNames = append(projectNames, projectName)
 	}
+
+	projectNamesMu.Unlock()
 
 	reverter.Success()
 	return nil
