@@ -52,23 +52,25 @@ func NewSetFromIncusIDMap(value string) (*Set, error) {
 			return -1, -1, fmt.Errorf("Invalid ID map range: %s", r)
 		}
 
-		base, err := strconv.ParseInt(entries[0], 10, 64)
+		// The kernel uses 32-bit IDs, anything larger would get truncated when the map is applied.
+		base, err := strconv.ParseUint(entries[0], 10, 32)
 		if err != nil {
 			return -1, -1, err
 		}
 
-		size := int64(1)
+		end := base
 		if len(entries) > 1 {
-			size, err = strconv.ParseInt(entries[1], 10, 64)
+			end, err = strconv.ParseUint(entries[1], 10, 32)
 			if err != nil {
 				return -1, -1, err
 			}
 
-			size -= base
-			size++
+			if end < base {
+				return -1, -1, fmt.Errorf("Invalid ID map range: %s", r)
+			}
 		}
 
-		return base, size, nil
+		return int64(base), int64(end-base) + 1, nil
 	}
 
 	ret := &Set{}
