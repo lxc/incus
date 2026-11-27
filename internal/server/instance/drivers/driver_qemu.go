@@ -5982,6 +5982,15 @@ func (d *qemu) Restore(source instance.Instance, stateful bool, diskOnly bool) e
 
 	var ctxMap logger.Ctx
 
+	// Check the snapshot's root disk before stopping the instance and restoring its volume.
+	if !diskOnly {
+		err = d.validateRestore(source)
+		if err != nil {
+			op.Done(err)
+			return err
+		}
+	}
+
 	// Stop the instance.
 	wasRunning := false
 	if d.IsRunning() {

@@ -3892,6 +3892,15 @@ func (d *lxc) Restore(sourceContainer instance.Instance, stateful bool, diskOnly
 
 	defer op.Done(nil)
 
+	// Check the snapshot's root disk before stopping the instance and restoring its volume.
+	if !diskOnly {
+		err = d.validateRestore(sourceContainer)
+		if err != nil {
+			op.Done(err)
+			return err
+		}
+	}
+
 	// Stop the container.
 	wasRunning := d.IsRunning()
 	if wasRunning {
