@@ -7704,6 +7704,19 @@ func (b *backend) createCustomVolumeSnapshot(projectName, volName string, newSna
 
 	fullSnapshotName := drivers.GetSnapshotVolumeName(volName, newSnapshotName)
 
+	// Only one snapshot is made at a time, lock before loading the volume as it may change while waiting.
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateCustomVolumeSnapshot", b.name, drivers.VolumeTypeCustom, "", project.StorageVolume(projectName, volName)))
+	if err != nil {
+		return err
+	}
+
+	// A batched volume isn't switched until the batch is committed, keep it locked until then.
+	if batch != nil {
+		batch.unlocks = append(batch.unlocks, unlock)
+	} else {
+		defer unlock()
+	}
+
 	// Check snapshot volume doesn't exist already.
 	volume, err := VolumeDBGet(b, projectName, fullSnapshotName, drivers.VolumeTypeCustom)
 	if err != nil && !response.IsNotFoundError(err) {
@@ -7751,20 +7764,6 @@ func (b *backend) createCustomVolumeSnapshot(projectName, volName string, newSna
 	// Get the volume name on storage.
 	volStorageName := project.StorageVolume(projectName, fullSnapshotName)
 	vol := b.GetVolume(drivers.VolumeTypeCustom, contentType, volStorageName, parentVol.Config)
-
-	// Lock this operation to ensure that the only one snapshot is made at the time.
-	// Other operations will wait for this one to finish.
-	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateCustomVolumeSnapshot", b.name, vol.Type(), contentType, volName))
-	if err != nil {
-		return err
-	}
-
-	// A batched volume isn't switched until the batch is committed, keep it locked until then.
-	if batch != nil {
-		batch.unlocks = append(batch.unlocks, unlock)
-	} else {
-		defer unlock()
-	}
 
 	// Create the snapshot on the storage device.
 	err = b.driver.CreateVolumeSnapshot(vol, op)

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/lxc/incus/v7/internal/instancewriter"
 	"github.com/lxc/incus/v7/internal/linux"
 	"github.com/lxc/incus/v7/internal/migration"
@@ -233,12 +235,30 @@ func genericVFSMigrateVolume(d Driver, s *state.State, vol Volume, conn io.ReadW
 			return fmt.Errorf("Error getting VM block volume disk path: %w", err)
 		}
 
-		from, err := os.Open(path)
+		// A block file inside the volume may have been replaced with a symlink (or a FIFO to block on).
+		flags := os.O_RDONLY
+		inVolume := strings.HasPrefix(path, internalUtil.AddSlash(vol.MountPath()))
+		if inVolume {
+			flags |= unix.O_NOFOLLOW | unix.O_NONBLOCK
+		}
+
+		from, err := os.OpenFile(path, flags, 0)
 		if err != nil {
 			return fmt.Errorf("Error opening file for reading %q: %w", path, err)
 		}
 
 		defer logger.WarnOnErrorExcept(from.Close, []error{os.ErrClosed}, "Failed to close file")
+
+		if inVolume {
+			fi, err := from.Stat()
+			if err != nil {
+				return err
+			}
+
+			if !fi.Mode().IsRegular() {
+				return fmt.Errorf("Block volume file %q isn't a regular file", path)
+			}
+		}
 
 		// Setup progress tracker.
 		fromPipe := io.ReadCloser(from)
