@@ -211,6 +211,21 @@ func createFromNone(s *state.State, r *http.Request, projectName string, profile
 	return operations.OperationResponse(op)
 }
 
+// migrationClusterMoveSource returns the source instance name if the request is an internal cluster move.
+func migrationClusterMoveSource(r *http.Request, req *api.InstancesPost) string {
+	if r == nil || !isClusterNotification(r) {
+		return ""
+	}
+
+	// Requests forwarded for a client also come as notifications, but carry the client's protocol.
+	forwardedProtocol, ok := r.Context().Value(request.CtxForwardedProtocol).(string)
+	if !ok || forwardedProtocol != "" {
+		return ""
+	}
+
+	return req.Source.Source
+}
+
 func createFromMigration(ctx context.Context, s *state.State, r *http.Request, projectName string, profiles []api.Profile, req *api.InstancesPost) response.Response {
 	if s.ServerClustered && r != nil && r.Context().Value(request.CtxProtocol) != "cluster" && s.DB.Cluster.LocalNodeIsEvacuated() {
 		return response.Forbidden(errors.New("Cluster member is evacuated"))
@@ -292,10 +307,7 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 	var cleanup revert.Hook
 
 	// Decide if this is an internal cluster move request.
-	var clusterMoveSourceName string
-	if r != nil && isClusterNotification(r) && req.Source.Source != "" {
-		clusterMoveSourceName = req.Source.Source
-	}
+	clusterMoveSourceName := migrationClusterMoveSource(r, req)
 
 	// Early check for refresh and cluster same name move to check instance exists.
 	if req.Source.Refresh || (clusterMoveSourceName != "" && clusterMoveSourceName == req.Name) {
