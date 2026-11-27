@@ -788,6 +788,20 @@ func (v Volume) StopForkfile() {
 	_ = p.Signal(int64(unix.SIGKILL))
 }
 
+// LockForkfile stops any running forkfile and prevents a new one until the returned function is called.
+func (v Volume) LockForkfile() (locking.UnlockFunc, error) {
+	// Lock to avoid concurrent spawning.
+	spawnUnlock, err := locking.Lock(context.TODO(), v.forkfileLockName())
+	if err != nil {
+		return nil, err
+	}
+
+	// Forcefully stop any forkfile process if running.
+	v.StopForkfile()
+
+	return spawnUnlock, nil
+}
+
 // FileSFTPConn returns a connection to the forkfile handler.
 func (v Volume) FileSFTPConn(s *state.State) (net.Conn, error) {
 	// Wait for any in-progress operation that is still putting this volume's content in place.
