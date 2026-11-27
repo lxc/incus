@@ -62,7 +62,7 @@ func (d Nftables) Compat() (bool, error) {
 	}
 
 	// Check whether in use by parsing ruleset and looking for existing rules.
-	ruleset, err := d.nftParseRuleset()
+	ruleset, err := d.nftParseList("ruleset")
 	if err != nil {
 		return false, fmt.Errorf("Failed parsing nftables existing ruleset: %w", err)
 	}
@@ -85,10 +85,10 @@ type nftGenericItem struct {
 	Name     string `json:"name"`   // Name of item (for tables and chains).
 }
 
-// nftParseRuleset parses the ruleset and returns the generic parts as a slice of items.
-func (d Nftables) nftParseRuleset() ([]nftGenericItem, error) {
+// nftParseList parses the listing of an object (ruleset or chains) into generic items.
+func (d Nftables) nftParseList(object string) ([]nftGenericItem, error) {
 	// Dump ruleset as JSON. Use -nn flags to avoid doing DNS lookups of IPs mentioned in any rules.
-	cmd := exec.Command("nft", "--terse", "--json", "-nn", "list", "ruleset")
+	cmd := exec.Command("nft", "--terse", "--json", "-nn", "list", object)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -947,7 +947,8 @@ func (d Nftables) applyNftConfig(tpl *template.Template, tplFields map[string]an
 // findChains returns the specified chains that exist in the specified families, in the order they were requested.
 // If not empty, chain suffix is appended to each chain name, separated with "_".
 func (d Nftables) findChains(families []string, chainSuffix string, chains ...string) ([]nftGenericItem, error) {
-	ruleset, err := d.nftParseRuleset()
+	// Only list the chains as dumping every rule is slow.
+	ruleset, err := d.nftParseList("chains")
 	if err != nil {
 		return nil, err
 	}
