@@ -2607,7 +2607,13 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		return err
 	}
 
-	err = os.MkdirAll(d.DevicesPath(), 0o711)
+	// Disk shares stay mounted in there while the VM runs, keep other users out.
+	err = os.MkdirAll(d.DevicesPath(), 0o700)
+	if err != nil {
+		return err
+	}
+
+	err = os.Chmod(d.DevicesPath(), 0o700)
 	if err != nil {
 		return err
 	}
