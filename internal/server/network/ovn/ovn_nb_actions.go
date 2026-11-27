@@ -3965,17 +3965,17 @@ func (o *NB) UpdateAddressSetRemove(ctx context.Context, addressSetPrefix OVNAdd
 
 	ipv6Set.Addresses = ipv6Addresses
 
-	// Prepare the records.
+	// Prepare the records, naming the column explicitly so that an empty value clears it.
 	operations := []ovsdb.Operation{}
 
-	updateOps, err := o.client.Where(&ipv4Set).Update(&ipv4Set)
+	updateOps, err := o.client.Where(&ipv4Set).Update(&ipv4Set, &ipv4Set.Addresses)
 	if err != nil {
 		return err
 	}
 
 	operations = append(operations, updateOps...)
 
-	updateOps, err = o.client.Where(&ipv6Set).Update(&ipv6Set)
+	updateOps, err = o.client.Where(&ipv6Set).Update(&ipv6Set, &ipv6Set.Addresses)
 	if err != nil {
 		return err
 	}
