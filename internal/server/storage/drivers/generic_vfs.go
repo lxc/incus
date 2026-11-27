@@ -276,14 +276,14 @@ func genericVFSMigrateVolume(d Driver, s *state.State, vol Volume, conn io.ReadW
 
 		// Send snapshot to target (ensure local snapshot volume is mounted if needed).
 		err = snapshot.MountTask(func(mountPath string, op *operations.Operation) error {
-			if vol.contentType != ContentTypeBlock || vol.volType != VolumeTypeCustom {
+			if !IsContentBlock(vol.contentType) || vol.volType != VolumeTypeCustom {
 				err := sendFSVol(snapshot, conn, mountPath)
 				if err != nil {
 					return err
 				}
 			}
 
-			if vol.IsVMBlock() || (vol.contentType == ContentTypeBlock && vol.volType == VolumeTypeCustom) {
+			if vol.IsVMBlock() || (IsContentBlock(vol.contentType) && vol.volType == VolumeTypeCustom) {
 				err = sendBlockVol(snapshot, conn)
 				if err != nil {
 					return err
@@ -439,7 +439,7 @@ func genericVFSCreateVolumeFromMigration(d Driver, initVolume func(vol Volume) (
 
 			snapVol := NewVolume(d, d.Name(), vol.volType, vol.contentType, fullSnapshotName, vol.config, vol.poolConfig)
 
-			if snapVol.contentType != ContentTypeBlock || snapVol.volType != VolumeTypeCustom { // Receive the filesystem snapshot first (as it is sent first).
+			if !IsContentBlock(snapVol.contentType) || snapVol.volType != VolumeTypeCustom { // Receive the filesystem snapshot first (as it is sent first).
 				err = recvFSVol(snapVol.name, conn, path)
 				if err != nil {
 					return err
@@ -447,7 +447,7 @@ func genericVFSCreateVolumeFromMigration(d Driver, initVolume func(vol Volume) (
 			}
 
 			// Receive the block snapshot next (if needed).
-			if vol.IsVMBlock() || (vol.contentType == ContentTypeBlock && vol.volType == VolumeTypeCustom) {
+			if vol.IsVMBlock() || (IsContentBlock(vol.contentType) && vol.volType == VolumeTypeCustom) {
 				err = recvBlockVol(snapVol.name, conn, pathBlock)
 				if err != nil {
 					return err
