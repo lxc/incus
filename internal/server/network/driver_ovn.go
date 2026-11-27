@@ -4966,6 +4966,37 @@ func (n *ovn) deleteRouterNetworkConfig() error {
 	return nil
 }
 
+// deleteRouterUplinkConfig removes what connects our own logical router to an uplink network.
+func (n *ovn) deleteRouterUplinkConfig() error {
+	err := n.ovnnb.DeleteStaticMACBindings(context.TODO(), n.getRouterExtPortName(), true, true)
+	if err != nil {
+		return fmt.Errorf("Failed removing static MAC bindings: %w", err)
+	}
+
+	// Delete the default routes (the router itself is gone if we have no subnets).
+	defaultIPv4Route := net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}
+	defaultIPv6Route := net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}
+
+	err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), defaultIPv4Route, defaultIPv6Route)
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed removing default routes: %w", err)
+	}
+
+	// Delete the external router port.
+	err = n.ovnnb.DeleteLogicalRouterPort(context.TODO(), n.getRouterName(), n.getRouterExtPortName())
+	if err != nil {
+		return fmt.Errorf("Failed deleting external router port: %w", err)
+	}
+
+	// Delete the external logical switch and anything tied to it (ports, ...).
+	err = n.ovnnb.DeleteLogicalSwitch(context.TODO(), n.getExtSwitchName())
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed deleting external switch: %w", err)
+	}
+
+	return nil
+}
+
 // Rename renames a network.
 func (n *ovn) Rename(newName string) error {
 	n.logger.Debug("Rename", logger.Ctx{"newName": newName})
@@ -5394,6 +5425,11 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 			_ = n.refreshParent(n.config)
 			_ = n.setup(true)
 
+			// Setup doesn't disconnect from an uplink, so remove what a failed move to one left behind.
+			if n.parentID == 0 && n.config["network"] == "none" {
+				_ = n.deleteRouterUplinkConfig()
+			}
+
 			if listenersDetached {
 				_ = n.attachListeners()
 			}
@@ -5481,6 +5517,14 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 
 		err = n.ovnnb.DeleteChassisGroup(context.TODO(), n.getChassisGroupName())
 		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+			return err
+		}
+	}
+
+	// Take our own logical router off the uplink before its addresses there are released.
+	if oldParent == "" && newParent == "" && slices.Contains(changedKeys, "network") && newNetwork.Config["network"] == "none" {
+		err = n.deleteRouterUplinkConfig()
+		if err != nil {
 			return err
 		}
 	}
