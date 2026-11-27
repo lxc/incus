@@ -58,6 +58,7 @@ type execWs struct {
 	fds                   map[int]string
 	s                     *state.State
 	cmdKill               func()
+	canceled              bool
 }
 
 func (s *execWs) metadata() any {
@@ -82,6 +83,7 @@ func (s *execWs) cancel(op *operations.Operation) error {
 	s.connsLock.Lock()
 	conn := s.conns[-1]
 	cmdKill := s.cmdKill
+	s.canceled = true
 	s.connsLock.Unlock()
 
 	// Non-interactive clients aren't required to connect the control socket.
@@ -366,7 +368,13 @@ func (s *execWs) do(op *operations.Operation) error {
 
 	s.connsLock.Lock()
 	s.cmdKill = func() { cmdKillOnce.Do(cmdKill) }
+	canceled := s.canceled
 	s.connsLock.Unlock()
+
+	// Kill the command if the operation was canceled while it was being started.
+	if canceled {
+		cmdKillOnce.Do(cmdKill)
+	}
 
 	// Now that process has started, we can start the control handler.
 	wgEOF.Go(func() {
