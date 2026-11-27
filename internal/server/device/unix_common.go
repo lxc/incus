@@ -147,6 +147,12 @@ func (d *unixCommon) validateConfig(instConf instance.ConfigReader, partialValid
 		return errors.New("Unix device entry is missing the required \"source\" or \"path\" property")
 	}
 
+	destPath := unixDeviceDestPath(d.config)
+	err = unixValidDestPath(destPath)
+	if err != nil {
+		return fmt.Errorf("Invalid device path %q: %w", destPath, err)
+	}
+
 	if d.config["type"] != "unix-block" && (d.config["limits.read"] != "" || d.config["limits.write"] != "") {
 		return errors.New("I/O limits are only supported for unix-block devices")
 	}
