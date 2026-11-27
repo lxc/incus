@@ -6903,6 +6903,28 @@ func (b *backend) RenameCustomVolume(projectName string, volName string, newVolN
 
 	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(volume.ContentType), volStorageName, volume.Config)
 
+	// Stop forkfile for the volume and its snapshots during the rename, it's found by name.
+	forkfileVols := []drivers.Volume{vol}
+	for _, srcSnapshot := range snapshots {
+		forkfileVols = append(forkfileVols, b.GetVolume(drivers.VolumeTypeCustom, vol.ContentType(), project.StorageVolume(projectName, srcSnapshot.Name), nil))
+	}
+
+	forkfileUnlocks := make([]locking.UnlockFunc, 0, len(forkfileVols))
+	defer func() {
+		for _, forkfileUnlock := range forkfileUnlocks {
+			forkfileUnlock()
+		}
+	}()
+
+	for _, forkfileVol := range forkfileVols {
+		forkfileUnlock, err := forkfileVol.LockForkfile()
+		if err != nil {
+			return err
+		}
+
+		forkfileUnlocks = append(forkfileUnlocks, forkfileUnlock)
+	}
+
 	err = b.driver.RenameVolume(vol, newVolStorageName, op)
 	if err != nil {
 		return err
@@ -7891,6 +7913,14 @@ func (b *backend) RenameCustomVolumeSnapshot(projectName, volName string, newSna
 
 	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(volume.ContentType), volStorageName, volume.Config)
 	newVolName := drivers.GetSnapshotVolumeName(parentName, newSnapshotName)
+
+	// Stop forkfile during the rename, it's found by name.
+	forkfileUnlock, err := vol.LockForkfile()
+	if err != nil {
+		return err
+	}
+
+	defer forkfileUnlock()
 
 	reverter := revert.New()
 	defer reverter.Fail()
