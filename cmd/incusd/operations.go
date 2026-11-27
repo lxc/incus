@@ -1147,7 +1147,8 @@ func operationWaitGet(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	secret := r.FormValue("secret")
+	// Only consider the URL, a request body doesn't make it to the member running the operation.
+	secret := request.QueryParam(r, "secret")
 
 	trusted, _, _, _, _ := d.Authenticate(nil, r)
 	if !trusted && secret == "" {
@@ -1155,8 +1156,9 @@ func operationWaitGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	timeoutSecs := -1
-	if r.FormValue("timeout") != "" {
-		timeoutSecs, err = strconv.Atoi(r.FormValue("timeout"))
+	timeout := request.QueryParam(r, "timeout")
+	if timeout != "" {
+		timeoutSecs, err = strconv.Atoi(timeout)
 		if err != nil {
 			return response.InternalError(err)
 		}
