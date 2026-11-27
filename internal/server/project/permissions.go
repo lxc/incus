@@ -164,7 +164,7 @@ func AllowInstanceCreation(tx *db.ClusterTx, projectName string, req api.Instanc
 	return nil
 }
 
-// CheckLimits returns an error if the project's current instances and volumes exceed its limits.
+// CheckLimits returns an error if the project's current instances and volumes violate its limits or restrictions.
 // It is meant to run inside the transaction recording a new instance or volume, closing the window
 // between the pre-creation check and the database insert.
 func CheckLimits(tx *db.ClusterTx, projectName string) error {
@@ -197,25 +197,8 @@ func CheckLimits(tx *db.ClusterTx, projectName string) error {
 		}
 	}
 
-	aggregateKeys := []string{}
-	for key := range info.Project.Config {
-		if slices.Contains(allAggregateLimits, key) || strings.HasPrefix(key, projectLimitDiskPool) {
-			aggregateKeys = append(aggregateKeys, key)
-		}
-	}
-
-	if len(aggregateKeys) == 0 {
-		return nil
-	}
-
-	instances, err := expandInstancesConfigAndDevices(info.Instances, info.Profiles)
-	if err != nil {
-		return err
-	}
-
-	info.Instances = instances
-
-	return checkAggregateLimits(info, aggregateKeys)
+	// The project or its profiles may have changed since the pre-creation check.
+	return checkRestrictionsAndAggregateLimits(tx, info)
 }
 
 // AllowInstanceMigrationSource checks that the project restrictions allow the migration source of the request.
