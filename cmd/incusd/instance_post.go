@@ -609,7 +609,7 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 
 	if req.Target != nil {
 		// Push mode.
-		op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.InstanceMigrate, resources, nil, run, nil, nil, r)
+		op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.InstanceMigrate, resources, nil, run, cancel, nil, r)
 		if err != nil {
 			return response.InternalError(err)
 		}

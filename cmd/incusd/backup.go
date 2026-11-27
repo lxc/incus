@@ -88,7 +88,7 @@ func backupDecompress(decomArgs []string, tarFile *os.File, budget int64) error 
 }
 
 // Create a new backup.
-func backupCreate(s *state.State, args db.InstanceBackup, sourceInst instance.Instance, op *operations.Operation, writer *io.PipeWriter) error {
+func backupCreate(ctx context.Context, s *state.State, args db.InstanceBackup, sourceInst instance.Instance, op *operations.Operation, writer *io.PipeWriter) error {
 	l := logger.AddContext(logger.Ctx{"project": sourceInst.Project().Name, "instance": sourceInst.Name(), "name": args.Name})
 	l.Debug("Instance backup started")
 	defer l.Debug("Instance backup finished")
@@ -221,6 +221,11 @@ func backupCreate(s *state.State, args db.InstanceBackup, sourceInst instance.In
 	// Create the tarball.
 	tarPipeReader, tarPipeWriter := io.Pipe()
 	defer logger.WarnOnError(tarPipeWriter.Close, "Failed to close tarball pipe writer") // Ensure that go routine below always ends.
+
+	// Fail any further tarball writes once the backup gets cancelled.
+	stop := context.AfterFunc(ctx, func() { _ = tarPipeReader.CloseWithError(ctx.Err()) })
+	defer stop()
+
 	tarWriter := instancewriter.NewInstanceTarWriter(tarPipeWriter, idmapSet)
 
 	// Setup tar writer go routine, with optional compression.
@@ -462,7 +467,7 @@ func pruneExpiredInstanceBackups(ctx context.Context, s *state.State) error {
 	return nil
 }
 
-func volumeBackupCreate(s *state.State, args db.StoragePoolVolumeBackup, projectName string, poolName string, volumeName string, writer *io.PipeWriter) error {
+func volumeBackupCreate(ctx context.Context, s *state.State, args db.StoragePoolVolumeBackup, projectName string, poolName string, volumeName string, writer *io.PipeWriter) error {
 	l := logger.AddContext(logger.Ctx{"project": projectName, "storage_volume": volumeName, "name": args.Name})
 	l.Debug("Volume backup started")
 	defer l.Debug("Volume backup finished")
@@ -581,6 +586,10 @@ func volumeBackupCreate(s *state.State, args db.StoragePoolVolumeBackup, project
 
 	// If dealing with an ISO volume, we want to return it unaltered.
 	if contentType == drivers.ContentTypeISO {
+		// Fail any further writes once the backup gets cancelled.
+		stop := context.AfterFunc(ctx, func() { _ = fileWriter.Close() })
+		defer stop()
+
 		err = pool.BackupCustomVolume(projectName, volumeName, instancewriter.NewInstanceRawWriter(fileWriter), backup.DefaultBackupPrefix, backupRow.OptimizedStorage, !backupRow.VolumeOnly, nil)
 		if err != nil {
 			return fmt.Errorf("Backup create: %w", err)
@@ -589,6 +598,10 @@ func volumeBackupCreate(s *state.State, args db.StoragePoolVolumeBackup, project
 		// Create the tarball.
 		tarPipeReader, tarPipeWriter := io.Pipe()
 		defer logger.WarnOnError(tarPipeWriter.Close, "Failed to close tarball pipe writer") // Ensure that go routine below always ends.
+
+		// Fail any further tarball writes once the backup gets cancelled.
+		stop := context.AfterFunc(ctx, func() { _ = tarPipeReader.CloseWithError(ctx.Err()) })
+		defer stop()
 
 		tarWriter := instancewriter.NewInstanceTarWriter(tarPipeWriter, nil)
 
@@ -754,7 +767,7 @@ func pruneExpiredStorageVolumeBackups(ctx context.Context, s *state.State) error
 	return nil
 }
 
-func bucketBackupCreate(s *state.State, args db.StoragePoolBucketBackup, projectName string, poolName string, bucketName string, writer *io.PipeWriter) error {
+func bucketBackupCreate(ctx context.Context, s *state.State, args db.StoragePoolBucketBackup, projectName string, poolName string, bucketName string, writer *io.PipeWriter) error {
 	l := logger.AddContext(logger.Ctx{"project": projectName, "storage_bucket": bucketName, "name": args.Name})
 	l.Debug("Bucket backup started")
 	defer l.Debug("Bucket backup finished")
@@ -852,6 +865,11 @@ func bucketBackupCreate(s *state.State, args db.StoragePoolBucketBackup, project
 	// Create the tarball.
 	tarPipeReader, tarPipeWriter := io.Pipe()
 	defer logger.WarnOnError(tarPipeWriter.Close, "Failed to close tarball pipe writer") // Ensure that go routine below always ends.
+
+	// Fail any further tarball writes once the backup gets cancelled.
+	stop := context.AfterFunc(ctx, func() { _ = tarPipeReader.CloseWithError(ctx.Err()) })
+	defer stop()
+
 	tarWriter := instancewriter.NewInstanceTarWriter(tarPipeWriter, nil)
 
 	// Setup tar writer go routine, with optional compression.

@@ -461,6 +461,13 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 		rootfsWriter = io.MultiWriter(rootfsProgressWriter)
 	}
 
+	// Fail any further export writes once the operation gets cancelled.
+	stop := context.AfterFunc(ctx, func() {
+		_ = metaProgressWriter.Close()
+		_ = rootfsProgressWriter.Close()
+	})
+	defer stop()
+
 	// Tracker instance for the export phase.
 	tracker := &ioprogress.ProgressTracker{
 		Handler: func(value, speed int64) {
@@ -1469,10 +1476,14 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
+	publishCtx, publishCancel := context.WithCancel(context.Background())
+
 	// Begin background operation
 	run := func(op *operations.Operation) error {
 		var err error
 		var info *api.Image
+
+		defer publishCancel()
 
 		// Setup the cleanup function
 		defer cleanup(builddir, post)
@@ -1490,7 +1501,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 				info, err = imgPostURLInfo(context.TODO(), s, r, req, op, projectName, budget)
 			default:
 				/* Processing image creation from container */
-				info, err = imgPostInstanceInfo(context.TODO(), s, r, req, op, builddir, budget)
+				info, err = imgPostInstanceInfo(publishCtx, s, r, req, op, builddir, budget)
 			}
 		}
 
@@ -1600,7 +1611,17 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
-	op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.ImageDownload, nil, metadata, run, nil, nil, r)
+	// Publishing an instance can take arbitrarily long, so allow cancelling it.
+	var cancel func(op *operations.Operation) error
+	if !imageUpload && req.Source.Type != "image" && req.Source.Type != "url" {
+		cancel = func(op *operations.Operation) error {
+			publishCancel()
+
+			return nil
+		}
+	}
+
+	op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.ImageDownload, nil, metadata, run, cancel, nil, r)
 	if err != nil {
 		cleanup(builddir, post)
 		return response.InternalError(err)
