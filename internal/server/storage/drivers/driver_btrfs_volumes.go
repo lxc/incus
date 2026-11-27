@@ -480,8 +480,7 @@ func (d *btrfs) CreateVolumeFromCopy(vol Volume, srcVol Volume, copySnapshots bo
 		i = subVolCount - 1 - i
 		subVol := subVols[i]
 		if subVol.Readonly && subVol.Path != string(filepath.Separator) {
-			targetSubVolPath := filepath.Join(target, subVol.Path)
-			err = d.setSubvolumeReadonlyProperty(targetSubVolPath, true)
+			err = d.setNestedSubvolumeReadonlyProperty(target, subVol.Path, true)
 			if err != nil {
 				return err
 			}
@@ -2096,7 +2095,7 @@ func (d *btrfs) CreateVolumeSnapshot(snapVol Volume, op *operations.Operation) e
 
 	for _, subVol := range subVols {
 		if subVol.Readonly {
-			err = d.setSubvolumeReadonlyProperty(filepath.Join(snapPath, subVol.Path), true)
+			err = d.setNestedSubvolumeReadonlyProperty(snapPath, subVol.Path, true)
 			if err != nil {
 				return err
 			}
@@ -2266,8 +2265,7 @@ func (d *btrfs) RestoreVolume(vol Volume, snapshotName string, op *operations.Op
 		i = subVolCount - 1 - i
 		subVol := subVols[i]
 		if subVol.Readonly && subVol.Path != string(filepath.Separator) {
-			targetSubVolPath := filepath.Join(target, subVol.Path)
-			err = d.setSubvolumeReadonlyProperty(targetSubVolPath, true)
+			err = d.setNestedSubvolumeReadonlyProperty(target, subVol.Path, true)
 			if err != nil {
 				return err
 			}
