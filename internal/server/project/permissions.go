@@ -1396,17 +1396,18 @@ func isVMLowLevelOptionForbidden(key string) bool {
 
 // AllowInstanceUpdate returns an error if any project-specific limit or
 // restriction is violated when updating an existing instance.
-func AllowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, req api.InstancePut, currentConfig map[string]string) error {
-	return allowInstanceUpdate(tx, projectName, instanceName, req, currentConfig, false)
+func AllowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, req api.InstancePut) error {
+	return allowInstanceUpdate(tx, projectName, instanceName, req, false)
 }
 
 // AllowSnapshotRestore checks project limits and restrictions for a snapshot restore, replacing unsafe volatile.* keys in req.Config.
-func AllowSnapshotRestore(tx *db.ClusterTx, projectName, instanceName string, req api.InstancePut, currentConfig map[string]string) error {
-	return allowInstanceUpdate(tx, projectName, instanceName, req, currentConfig, true)
+func AllowSnapshotRestore(tx *db.ClusterTx, projectName, instanceName string, req api.InstancePut) error {
+	return allowInstanceUpdate(tx, projectName, instanceName, req, true)
 }
 
-func allowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, req api.InstancePut, currentConfig map[string]string, restore bool) error {
+func allowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, req api.InstancePut, restore bool) error {
 	var updatedInstance *api.Instance
+	var currentConfig map[string]string
 	info, err := fetchProject(tx, projectName, true)
 	if err != nil {
 		return err
@@ -1421,6 +1422,9 @@ func allowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, req
 		if inst.Name != instanceName {
 			continue
 		}
+
+		// Keep the recorded config to compare the volatile.* keys against.
+		currentConfig = inst.Config
 
 		info.Instances[i].Profiles = req.Profiles
 		info.Instances[i].Config = req.Config

@@ -404,3 +404,40 @@ func TestCheckClusterTargetRestriction_RestrictedFalse(t *testing.T) {
 	err = project.CheckClusterTargetRestriction(authorizer, req, p, "n1")
 	assert.NoError(t, err)
 }
+
+// In a restricted project, unsafe volatile.* keys must match the recorded config of the instance.
+func TestAllowInstanceUpdate_RestrictedVolatile(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted": "true"})
+	require.NoError(t, err)
+
+	id, err = cluster.CreateInstance(ctx, tx.Tx(), cluster.Instance{
+		Project:      "p1",
+		Name:         "c1",
+		Type:         instancetype.Container,
+		Architecture: 1,
+		Node:         "none",
+	})
+	require.NoError(t, err)
+
+	err = cluster.CreateInstanceConfig(ctx, tx.Tx(), id, map[string]string{"volatile.idmap.base": "1131072"})
+	require.NoError(t, err)
+
+	req := api.InstancePut{Config: map[string]string{"volatile.idmap.base": "1131072"}}
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", req)
+	assert.NoError(t, err)
+
+	req.Config["volatile.idmap.base"] = "1065536"
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", req)
+	assert.EqualError(t, err, `Changing "volatile.idmap.base" on container "c1" in project "p1" is forbidden`)
+
+	req.Config = map[string]string{"volatile.idmap.next": "[]"}
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", req)
+	assert.EqualError(t, err, `Setting "volatile.idmap.next" on container "c1" in project "p1" is forbidden`)
+}
