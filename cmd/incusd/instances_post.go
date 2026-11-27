@@ -1213,7 +1213,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(errors.New("Target only allowed when clustered"))
 	}
 
-	// For a copy, check that the caller is allowed to view the source instance before any of its details are loaded.
+	// For a copy, check that the caller is allowed to export the source instance before any of its details are loaded.
 	if req.Source.Type == "copy" && req.Source.Source != "" {
 		sourceProject := req.Source.Project
 		if sourceProject == "" {
@@ -1221,7 +1221,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		}
 
 		sourceName, _, _ := api.GetParentAndSnapshotName(req.Source.Source)
-		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(sourceProject, sourceName), auth.EntitlementCanView)
+		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(sourceProject, sourceName), auth.EntitlementCanManageBackups)
 		if err != nil {
 			return response.SmartError(err)
 		}
