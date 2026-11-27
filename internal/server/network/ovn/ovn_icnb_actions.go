@@ -18,7 +18,8 @@ import (
 )
 
 // CreateTransitSwitch creates a new managed transit switch.
-func (o *ICNB) CreateTransitSwitch(ctx context.Context, name string, mayExist bool) error {
+// The origin is what the name was derived from, an existing switch is only accepted if it doesn't record another.
+func (o *ICNB) CreateTransitSwitch(ctx context.Context, name string, origin map[string]string, mayExist bool) error {
 	// Look for an existing transit switch.
 	transitSwitch := ovnICNB.TransitSwitch{
 		Name: name,
@@ -33,6 +34,14 @@ func (o *ICNB) CreateTransitSwitch(ctx context.Context, name string, mayExist bo
 	if transitSwitch.UUID != "" {
 		if !mayExist {
 			return ErrExists
+		}
+
+		// Switches created by older versions don't record their origin.
+		for k, v := range origin {
+			current, ok := transitSwitch.ExternalIDs["incus-origin-"+k]
+			if ok && current != v {
+				return fmt.Errorf("Transit switch %q already exists with a different origin", name)
+			}
 		}
 
 		return nil
@@ -51,6 +60,10 @@ func (o *ICNB) CreateTransitSwitch(ctx context.Context, name string, mayExist bo
 		"incus-managed":     "true",
 		"incus-subnet-ipv4": ipv4Net.String(),
 		"incus-subnet-ipv6": fmt.Sprintf("fd42:%x:%x:%x::/64", rand.Intn(65535), rand.Intn(65535), rand.Intn(65535)),
+	}
+
+	for k, v := range origin {
+		transitSwitch.ExternalIDs["incus-origin-"+k] = v
 	}
 
 	// Create the switch.
