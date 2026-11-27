@@ -81,6 +81,27 @@ func proxyConnection(conn *net.UnixConn, serverUnixPath string) {
 	logger.Debug("Connected")
 	defer logger.Debug("Disconnected")
 
+	// Limit the concurrent connections per user.
+	mu.Lock()
+	if connectionsPerUID[creds.Uid] >= maxConnectionsPerUID {
+		mu.Unlock()
+		logger.Warn("Rejecting connection, too many concurrent connections for user")
+		return
+	}
+
+	connectionsPerUID[creds.Uid] += 1
+	mu.Unlock()
+
+	defer func() {
+		mu.Lock()
+		connectionsPerUID[creds.Uid] -= 1
+		if connectionsPerUID[creds.Uid] == 0 {
+			delete(connectionsPerUID, creds.Uid)
+		}
+
+		mu.Unlock()
+	}()
+
 	// Check if the user was setup.
 	if !util.PathExists(internalUtil.VarPath("users", fmt.Sprintf("%d", creds.Uid))) || !slices.Contains(projectNames, fmt.Sprintf("user-%d", creds.Uid)) {
 		log.Infof("Setting up for uid %d", creds.Uid)

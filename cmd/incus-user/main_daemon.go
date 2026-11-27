@@ -18,10 +18,14 @@ import (
 	"github.com/lxc/incus/v6/shared/logger"
 )
 
+// maxConnectionsPerUID is the number of concurrent connections proxied for a single user.
+const maxConnectionsPerUID = 512
+
 var (
-	mu           sync.RWMutex
-	connections  uint64
-	transactions uint64
+	mu                sync.RWMutex
+	connections       uint64
+	connectionsPerUID = map[uint32]uint64{}
+	transactions      uint64
 )
 
 var projectNames []string
