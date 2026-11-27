@@ -5710,8 +5710,10 @@ func (d *qemu) pid() (int, error) {
 	}
 
 	qemuSearchString := []byte("qemu-system")
-	instUUID := []byte(d.localConfig["volatile.uuid"])
-	if !bytes.Contains(cmdLine, qemuSearchString) || !bytes.Contains(cmdLine, instUUID) {
+
+	// Match the whole argument as the UUID may also be part of another instance's name.
+	uuidArg := []byte("\x00-uuid\x00" + d.localConfig["volatile.uuid"] + "\x00")
+	if !bytes.Contains(cmdLine, qemuSearchString) || !bytes.Contains(cmdLine, uuidArg) {
 		return -1, errors.New("PID doesn't match the running process")
 	}
 
