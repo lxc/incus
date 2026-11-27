@@ -21,6 +21,7 @@ import (
 	"github.com/lxc/incus/v7/shared/logger"
 )
 
+// doProfileUpdate updates the profile and the local instances using it, profile is refreshed to what got replaced.
 func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profileName string, profile *api.Profile, req api.ProfilePut) error {
 	// Check project limits.
 	err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
@@ -132,6 +133,8 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 	}
 
 	// Update the database.
+	var old *api.Profile
+
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 		// Re-check in the transaction doing the write, as the profile may have been renamed since.
 		err := project.AllowProfileUpdate(tx, p.Name, profileName, req)
@@ -140,6 +143,12 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 		}
 
 		devices, err := cluster.APIToDevices(req.Devices)
+		if err != nil {
+			return err
+		}
+
+		// Load the profile being replaced as it may have changed since the caller loaded it.
+		_, old, err = tx.GetProfile(ctx, p.Name, profileName)
 		if err != nil {
 			return err
 		}
@@ -183,6 +192,9 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 		return err
 	}
 
+	// Hand the replaced profile back to the caller (used as the old profile in cluster notifications).
+	*profile = *old
+
 	// Update all the instances on this node using the profile. Must be done after db.TxCommit due to DB lock.
 	failures := map[*db.InstanceArgs]error{}
 	for _, it := range insts {
@@ -190,6 +202,15 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 
 		if inst.Node != "" && inst.Node != s.ServerName {
 			continue // This instance does not belong to this member, skip.
+		}
+
+		for i, instProfile := range inst.Profiles {
+			if instProfile.Name == profileName {
+				// The instances were loaded ahead of the update, use what actually got replaced.
+				inst.Profiles[i].Config = old.Config
+				inst.Profiles[i].Devices = old.Devices
+				break
+			}
 		}
 
 		err := doProfileUpdateInstance(ctx, s, inst, *projects[inst.Project])
@@ -203,6 +224,16 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 	}
 
 	return nil
+}
+
+// profileInstancesError is returned when a profile got saved but couldn't be applied to some instances.
+type profileInstancesError struct {
+	msg string
+}
+
+// Error returns the list of failed instances.
+func (e profileInstancesError) Error() string {
+	return e.msg
 }
 
 // profileUpdateError reports the instances a profile update couldn't be applied to.
@@ -226,7 +257,7 @@ func profileUpdateError(projectName string, failures map[*db.InstanceArgs]error)
 		fmt.Fprintf(&msg, " - %d instance(s) in other projects (see the server log)\n", others)
 	}
 
-	return errors.New(msg.String())
+	return profileInstancesError{msg: msg.String()}
 }
 
 // Like doProfileUpdate but does not update the database, since it was already

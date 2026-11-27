@@ -664,6 +664,13 @@ func profilePut(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Read the request before loading the profile as the client controls how long that takes.
+	req := api.ProfilePut{}
+	err = json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		return response.BadRequest(err)
+	}
+
 	var profile *api.Profile
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -690,38 +697,37 @@ func profilePut(d *Daemon, r *http.Request) response.Response {
 		return response.PreconditionFailed(err)
 	}
 
-	req := api.ProfilePut{}
-	err = json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
-		return response.BadRequest(err)
-	}
-
 	err = checkAttachedAccess(s, r, request.ProjectParam(r), nil, nil, req.Devices, profile.Devices)
 	if err != nil {
 		return response.SmartError(err)
 	}
 
-	err = doProfileUpdate(r.Context(), s, *p, name, profile, req)
+	// Update the profile, this also refreshes profile to what actually got replaced.
+	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req)
 
-	if err == nil && !isClusterNotification(r) {
-		// Notify all other nodes. If a node is down, it will be ignored.
-		notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
-		if err != nil {
-			return response.SmartError(err)
-		}
+	// The profile is saved even when a local instance failed to update.
+	var instancesErr profileInstancesError
+	if updateErr != nil && !errors.As(updateErr, &instancesErr) {
+		return response.SmartError(updateErr)
+	}
 
-		err = notifier(func(client incus.InstanceServer) error {
-			return client.UseProject(p.Name).UpdateProfile(name, profile.ProfilePut, "")
-		})
-		if err != nil {
-			return response.SmartError(err)
-		}
+	// Notify all other nodes. If a node is down, it will be ignored.
+	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	err = notifier(func(client incus.InstanceServer) error {
+		return client.UseProject(p.Name).UpdateProfile(name, profile.ProfilePut, "")
+	})
+	if err != nil {
+		return response.SmartError(err)
 	}
 
 	requestor := request.CreateRequestor(r)
 	s.Events.SendLifecycle(p.Name, lifecycle.ProfileUpdated.Event(name, p.Name, requestor, nil))
 
-	return response.SmartError(err)
+	return response.SmartError(updateErr)
 }
 
 // swagger:operation PATCH /1.0/profiles/{name} profiles profile_patch
@@ -780,6 +786,12 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Read the request before loading the profile as the client controls how long that takes.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return response.InternalError(err)
+	}
+
 	var profile *api.Profile
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -804,11 +816,6 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 	err = localUtil.EtagCheck(r, etag)
 	if err != nil {
 		return response.PreconditionFailed(err)
-	}
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return response.InternalError(err)
 	}
 
 	rdr1 := io.NopCloser(bytes.NewBuffer(body))
@@ -861,9 +868,13 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	err = doProfileUpdate(r.Context(), s, *p, name, profile, req)
-	if err != nil {
-		return response.SmartError(err)
+	// Update the profile, this also refreshes profile to what actually got replaced.
+	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req)
+
+	// The profile is saved even when a local instance failed to update.
+	var instancesErr profileInstancesError
+	if updateErr != nil && !errors.As(updateErr, &instancesErr) {
+		return response.SmartError(updateErr)
 	}
 
 	// Notify all other nodes. If a node is down, it will be ignored.
@@ -882,7 +893,7 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 	requestor := request.CreateRequestor(r)
 	s.Events.SendLifecycle(p.Name, lifecycle.ProfileUpdated.Event(name, p.Name, requestor, nil))
 
-	return response.EmptySyncResponse
+	return response.SmartError(updateErr)
 }
 
 // swagger:operation POST /1.0/profiles/{name} profiles profile_post
