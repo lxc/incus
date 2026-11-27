@@ -25,7 +25,6 @@ import (
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v6/internal/server/ip"
 	"github.com/lxc/incus/v6/internal/server/network"
-	"github.com/lxc/incus/v6/internal/server/project"
 	"github.com/lxc/incus/v6/internal/server/warnings"
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/logger"
@@ -600,22 +599,19 @@ func (d *proxy) setupNAT() error {
 }
 
 func (d *proxy) setupProxyProcInfo() (*proxyProcInfo, error) {
-	cname := project.Instance(d.inst.Project().Name, d.inst.Name())
-	cc, err := instance.NewLXCContainer(cname, d.state.OS.LxcPath)
-	if err != nil {
-		return nil, err
+	c, ok := d.inst.(instance.Container)
+	if !ok {
+		return nil, errors.New("Instance is not a container")
 	}
 
-	defer func() { _ = cc.Release() }()
-
-	containerPid := strconv.Itoa(cc.InitPid())
+	containerPid := strconv.Itoa(c.InitPID())
 	daemonPid := strconv.Itoa(os.Getpid())
 
 	containerPidFd := -1
 	daemonPidFd := -1
 	var inheritFd []*os.File
 	if d.state.OS.PidFds {
-		cPidFd, err := cc.InitPidFd()
+		cPidFd, err := c.InitPidFd()
 		if err == nil {
 			dPidFd, err := linux.PidFdOpen(os.Getpid(), 0)
 			if err == nil {
