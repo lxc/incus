@@ -1144,6 +1144,11 @@ func InterfaceRemove(nic string) error {
 
 // InterfaceExists returns true if network interface exists.
 func InterfaceExists(nic string) bool {
+	// Path-like names can't be interfaces.
+	if nic == "." || nic == ".." || strings.Contains(nic, "/") {
+		return false
+	}
+
 	if nic != "" && util.PathExists(fmt.Sprintf("/sys/class/net/%s", nic)) {
 		return true
 	}
