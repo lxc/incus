@@ -55,6 +55,9 @@ const diskSourceCloudInit = "cloud-init:config"
 // Special disk "source" value used for generating a VM agent ISO.
 const diskSourceAgent = "agent:config"
 
+// Maximum size of the config data on a VM agent ISO (size of the devices tmpfs it gets copied to).
+const diskAgentConfigMaxSize = 250 * 1024 * 1024
+
 // Special disk "source" identifier used for tmpfs mounts.
 const diskSourceTmpfs = "tmpfs:"
 
@@ -3613,9 +3616,46 @@ func (d *disk) liveMigrationISO(isoPath string) bool {
 	return ok && receiver.IsLiveMigration() && util.PathExists(isoPath)
 }
 
+// diskCheckAgentConfigSize checks that the config data at the provided path fits on a VM agent ISO.
+func diskCheckAgentConfigSize(configPath string) error {
+	var size int64
+
+	return filepath.WalkDir(internalUtil.AddSlash(configPath), func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		// Count one ISO block per entry.
+		size += 2048
+
+		if entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+
+			// Use the apparent size as holes get read too (capped to avoid an overflow).
+			size += min(info.Size(), diskAgentConfigMaxSize)
+		}
+
+		if size > diskAgentConfigMaxSize {
+			return fmt.Errorf("Instance config data is too large for the agent drive (maximum is %s)", units.GetByteSizeStringIEC(diskAgentConfigMaxSize, 0))
+		}
+
+		return nil
+	})
+}
+
 // generateVMAgent generates an ISO containing the VM agent binary and config.
 // Returns the path to the ISO.
 func (d *disk) generateVMAgentDrive() (string, error) {
+	// Check the config data ahead of taking the lock as its size isn't bound by the volume size.
+	configPath := filepath.Join(d.inst.Path(), "config")
+	err := diskCheckAgentConfigSize(configPath)
+	if err != nil {
+		return "", err
+	}
+
 	// Take a lock to avoid concurrent start/migrate filling up the disk.
 	diskISOGenerateMu.Lock()
 	defer diskISOGenerateMu.Unlock()
@@ -3627,7 +3667,6 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 
 	// Check we have the mkisofs or genisoimage tool available.
 	var mkisofsPath string
-	var err error
 	mkisofsPath, err = exec.LookPath("mkisofs")
 	if err != nil {
 		mkisofsPath, err = exec.LookPath("genisoimage")
@@ -3645,7 +3684,6 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
 
 	// Copy the instance config data over.
-	configPath := filepath.Join(d.inst.Path(), "config")
 	_, err = rsync.LocalCopy(configPath, scratchDir, "", false)
 	if err != nil {
 		return "", err
