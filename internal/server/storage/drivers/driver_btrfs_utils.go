@@ -756,6 +756,23 @@ func (d *btrfs) subvolumePath(volPath string, subVolPath string) (string, error)
 	return filepath.Join(parentPath, filepath.Base(rel)), nil
 }
 
+// validateAgainstOffer rejects a migration response naming a subvolume that the source didn't offer.
+func (h *BTRFSMetaDataHeader) validateAgainstOffer(offer *BTRFSMetaDataHeader) error {
+	offered := make(map[BTRFSSubVolume]struct{}, len(offer.Subvolumes))
+	for _, subVol := range offer.Subvolumes {
+		offered[BTRFSSubVolume{Path: subVol.Path, Snapshot: subVol.Snapshot}] = struct{}{}
+	}
+
+	for _, subVol := range h.Subvolumes {
+		_, ok := offered[BTRFSSubVolume{Path: subVol.Path, Snapshot: subVol.Snapshot}]
+		if !ok {
+			return fmt.Errorf("Subvolume %q of snapshot %q was not offered", subVol.Path, subVol.Snapshot)
+		}
+	}
+
+	return nil
+}
+
 // restorationHeader scans the volume and any specified snapshots, returning a header containing subvolume metadata
 // for use in restoring a volume and its snapshots onto another system. The metadata returned represents how the
 // subvolumes should be restored, not necessarily how they are on disk now. Most of the time this is the same,
