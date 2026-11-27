@@ -217,6 +217,49 @@ func TestListenEventOneListener(t *testing.T) {
 	}
 }
 
+// Hotplugged memory must be part of the memory size.
+func TestGetMemorySizeBytes(t *testing.T) {
+	eg := &errgroup.Group{}
+	m := &qemuMachineProtocol{}
+	mockMonitorServer(t, eg, m, func(nc net.Conn) error {
+		var cmd qmpCommand
+		err := json.NewDecoder(nc).Decode(&cmd)
+		if err != nil {
+			return err
+		}
+
+		return json.NewEncoder(nc).Encode(map[string]any{
+			"id":     cmd.ID,
+			"return": map[string]int64{"base-memory": 1 << 30, "plugged-memory": 2 << 30},
+		})
+	})
+
+	err := m.connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	monitor := &Monitor{qmp: m}
+	size, err := monitor.GetMemorySizeBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if size != 3<<30 {
+		t.Errorf("Expected 3GiB, got %d bytes", size)
+	}
+
+	err = m.disconnect()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = eg.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func mockMonitorServer(t *testing.T, eg *errgroup.Group, qmp *qemuMachineProtocol, hands ...func(net.Conn) error) {
 	t.Helper()
 	unixsock := filepath.Join(t.TempDir(), "mockmonitor.sock")
