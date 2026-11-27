@@ -6658,6 +6658,9 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 		return err
 	}
 
+	// Hotplug that can't be taken back, applied once nothing else can fail.
+	var memoryHotplug func() error
+
 	if isRunning {
 		// Only certain keys can be changed on a running VM.
 		liveUpdateKeys := []string{
@@ -6751,11 +6754,9 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 					return fmt.Errorf("Failed updating cpu limit: %w", err)
 				}
 			} else if key == "limits.memory" {
-				err = d.updateMemoryLimit(value)
+				memoryHotplug, err = d.updateMemoryLimit(value)
 				if err != nil {
-					if err != nil {
-						return fmt.Errorf("Failed updating memory limit: %w", err)
-					}
+					return fmt.Errorf("Failed updating memory limit: %w", err)
 				}
 			} else if key == "security.csm" {
 				// Defer rebuilding nvram until next start.
@@ -6821,6 +6822,14 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 	err = rootDiskUpdate()
 	if err != nil {
 		return err
+	}
+
+	// Same for hotplugged memory, the limit was checked earlier so this only fails if QEMU does.
+	if memoryHotplug != nil {
+		err = memoryHotplug()
+		if err != nil {
+			return fmt.Errorf("Failed updating memory limit: %w", err)
+		}
 	}
 
 	// Finally, apply the changes to the database.
@@ -6961,20 +6970,21 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 	return nil
 }
 
-// updateMemoryLimit live updates the VM's memory limit by reszing the balloon device.
-func (d *qemu) updateMemoryLimit(newLimit string) error {
+// updateMemoryLimit live updates the VM's memory limit by resizing the balloon device.
+// A memory hotplug can't be taken back, so it is returned as a function for the caller to run last.
+func (d *qemu) updateMemoryLimit(newLimit string) (func() error, error) {
 	if newLimit == "" {
-		return nil
+		return nil, nil
 	}
 
 	if util.IsTrue(d.expandedConfig["limits.memory.hugepages"]) {
-		return errors.New("Cannot live update memory limit when using huge pages")
+		return nil, errors.New("Cannot live update memory limit when using huge pages")
 	}
 
 	// Check new size string is valid and convert to bytes.
 	newSizeBytes, err := ParseMemoryStr(newLimit)
 	if err != nil {
-		return fmt.Errorf("Invalid memory size: %w", err)
+		return nil, fmt.Errorf("Invalid memory size: %w", err)
 	}
 
 	newSizeMB := newSizeBytes / 1024 / 1024
@@ -6982,44 +6992,50 @@ func (d *qemu) updateMemoryLimit(newLimit string) error {
 	// Connect to the monitor.
 	monitor, err := d.qmpConnect()
 	if err != nil {
-		return err // The VM isn't running as no monitor socket available.
+		return nil, err // The VM isn't running as no monitor socket available.
 	}
 
 	// Total memory of the VM (boot memory and anything hotplugged since), regardless of the balloon.
 	totalSizeBytes, err := monitor.GetMemorySizeBytes()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	totalSizeMB := totalSizeBytes / 1024 / 1024
 
 	curSizeBytes, err := monitor.GetMemoryBalloonSizeBytes()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	curSizeMB := curSizeBytes / 1024 / 1024
 
 	if curSizeMB == newSizeMB {
-		return nil
-	} else if totalSizeMB < newSizeMB {
-		if util.IsFalse(d.expandedConfig["limits.memory.hotplug"]) {
-			return fmt.Errorf("Memory hotplug feature is disabled")
-		}
+		return nil, nil
+	}
 
-		// Grab the current memory configuration.
-		baseMem, maxMem, _, err := monitor.MemoryConfiguration()
-		if err != nil {
-			return err
-		}
+	if totalSizeMB >= newSizeMB {
+		return nil, d.updateMemoryBalloon(monitor, newSizeBytes, curSizeBytes)
+	}
 
-		// Make sure that we're not exceeding the VM's configured maximum.
-		if newSizeBytes > maxMem {
-			return fmt.Errorf("Requested memory total of %s exceeds instance current maximum of %s, restart required", units.GetByteSizeStringIEC(newSizeBytes, 2), units.GetByteSizeStringIEC(maxMem, 2))
-		}
+	if util.IsFalse(d.expandedConfig["limits.memory.hotplug"]) {
+		return nil, fmt.Errorf("Memory hotplug feature is disabled")
+	}
 
+	// Grab the current memory configuration.
+	baseMem, maxMem, _, err := monitor.MemoryConfiguration()
+	if err != nil {
+		return nil, err
+	}
+
+	// Make sure that we're not exceeding the VM's configured maximum.
+	if newSizeBytes > maxMem {
+		return nil, fmt.Errorf("Requested memory total of %s exceeds instance current maximum of %s, restart required", units.GetByteSizeStringIEC(newSizeBytes, 2), units.GetByteSizeStringIEC(maxMem, 2))
+	}
+
+	return func() error {
 		// Only add what the VM is missing, whatever is in the balloon is handed back by deflating it below.
-		err = d.hotplugMemory(monitor, newSizeBytes-totalSizeBytes)
+		err := d.hotplugMemory(monitor, newSizeBytes-totalSizeBytes)
 		if err != nil {
 			return err
 		}
@@ -7065,12 +7081,26 @@ func (d *qemu) updateMemoryLimit(newLimit string) error {
 		if err != nil {
 			return err
 		}
-	}
+
+		// The added memory is the guest's to use whatever its balloon reports, so don't wait on it.
+		return monitor.SetMemoryBalloonSizeBytes(newSizeBytes)
+	}, nil
+}
+
+// updateMemoryBalloon changes the balloon target and waits for the guest to follow when shrinking.
+func (d *qemu) updateMemoryBalloon(monitor *qmp.Monitor, newSizeBytes int64, curSizeBytes int64) error {
+	newSizeMB := newSizeBytes / 1024 / 1024
+	curSizeMB := curSizeBytes / 1024 / 1024
 
 	// Set effective memory size.
-	err = monitor.SetMemoryBalloonSizeBytes(newSizeBytes)
+	err := monitor.SetMemoryBalloonSizeBytes(newSizeBytes)
 	if err != nil {
 		return err
+	}
+
+	// Nothing to wait for when growing, the guest may not have a balloon driver.
+	if newSizeMB > curSizeMB {
+		return nil
 	}
 
 	// Changing the memory balloon can take time, so poll the effective size to check it has shrunk within 1%
