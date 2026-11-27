@@ -325,10 +325,52 @@ func (f *FGA) CheckPermission(ctx context.Context, r *http.Request, object Objec
 	}
 
 	if !resp.GetAllowed() {
+		// Shared networks can be viewed, but only through the project they're shared with.
+		if object.Type() == ObjectTypeNetwork && entitlement == EntitlementCanView {
+			viewer, err := f.canViewSharedNetworks(ctx, objectUser.String(), details)
+			if err != nil {
+				return fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+			}
+
+			if viewer {
+				resp, err = f.client.Check(ctx).Body(client.ClientCheckRequest{
+					User:     ObjectProject(details.ProjectName).String(),
+					Relation: relationSharedWith,
+					Object:   object.String(),
+				}).Execute()
+				if err != nil {
+					return fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+				}
+
+				if resp.GetAllowed() {
+					return nil
+				}
+			}
+		}
+
 		return api.StatusErrorf(http.StatusForbidden, "User does not have entitlement %q on object %q", entitlement, object)
 	}
 
 	return nil
+}
+
+// canViewSharedNetworks returns whether the request can use the networks shared with its project.
+func (f *FGA) canViewSharedNetworks(ctx context.Context, user string, details *requestDetails) (bool, error) {
+	// A request across all projects isn't made through the project a network is shared with.
+	if details.IsAllProjectsRequest {
+		return false, nil
+	}
+
+	resp, err := f.client.Check(ctx).Body(client.ClientCheckRequest{
+		User:     user,
+		Relation: string(EntitlementCanView),
+		Object:   ObjectProject(details.ProjectName).String(),
+	}).Execute()
+	if err != nil {
+		return false, err
+	}
+
+	return resp.GetAllowed(), nil
 }
 
 // GetPermissionChecker returns a function that can be used to check whether a user has the required entitlement on an authorization object.
@@ -381,6 +423,25 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 	err = <-resp.Errors
 	if err != nil {
 		return nil, fmt.Errorf("Failed to list OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
+	}
+
+	// Shared networks can be viewed, but only through the project they're shared with.
+	if objectType == ObjectTypeNetwork && entitlement == EntitlementCanView {
+		viewer, err := f.canViewSharedNetworks(ctx, ObjectUser(username).String(), details)
+		if err != nil {
+			return nil, fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+		}
+
+		if viewer {
+			sharedNetworks, err := f.listObjects(ctx, ObjectProject(details.ProjectName).String(), relationSharedWith, ObjectTypeNetwork, nil)
+			if err != nil {
+				return nil, fmt.Errorf("Failed to list OpenFGA networks shared with project %q: %w", details.ProjectName, err)
+			}
+
+			for _, network := range sharedNetworks {
+				objects[network] = struct{}{}
+			}
+		}
 	}
 
 	return func(object Object) bool {

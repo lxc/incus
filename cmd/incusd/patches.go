@@ -118,6 +118,7 @@ var patches = []patch{
 	{name: "network_ovn_uplink_neighbor_chassis", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNUplinkNeighborChassis)},
 	{name: "auth_openfga_view_sensitive", stage: patchPostNetworks, run: patchGenericAuthorization},
 	{name: "instance_devices_permissions", stage: patchPostDaemonStorage, run: patchInstanceDevicesPermissions},
+	{name: "auth_openfga_shared_networks_project", stage: patchPostNetworks, run: patchGenericAuthorization},
 }
 
 type patchRun func(name string, d *Daemon) error

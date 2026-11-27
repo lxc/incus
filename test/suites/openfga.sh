@@ -353,7 +353,7 @@ user_can_view_shared_network() {
     fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 operator project:default
 
     # Shared network is visible but read-only.
-    [ "$(fga query check --store-id "${OPENFGA_STORE_ID}" user:user1 can_view "network:default/${network_name}" | jq -r '.allowed')" = "true" ]
+    [ "$(fga query check --store-id "${OPENFGA_STORE_ID}" "project:${project_name}" shared_with "network:default/${network_name}" | jq -r '.allowed')" = "true" ]
     [ "$(fga query check --store-id "${OPENFGA_STORE_ID}" user:user1 can_edit "network:default/${network_name}" | jq -r '.allowed')" = "false" ]
     incus network list oidc-openfga: --project "${project_name}" -f csv | grep -F "${network_name}"
     incus network show "oidc-openfga:${network_name}" --project "${project_name}"
@@ -362,7 +362,7 @@ user_can_view_shared_network() {
 
     # Removing the share also removes visibility.
     incus project unset "${project_name}" restricted.networks.access
-    [ "$(fga query check --store-id "${OPENFGA_STORE_ID}" user:user1 can_view "network:default/${network_name}" | jq -r '.allowed')" = "false" ]
+    [ "$(fga query check --store-id "${OPENFGA_STORE_ID}" "project:${project_name}" shared_with "network:default/${network_name}" | jq -r '.allowed')" = "false" ]
     ! incus network show "oidc-openfga:${network_name}" --project "${project_name}" || false
 
     fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 operator project:default
