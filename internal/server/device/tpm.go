@@ -36,6 +36,15 @@ import (
 	"github.com/lxc/incus/v7/shared/validate"
 )
 
+// tpmStateMaxEntries is the most files a TPM state directory may hold for its state to be reported.
+const tpmStateMaxEntries = 64
+
+// tpmStateMaxKeys is the most endorsement keys reported for a TPM device.
+const tpmStateMaxKeys = 8
+
+// tpmStateMaxKeySize is the largest endorsement key reported, in bits.
+const tpmStateMaxKeySize = 4096
+
 // tpmStateFile accepts swtpm state files, skipping its lock and temporary files.
 func tpmStateFile(name string) bool {
 	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "TMP")
@@ -117,16 +126,25 @@ func TPMState(instPath string, name string) (*api.InstanceStateTPM, error) {
 		return nil, fmt.Errorf("Failed to open TPM state directory %q: %w", stateDir, err)
 	}
 
-	entries, err := dir.ReadDir(-1)
+	// The directory may come from an image or a backup, so bound what gets read from it.
+	entries, err := dir.ReadDir(tpmStateMaxEntries + 1)
 	_ = dir.Close()
-	if err != nil {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("Failed to read TPM state directory %q: %w", stateDir, err)
+	}
+
+	if len(entries) > tpmStateMaxEntries {
+		return nil, fmt.Errorf("Too many files in TPM state directory %q", stateDir)
 	}
 
 	// The endorsement key certificates are written by swtpm_setup during provisioning.
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), "ek-") || !strings.HasSuffix(entry.Name(), ".crt") {
 			continue
+		}
+
+		if len(state.EndorsementKeys) >= tpmStateMaxKeys {
+			return nil, fmt.Errorf("Too many endorsement key certificates in TPM state directory %q", stateDir)
 		}
 
 		// Refuse symlinks and special files, and bound the read to a sane certificate size.
@@ -167,6 +185,10 @@ func TPMState(instPath string, name string) (*api.InstanceStateTPM, error) {
 			key.Size = pub.Curve.Params().BitSize
 		default:
 			continue
+		}
+
+		if key.Size > tpmStateMaxKeySize {
+			return nil, fmt.Errorf("Unexpected %d-bit key in %q", key.Size, entry.Name())
 		}
 
 		pub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
