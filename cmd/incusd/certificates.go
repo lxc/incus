@@ -255,6 +255,10 @@ func updateCertificateCache(d *Daemon) {
 		return
 	}
 
+	// Serialize refreshes so that an older read of the database can't replace a newer one.
+	d.clientCertsMutex.Lock()
+	defer d.clientCertsMutex.Unlock()
+
 	logger.Debug("Refreshing trusted certificate cache")
 
 	var certs []*api.Certificate
@@ -395,6 +399,9 @@ func certificateCacheProjectRemoved(ctx context.Context, s *state.State, project
 // updateCertificateCacheFromLocal loads trusted server certificates from local database into memory.
 func updateCertificateCacheFromLocal(d *Daemon) error {
 	s := d.State()
+
+	d.clientCertsMutex.Lock()
+	defer d.clientCertsMutex.Unlock()
 
 	logger.Debug("Refreshing local trusted certificate cache")
 
