@@ -4878,6 +4878,19 @@ func (n *ovn) Delete(clientType request.ClientType) error {
 			return err
 		}
 
+		// Stop the ACLs of our parent's peers from referring to our address set.
+		if n.parentID != 0 {
+			owner, err := n.routerOwner()
+			if err != nil {
+				return err
+			}
+
+			err = owner.peerACLsRebuild(&acl.OVNRouterMemberChange{RouterNetworkID: owner.ID(), NetworkID: n.ID(), Leaving: true})
+			if err != nil {
+				return err
+			}
+		}
+
 		// Delete any related address sets.
 		err = n.ovnnb.DeleteAddressSet(context.TODO(), acl.OVNIntSwitchPortGroupAddressSetPrefix(n.ID()))
 		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
@@ -10343,8 +10356,34 @@ func (n *ovn) peerRebuild() error {
 		return err
 	}
 
+	// We aren't part of the created networks yet while our own creation is in progress.
+	var memberChange *acl.OVNRouterMemberChange
+	if n.parentID != 0 {
+		memberChange = &acl.OVNRouterMemberChange{RouterNetworkID: owner.ID(), NetworkID: n.ID()}
+	}
+
+	// Have the ACLs of our peers match the networks sharing our logical router before routing them.
+	err = owner.peerACLsRebuild(memberChange)
+	if err != nil {
+		return err
+	}
+
 	return owner.forPeers(func(targetOVNNet *ovn) error {
 		return owner.peerSetup(owner.ovnnb, targetOVNNet, *opts)
+	})
+}
+
+// peerACLsRebuild re-applies the ACLs of our peers that refer to the networks sharing our logical router.
+func (n *ovn) peerACLsRebuild(memberChange *acl.OVNRouterMemberChange) error {
+	return n.forPeers(func(targetOVNNet *ovn) error {
+		err := acl.OVNReapplyPeerACLs(n.state, n.logger, n.ovnnb, targetOVNNet.Project(), targetOVNNet.Name(), memberChange)
+		if err != nil {
+			n.logger.Error("Failed re-applying ACLs of peer network", logger.Ctx{"peerProject": targetOVNNet.Project(), "peerNetwork": targetOVNNet.Name(), "err": err})
+
+			return errors.New("Failed re-applying the ACLs of a peer network")
+		}
+
+		return nil
 	})
 }
 
