@@ -249,9 +249,13 @@ func (s *Server) updateTSIG() error {
 		return nil
 	}
 
-	secrets := make(map[string]string)
+	var secrets map[string]string
 
 	err := s.db.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Start from scratch as the transaction may be retried.
+		secrets = make(map[string]string)
+		secretZones := make(map[string]string)
+
 		// Get all the network zones.
 		zones, err := dbCluster.GetNetworkZones(ctx, tx.Tx())
 		if err != nil {
@@ -282,6 +286,17 @@ func (s *Server) updateTSIG() error {
 
 				// Format as a valid TSIG secret (encode domain name, key name and make valid FQDN).
 				secretKey := fmt.Sprintf("%s_%s.", zone.Name, fields[1])
+
+				// Never let one zone's key stand in for another's.
+				secretZone, ok := secretZones[secretKey]
+				if ok {
+					logger.Warn("Ignoring TSIG key name used by multiple network zones", logger.Ctx{"name": secretKey, "zones": []string{secretZone, zone.Name}})
+					delete(secrets, secretKey)
+
+					continue
+				}
+
+				secretZones[secretKey] = zone.Name
 				secrets[secretKey] = value
 			}
 		}

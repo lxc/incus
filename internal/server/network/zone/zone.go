@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -307,6 +308,55 @@ func (d *zone) validateConfigMap(config map[string]string, rules map[string]func
 	return nil
 }
 
+// peerKeyNames returns the TSIG key names of the peers in the supplied zone config.
+func peerKeyNames(zoneName string, config map[string]string) []string {
+	names := []string{}
+
+	for k, v := range config {
+		fields := strings.Split(k, ".")
+		if len(fields) != 3 || fields[0] != "peers" || fields[2] != "key" || v == "" {
+			continue
+		}
+
+		// Same format as the DNS server uses to look up the secrets.
+		names = append(names, fmt.Sprintf("%s_%s.", zoneName, fields[1]))
+	}
+
+	return names
+}
+
+// validatePeerKeyNames checks that none of the zone's TSIG key names is also used by another zone.
+func validatePeerKeyNames(ctx context.Context, tx *db.ClusterTx, zoneName string, config map[string]string) error {
+	keyNames := peerKeyNames(zoneName, config)
+	if len(keyNames) == 0 {
+		return nil
+	}
+
+	zones, err := dbCluster.GetNetworkZones(ctx, tx.Tx())
+	if err != nil {
+		return fmt.Errorf("Failed loading network zones: %w", err)
+	}
+
+	for _, zone := range zones {
+		if zone.Name == zoneName {
+			continue
+		}
+
+		zoneConfig, err := dbCluster.GetNetworkZoneConfig(ctx, tx.Tx(), zone.ID)
+		if err != nil {
+			return fmt.Errorf("Failed loading network zone config: %w", err)
+		}
+
+		for _, keyName := range peerKeyNames(zone.Name, zoneConfig) {
+			if slices.Contains(keyNames, keyName) {
+				return api.StatusErrorf(http.StatusConflict, "TSIG key name %q is already used by another network zone", keyName)
+			}
+		}
+	}
+
+	return nil
+}
+
 // Update applies the supplied config to the zone.
 func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType) error {
 	err := d.validateConfig(config)
@@ -323,6 +373,12 @@ func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType)
 
 		// Update database.
 		err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Check that the TSIG key names don't conflict with another zone.
+			err := validatePeerKeyNames(ctx, tx, d.info.Name, config.Config)
+			if err != nil {
+				return err
+			}
+
 			dbZone := dbCluster.NetworkZone{
 				ID:          int(d.id),
 				Project:     d.projectName,
@@ -330,7 +386,7 @@ func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType)
 				Description: config.Description,
 			}
 
-			err := dbCluster.UpdateNetworkZone(ctx, tx.Tx(), dbZone.Project, dbZone.Name, dbZone)
+			err = dbCluster.UpdateNetworkZone(ctx, tx.Tx(), dbZone.Project, dbZone.Name, dbZone)
 			if err != nil {
 				return err
 			}

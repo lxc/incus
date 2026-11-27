@@ -158,6 +158,9 @@ The following configuration options are available for network zones:
 When generating the TSIG key using `tsig-keygen`, the key name must follow the format `<zone_name>_<peer_name>.`.
 For example, if your zone name is `incus.example.net` and the peer name is `bind9`, then the key name must be `incus.example.net_bind9.`.
 If this format is not followed, zone transfer might fail.
+
+Key names must be unique across all network zones.
+A peer whose key name would be the same as that of another zone's peer (for example, peer `dns_bind9` of zone `example.net` and peer `bind9` of zone `example.net_dns`) is refused.
 ```
 
 ## Add a network zone to a network
