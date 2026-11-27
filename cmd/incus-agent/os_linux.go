@@ -30,6 +30,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
 	"github.com/lxc/incus/v6/internal/server/ip"
 	"github.com/lxc/incus/v6/internal/server/metrics"
+	internalUtil "github.com/lxc/incus/v6/internal/util"
 	"github.com/lxc/incus/v6/internal/version"
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/logger"
@@ -108,34 +109,40 @@ func osLoadModules() error {
 }
 
 func osMountShared(src string, dst string, fstype string, opts []string) error {
-	// Convert relative mounts to absolute from / otherwise dir creation fails or mount fails.
-	if !strings.HasPrefix(dst, "/") {
-		dst = fmt.Sprintf("/%s", dst)
+	root, err := os.OpenRoot("/")
+	if err != nil {
+		return err
 	}
 
-	// Check mount path.
-	if !util.PathExists(dst) {
-		// Create the mount path.
-		err := os.MkdirAll(dst, 0o755)
-		if err != nil {
-			return fmt.Errorf("Failed to create mount target %q", dst)
-		}
-	} else if linux.IsMountPoint(dst) {
+	defer logger.WarnOnError(root.Close, "Failed to close root directory")
+
+	// Resolve the mount path only once as unprivileged users may control part of it.
+	dir, err := internalUtil.OpenTrustedDir(root, dst, 0, 0)
+	if err != nil {
+		return fmt.Errorf("Failed to open mount target %q: %w", dst, err)
+	}
+
+	defer logger.WarnOnError(dir.Close, "Failed to close mount target")
+
+	target, err := dir.Open(".")
+	if err != nil {
+		return fmt.Errorf("Failed to open mount target %q: %w", dst, err)
+	}
+
+	defer logger.WarnOnError(target.Close, "Failed to close mount target")
+
+	// Use the opened directory from here on rather than its path.
+	targetPath := fmt.Sprintf("/proc/self/fd/%d", target.Fd())
+
+	if linux.IsMountPoint(targetPath) {
 		// Already mounted.
 		return nil
 	}
 
-	args := []string{"-t", fstype, src, dst}
-	for _, opt := range opts {
-		args = append(args, "-o", opt)
-	}
+	// Call mount directly as the mount command would resolve the path again.
+	flags, data := linux.ResolveMountOptions(opts)
 
-	_, err := subprocess.RunCommand("mount", args...)
-	if err == nil {
-		return err
-	}
-
-	return nil
+	return unix.Mount(src, targetPath, fstype, flags, data)
 }
 
 func osUmount(src string, dst string, fstype string) error {
