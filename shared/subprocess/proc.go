@@ -120,7 +120,20 @@ func (p *Process) matches() bool {
 	}
 
 	// Fall back to comparing the command line for files written by older versions.
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.PID))
+	// Read no more than a matching command line can hold (a full path and our arguments).
+	limit := int64(4096 + 1)
+	for _, arg := range p.Args {
+		limit += int64(len(arg) + 1)
+	}
+
+	f, err := os.Open(fmt.Sprintf("/proc/%d/cmdline", p.PID))
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return false
 	}
