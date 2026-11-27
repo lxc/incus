@@ -8372,7 +8372,10 @@ func (d *qemu) qemuProcessMatches(cmdLine []byte) bool {
 		return false
 	}
 
-	return isQemu && bytes.Contains(cmdLine, []byte(d.localConfig["volatile.uuid"]))
+	// Match the whole argument as the UUID may also be part of another instance's name.
+	uuidArg := []byte("\x00-uuid\x00" + d.localConfig["volatile.uuid"] + "\x00")
+
+	return isQemu && bytes.Contains(cmdLine, uuidArg)
 }
 
 // findQemuPID scans the process list for this instance's QEMU, for when the pid file is missing or stale.
@@ -8397,12 +8400,37 @@ func (d *qemu) findQemuPID() int {
 			continue
 		}
 
-		if d.qemuProcessMatches(cmdLine) {
+		// The command line is set by the process itself, also check its owner and binary.
+		if d.qemuProcessMatches(cmdLine) && d.qemuProcessTrusted(pid) {
 			return pid
 		}
 	}
 
 	return 0
+}
+
+// qemuProcessTrusted reports whether a process found through its command line can be a QEMU that we started.
+func (d *qemu) qemuProcessTrusted(pid int) bool {
+	var st unix.Stat_t
+	err := unix.Stat(fmt.Sprintf("/proc/%d", pid), &st)
+	if err != nil {
+		return false
+	}
+
+	// QEMU runs as root or as the unprivileged user it was told to switch to.
+	if st.Uid != 0 && st.Uid != d.state.OS.UnprivUID {
+		return false
+	}
+
+	// A setuid binary runs as root under any command line, so check the name of the binary too.
+	exePath, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return false
+	}
+
+	exeName := filepath.Base(exePath)
+
+	return strings.Contains(exeName, "qemu-system") || strings.Contains(exeName, "qemu-kvm")
 }
 
 // forceStop kills the QEMU prorcess if running.
