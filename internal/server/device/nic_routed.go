@@ -815,7 +815,7 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 				}
 
 				np := ip.NeighProxy{
-					DevName: d.neighProxyDevice(address),
+					DevName: nicRoutedNeighProxyDevice(d.effectiveParentName, address),
 					Addr:    address,
 				}
 
@@ -824,7 +824,7 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 					return nil, fmt.Errorf("Failed adding neighbor proxy %q to %q: %w", np.Addr.String(), np.DevName, err)
 				}
 
-				reverter.Add(func() { _ = np.Delete() })
+				reverter.Add(func() { _ = networkNeighProxyDeleteIfNeeded(d.state, d.inst, d.name, np) })
 			}
 		}
 	}
@@ -1257,17 +1257,24 @@ func (d *nicRouted) postStop() error {
 
 	// Delete IP neighbor proxy entries on the parent.
 	if d.effectiveParentName != "" {
+		neighProxies := []ip.NeighProxy{}
+
 		for _, key := range []string{"ipv4.address", "ipv6.address"} {
 			for _, addr := range util.SplitNTrimSpace(d.config[key], ",", -1, true) {
 				address := net.ParseIP(addr)
 
-				neighProxy := &ip.NeighProxy{
-					DevName: d.neighProxyDevice(address),
+				neighProxies = append(neighProxies, ip.NeighProxy{
+					DevName: nicRoutedNeighProxyDevice(d.effectiveParentName, address),
 					Addr:    address,
-				}
-
-				_ = neighProxy.Delete()
+				})
 			}
+		}
+
+		if len(neighProxies) > 0 {
+			// Prevent another NIC from starting with one of the addresses.
+			networkCreateSharedDeviceLock.Lock()
+			_ = networkNeighProxyDeleteIfNeeded(d.state, d.inst, d.name, neighProxies...)
+			networkCreateSharedDeviceLock.Unlock()
 		}
 	}
 
@@ -1295,8 +1302,8 @@ func (d *nicRouted) postStop() error {
 	return nil
 }
 
-// neighProxyDevice returns the interface on which the address is on-link, preferring the parent.
-func (d *nicRouted) neighProxyDevice(addr net.IP) string {
+// nicRoutedNeighProxyDevice returns the interface on which the address is on-link, preferring the parent.
+func nicRoutedNeighProxyDevice(parentName string, addr net.IP) string {
 	onLink := func(devName string) bool {
 		iface, err := net.InterfaceByName(devName)
 		if err != nil {
@@ -1318,12 +1325,12 @@ func (d *nicRouted) neighProxyDevice(addr net.IP) string {
 		return false
 	}
 
-	if onLink(d.effectiveParentName) {
-		return d.effectiveParentName
+	if onLink(parentName) {
+		return parentName
 	}
 
 	// Look for an upper interface carrying the address's subnet.
-	entries, err := os.ReadDir(fmt.Sprintf("/sys/class/net/%s", d.effectiveParentName))
+	entries, err := os.ReadDir(fmt.Sprintf("/sys/class/net/%s", parentName))
 	if err == nil {
 		for _, entry := range entries {
 			devName, ok := strings.CutPrefix(entry.Name(), "upper_")
@@ -1337,7 +1344,7 @@ func (d *nicRouted) neighProxyDevice(addr net.IP) string {
 		}
 	}
 
-	return d.effectiveParentName
+	return parentName
 }
 
 func (d *nicRouted) ipHostAddress(ipFamily string) net.IP {

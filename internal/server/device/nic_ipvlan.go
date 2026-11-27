@@ -443,7 +443,7 @@ func (d *nicIPVLAN) Start() (*deviceConfig.RunConfig, error) {
 					return nil, fmt.Errorf("Failed adding neighbor proxy %q to %q: %w", np.Addr.String(), np.DevName, err)
 				}
 
-				reverter.Add(func() { _ = np.Delete() })
+				reverter.Add(func() { _ = networkNeighProxyDeleteIfNeeded(d.state, d.inst, d.name, np) })
 			}
 		}
 
@@ -546,6 +546,7 @@ func (d *nicIPVLAN) postStop() error {
 
 	mode := d.mode()
 	parentName := network.GetHostDevice(d.config["parent"], d.config["vlan"])
+	neighProxies := []ip.NeighProxy{}
 
 	// Clean up host-side network configuration.
 	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
@@ -582,15 +583,10 @@ func (d *nicIPVLAN) postStop() error {
 					errs = append(errs, err)
 				}
 
-				np := ip.NeighProxy{
+				neighProxies = append(neighProxies, ip.NeighProxy{
 					DevName: parentName,
 					Addr:    addr.IP,
-				}
-
-				err = np.Delete()
-				if err != nil {
-					errs = append(errs, err)
-				}
+				})
 
 				// Remove static routes to instance IPs from custom routing tables if specified.
 				hostTableKey := fmt.Sprintf("%s.host_table", keyPrefix)
@@ -608,6 +604,17 @@ func (d *nicIPVLAN) postStop() error {
 					}
 				}
 			}
+		}
+	}
+
+	// Remove neighbor proxy rules to instance IPs.
+	if len(neighProxies) > 0 {
+		// Prevent another NIC from starting with one of the addresses.
+		networkCreateSharedDeviceLock.Lock()
+		err := networkNeighProxyDeleteIfNeeded(d.state, d.inst, d.name, neighProxies...)
+		networkCreateSharedDeviceLock.Unlock()
+		if err != nil {
+			errs = append(errs, err)
 		}
 	}
 
