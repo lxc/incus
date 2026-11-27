@@ -13820,7 +13820,10 @@ func (d *qemu) agentGetState() (*api.InstanceState, error) {
 
 // IsRunning returns whether or not the instance is running.
 func (d *qemu) IsRunning() bool {
-	return d.isRunningStatusCode(d.statusCode())
+	statusCode := d.statusCode()
+
+	// The QEMU process still exists in Error status, only a forced stop gets rid of it.
+	return d.isRunningStatusCode(statusCode) || d.isErrorStatusCode(statusCode)
 }
 
 // IsFrozen returns whether the instance frozen or not.
