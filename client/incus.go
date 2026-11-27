@@ -19,6 +19,7 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/tcp"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 // ProtocolIncus represents an Incus API server.
@@ -287,7 +288,7 @@ func (r *ProtocolIncus) rawQuery(method string, url string, data any, ETag strin
 	// Log the request
 	logger.Debug("Sending request to Incus", logger.Ctx{
 		"method": method,
-		"url":    url,
+		"url":    util.RedactURL(url),
 		"etag":   ETag,
 	})
 
@@ -533,7 +534,7 @@ func (r *ProtocolIncus) rawWebsocket(url string) (*websocket.Conn, error) {
 	}
 
 	// Log the data
-	logger.Debugf("Connected to the websocket: %v", url)
+	logger.Debugf("Connected to the websocket: %v", util.RedactURL(url))
 
 	return conn, nil
 }
