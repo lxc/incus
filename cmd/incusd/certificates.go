@@ -1501,6 +1501,11 @@ func certificateValidate(cert *x509.Certificate) error {
 		if pubKey.Size()*8 < 2048 {
 			return errors.New("RSA key is too weak (minimum of 2048bit)")
 		}
+
+		// Larger keys aren't accepted by the TLS stack and are costly to verify against.
+		if pubKey.Size()*8 > 8192 {
+			return errors.New("RSA key is too large (maximum of 8192bit)")
+		}
 	}
 
 	return nil
