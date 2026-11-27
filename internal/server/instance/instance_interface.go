@@ -188,6 +188,7 @@ type Instance interface {
 	LogPath() string
 	RunPath() string
 	DevicesPath() string
+	ShmountsPath() string
 
 	// Storage.
 	StoragePool() (string, error)
