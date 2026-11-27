@@ -641,15 +641,12 @@ func (d *common) validateFirewallUsage(config *api.NetworkACLPut) error {
 			continue
 		}
 
+		// Don't name the user of the ACL, the client may not be allowed to see it.
 		if aclNet.DeviceName != "" {
-			if aclNet.InstanceName == "" {
-				return fmt.Errorf("ACL is used by device %q of profile %q: %w", aclNet.DeviceName, aclNet.Name, firewallErr)
-			}
-
-			return fmt.Errorf("ACL is used by device %q of instance %q: %w", aclNet.DeviceName, aclNet.InstanceName, firewallErr)
+			return fmt.Errorf("ACL is used by a bridged NIC: %w", firewallErr)
 		}
 
-		return fmt.Errorf("ACL is used by network %q: %w", aclNet.Name, firewallErr)
+		return fmt.Errorf("ACL is used by a bridge network: %w", firewallErr)
 	}
 
 	return nil
