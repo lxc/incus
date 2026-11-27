@@ -495,10 +495,11 @@ SELECT
 	backups.optimized_storage
 FROM storage_volumes_backups AS backups
 JOIN storage_volumes ON storage_volumes.id=backups.storage_volume_id
+JOIN storage_pools ON storage_pools.id=storage_volumes.storage_pool_id
 JOIN projects ON projects.id=storage_volumes.project_id
-WHERE projects.name=? AND backups.name=?
+WHERE projects.name=? AND storage_pools.name=? AND backups.name=?
 `
-	arg1 := []any{projectName, backupName}
+	arg1 := []any{projectName, poolName, backupName}
 	outfmt := []any{&args.ID, &args.VolumeID, &args.Name, &args.CreationDate, &args.ExpiryDate, &args.VolumeOnly, &args.OptimizedStorage}
 
 	err := dbQueryRowScan(ctx, c, q, arg1, outfmt)
@@ -701,10 +702,11 @@ SELECT
 	backups.expiry_date
 FROM storage_buckets_backups AS backups
 JOIN storage_buckets ON storage_buckets.id=backups.storage_bucket_id
+JOIN storage_pools ON storage_pools.id=storage_buckets.storage_pool_id
 JOIN projects ON projects.id=storage_buckets.project_id
-WHERE projects.name=? AND backups.name=?
+WHERE projects.name=? AND storage_pools.name=? AND backups.name=?
 `
-	arg1 := []any{projectName, backupName}
+	arg1 := []any{projectName, poolName, backupName}
 	outfmt := []any{&args.ID, &args.BucketID, &args.Name, &args.CreationDate, &args.ExpiryDate}
 
 	err := dbQueryRowScan(ctx, c, q, arg1, outfmt)
