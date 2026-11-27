@@ -2419,7 +2419,8 @@ func (d *disk) storagePoolVolumeAttachShift(projectName, poolName, volumeName st
 				// If we're the only one who's attached that container
 				// we can shift the storage volume.
 				// I'm not sure if we want some locking here.
-				if volumeUsedBy[0].Name() != d.inst.Name() {
+				// Instance names are only unique within a project.
+				if volumeUsedBy[0].Project().Name != d.inst.Project().Name || volumeUsedBy[0].Name() != d.inst.Name() {
 					return errors.New("Idmaps of container and storage volume are not identical")
 				}
 			}
