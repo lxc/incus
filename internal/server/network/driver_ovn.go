@@ -7193,6 +7193,21 @@ func (n *ovn) LoadBalancerState(lb api.NetworkLoadBalancer) (*api.NetworkLoadBal
 	if util.IsTrue(lb.Config["healthcheck"]) {
 		lbState.BackendHealth = map[string]api.NetworkLoadBalancerStateBackendHealth{}
 
+		// Get the OVN load balancers as those hold the logical ports of the backends.
+		ovnLBs := map[string]ovnNB.LoadBalancer{}
+		for _, protocol := range []string{"tcp", "udp"} {
+			ovnLB, err := n.ovnnb.GetLoadBalancer(context.TODO(), networkOVN.OVNLoadBalancer(fmt.Sprintf("%s-%s", n.getLoadBalancerName(lb.ListenAddress), protocol)))
+			if err != nil {
+				if errors.Is(err, networkOVN.ErrNotFound) {
+					continue
+				}
+
+				return nil, fmt.Errorf("Failed retrieving OVN load-balancer: %w", err)
+			}
+
+			ovnLBs[protocol] = *ovnLB
+		}
+
 		for _, backend := range lb.Backends {
 			backendHealth := api.NetworkLoadBalancerStateBackendHealth{}
 			backendHealth.Address = backend.TargetAddress
@@ -7218,7 +7233,7 @@ func (n *ovn) LoadBalancerState(lb api.NetworkLoadBalancer) (*api.NetworkLoadBal
 					for i := range portRange {
 						port := portFirst + i
 
-						status, err := n.ovnsb.GetServiceHealth(context.TODO(), backend.TargetAddress, lbPort.Protocol, int(port))
+						status, err := n.ovnsb.GetServiceHealth(context.TODO(), ovnLBs[lbPort.Protocol], backend.TargetAddress, int(port))
 						if err != nil {
 							return nil, fmt.Errorf("Failed retrieving OVN load-balancer health: %w", err)
 						}

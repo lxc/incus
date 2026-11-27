@@ -41,12 +41,33 @@ func (o *SB) GetLogicalRouterPortActiveChassisHostname(ctx context.Context, ovnR
 	return chassis.Hostname, nil
 }
 
-// GetServiceHealth returns the current health record for a particular server and port.
-func (o *SB) GetServiceHealth(ctx context.Context, address string, protocol string, port int) (string, error) {
+// GetServiceHealth returns the current health record for a particular load-balancer backend and port.
+func (o *SB) GetServiceHealth(ctx context.Context, lb ovnNB.LoadBalancer, address string, port int) (string, error) {
+	// Invalid load balancers have no health record.
+	if lb.Protocol == nil {
+		return "unknown", nil
+	}
+
+	// Get the logical port of the backend as its address is only unique within its own network.
+	var logicalPort string
+	for k, v := range lb.IPPortMappings {
+		// IPv6 addresses are stored bracketed in the mappings but not in the service monitor.
+		if strings.Trim(k, "[]") != address {
+			continue
+		}
+
+		logicalPort, _, _ = strings.Cut(v, ":")
+		break
+	}
+
+	if logicalPort == "" {
+		return "unknown", nil
+	}
+
 	services := []ovnSB.ServiceMonitor{}
 
 	err := o.client.WhereCache(func(srv *ovnSB.ServiceMonitor) bool {
-		return srv.Protocol != nil && *srv.Protocol == protocol && srv.IP == address && srv.Port == port && srv.Status != nil
+		return srv.LogicalPort == logicalPort && srv.Protocol != nil && *srv.Protocol == *lb.Protocol && srv.IP == address && srv.Port == port && srv.Status != nil
 	}).List(ctx, &services)
 	if err != nil {
 		return "", err
@@ -83,7 +104,7 @@ func (o *SB) CheckLoadBalancerOnline(ctx context.Context, lb ovnNB.LoadBalancer)
 				return false, err
 			}
 
-			status, err := o.GetServiceHealth(ctx, host, *lb.Protocol, portInt)
+			status, err := o.GetServiceHealth(ctx, lb, host, portInt)
 			if err != nil {
 				return false, err
 			}
