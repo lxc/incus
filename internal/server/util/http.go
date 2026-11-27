@@ -442,9 +442,17 @@ func CheckJwtToken(r *http.Request, trustedCerts map[string]x509.Certificate) (b
 	return true, localtls.CertFingerprint(cert), cert
 }
 
+// maxJwtTokenSize is the longest token that VerifyJwtToken parses, signed tokens are well below it.
+const maxJwtTokenSize = 8192
+
 // VerifyJwtToken checks that the JWT token is currently valid and signed by one of the trusted certificates.
 // Returns the signing certificate and the token expiry, if any.
 func VerifyJwtToken(tokenString string, trustedCerts map[string]x509.Certificate) (*x509.Certificate, *time.Time, error) {
+	// The token isn't authenticated yet and parsing it takes many times its size in memory.
+	if len(tokenString) > maxJwtTokenSize {
+		return nil, nil, errors.New("Token is too long")
+	}
+
 	// Get a new JWT parser.
 	jwtParser := jwt.NewParser()
 
