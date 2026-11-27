@@ -122,6 +122,12 @@ const qemuDiskMaxWriteZeroes = 64 * 1024 * 1024
 // qemuAgentMaxResponseSize bounds the replies read from the agent, which the guest controls.
 const qemuAgentMaxResponseSize = 16 * 1024 * 1024
 
+// qemuBitmapMaxPerDisk is the maximum number of dirty bitmaps on a disk, QEMU keeps each of them in host memory.
+const qemuBitmapMaxPerDisk = 16
+
+// qemuBitmapMinGranularity is the smallest dirty bitmap granularity in bytes, also the smallest QEMU picks by default.
+const qemuBitmapMinGranularity = 4096
+
 // qemuMountTagMaxLength defines the maximum number of characters allowed for the mount tag added to the QEMU configuration.
 const qemuMountTagMaxLength = 30
 
@@ -16430,8 +16436,29 @@ func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
 	return nbdConn, d.releaseNBDSession, nil
 }
 
+// qemuBitmapCheckLimits checks that a new dirty bitmap keeps a disk within the memory QEMU may spend on bitmaps.
+func qemuBitmapCheckLimits(devName string, granularity int, existing int) error {
+	if granularity > 0 && granularity < qemuBitmapMinGranularity {
+		return api.StatusErrorf(http.StatusBadRequest, "Bitmap granularity must be at least %d bytes", qemuBitmapMinGranularity)
+	}
+
+	if existing >= qemuBitmapMaxPerDisk {
+		return api.StatusErrorf(http.StatusBadRequest, "Too many bitmaps on disk %q (limit is %d)", devName, qemuBitmapMaxPerDisk)
+	}
+
+	return nil
+}
+
 // CreateBitmap creates a dirty bitmap.
 func (d *qemu) CreateBitmap(deviceNames []string, data api.StorageVolumeBitmapsPost) error {
+	// Lock to keep concurrent requests from going past the per-disk limit.
+	unlock, err := locking.Lock(context.TODO(), fmt.Sprintf("instance_bitmaps_%d", d.id))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
 	monitor, err := d.qmpConnect()
 	if err != nil {
 		return err
@@ -16447,7 +16474,19 @@ func (d *qemu) CreateBitmap(deviceNames []string, data api.StorageVolumeBitmapsP
 			return fmt.Errorf("Failed fetching disk chain: %w", err)
 		}
 
-		blockNames = append(blockNames, blockDevs[len(blockDevs)-1])
+		blockName := blockDevs[len(blockDevs)-1]
+
+		bitmaps, err := monitor.BlockNodeDirtyBitmaps(blockName)
+		if err != nil {
+			return fmt.Errorf("Failed fetching bitmaps for %q: %w", devName, err)
+		}
+
+		err = qemuBitmapCheckLimits(devName, data.Granularity, len(bitmaps))
+		if err != nil {
+			return err
+		}
+
+		blockNames = append(blockNames, blockName)
 	}
 
 	err = monitor.AddDirtyBitmap(blockNames, data.Name, data.Granularity, data.Persistent, data.Disabled)
