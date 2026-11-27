@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,34 @@ import (
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/logger"
 )
+
+// tcpReplyTimeout is how long a TCP query has to be answered before its connection is dropped.
+const tcpReplyTimeout = 10 * time.Second
+
+// tcpReader adds a write deadline to TCP connections as miekg/dns doesn't set one.
+type tcpReader struct {
+	dns.Reader
+}
+
+// newTCPReader wraps the reader of a TCP connection.
+func newTCPReader(r dns.Reader) dns.Reader {
+	return tcpReader{Reader: r}
+}
+
+// ReadTCP reads a query and sets the deadline for writing its reply.
+func (r tcpReader) ReadTCP(conn net.Conn, timeout time.Duration) ([]byte, error) {
+	m, err := r.Reader.ReadTCP(conn, timeout)
+	if err != nil {
+		return nil, err
+	}
+
+	err = conn.SetWriteDeadline(time.Now().Add(tcpReplyTimeout))
+	if err != nil {
+		return nil, err
+	}
+
+	return m, nil
+}
 
 // ZoneRetriever is a function which fetches a DNS zone.
 type ZoneRetriever func(name string, full bool) (*Zone, error)
@@ -34,6 +63,9 @@ type Server struct {
 	cmd chan serverCmdInfo
 
 	mu sync.Mutex
+
+	// Serializes queries (can't use mu as stop waits for the handlers with it held).
+	queryMu sync.Mutex
 
 	// NOTIFY state.
 	notifyZones map[string]*notifyState
@@ -182,7 +214,7 @@ func (s *Server) start(address string) error {
 	handler.server = s
 
 	// Spawn the DNS server.
-	s.tcpDNS = &dns.Server{Addr: address, Net: "tcp", Handler: handler}
+	s.tcpDNS = &dns.Server{Addr: address, Net: "tcp", Handler: handler, DecorateReader: newTCPReader}
 	go func() {
 		err := s.tcpDNS.ListenAndServe()
 		if err != nil {
