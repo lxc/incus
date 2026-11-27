@@ -3919,6 +3919,14 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 		return nil, err
 	}
 
+	// The pool may not have been loaded if validation failed.
+	if d.pool == nil {
+		d.pool, err = storagePools.LoadByName(d.state, d.config["pool"])
+		if err != nil {
+			return nil, fmt.Errorf("Failed to get storage pool %q: %w", d.config["pool"], err)
+		}
+	}
+
 	var dbVolume *db.StorageVolume
 	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		dbVolume, err = tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
