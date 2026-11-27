@@ -396,6 +396,11 @@ func allowPermission(objectType auth.ObjectType, entitlement auth.Entitlement, m
 				return nil
 			})
 			if err != nil {
+				// Fail closed unless the project doesn't exist, as nothing is inherited through it.
+				if !response.IsNotFoundError(err) {
+					expandProjectErr = err
+				}
+
 				return projectName
 			}
 
