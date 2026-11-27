@@ -484,7 +484,16 @@ type lxc struct {
 
 var idmapLock sync.Mutex
 
+// findIdmap selects the ID map for the instance.
 func (d *lxc) findIdmap() (*idmap.Set, int64, error) {
+	idmapLock.Lock()
+	defer idmapLock.Unlock()
+
+	return d.findIdmapLocked()
+}
+
+// findIdmapLocked is findIdmap for callers holding idmapLock until the base is persisted.
+func (d *lxc) findIdmapLocked() (*idmap.Set, int64, error) {
 	if d.state.OS.IdmapSet == nil {
 		return nil, 0, errors.New("System doesn't have a functional idmap setup")
 	}
@@ -584,9 +593,6 @@ func (d *lxc) findIdmap() (*idmap.Set, int64, error) {
 
 		return set, offset, nil
 	}
-
-	idmapLock.Lock()
-	defer idmapLock.Unlock()
 
 	cts, err := instance.LoadNodeAll(d.state, instancetype.Container)
 	if err != nil {
@@ -4843,27 +4849,13 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		}
 	}
 
-	if slices.Contains(changedConfig, "security.idmap.isolated") || slices.Contains(changedConfig, "security.idmap.base") || slices.Contains(changedConfig, "security.idmap.size") || slices.Contains(changedConfig, "raw.idmap") || slices.Contains(changedConfig, "security.privileged") {
-		var idmapSet *idmap.Set
-		base := int64(0)
-		if !d.IsPrivileged() {
-			// Update the idmap.
-			idmapSet, base, err = d.findIdmap()
-			if err != nil {
-				return fmt.Errorf("Failed to get ID map: %w", err)
-			}
-		}
-
-		jsonIdmap, err := idmapSet.ToJSON()
+	idmapChanged := slices.Contains(changedConfig, "security.idmap.isolated") || slices.Contains(changedConfig, "security.idmap.base") || slices.Contains(changedConfig, "security.idmap.size") || slices.Contains(changedConfig, "raw.idmap") || slices.Contains(changedConfig, "security.privileged")
+	if idmapChanged && !d.IsPrivileged() {
+		// Fail early if no ID map is available (allocated with the database update below).
+		_, _, err = d.findIdmap()
 		if err != nil {
-			return fmt.Errorf("Failed to encode ID map: %w", err)
+			return fmt.Errorf("Failed to get ID map: %w", err)
 		}
-
-		d.localConfig["volatile.idmap.next"] = jsonIdmap
-		d.localConfig["volatile.idmap.base"] = fmt.Sprintf("%v", base)
-
-		// Invalidate the idmap cache.
-		d.idmapset = nil
 	}
 
 	isRunning := d.IsRunning()
@@ -5249,6 +5241,34 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		return err
 	}
 
+	idmapUnlock := func() {}
+	if idmapChanged {
+		// Update the idmap, keeping the allocation locked until it's persisted.
+		idmapLock.Lock()
+		idmapUnlock = sync.OnceFunc(idmapLock.Unlock)
+		defer idmapUnlock()
+
+		var idmapSet *idmap.Set
+		base := int64(0)
+		if !d.IsPrivileged() {
+			idmapSet, base, err = d.findIdmapLocked()
+			if err != nil {
+				return fmt.Errorf("Failed to get ID map: %w", err)
+			}
+		}
+
+		jsonIdmap, err := idmapSet.ToJSON()
+		if err != nil {
+			return fmt.Errorf("Failed to encode ID map: %w", err)
+		}
+
+		d.localConfig["volatile.idmap.next"] = jsonIdmap
+		d.localConfig["volatile.idmap.base"] = fmt.Sprintf("%v", base)
+
+		// Invalidate the idmap cache.
+		d.idmapset = nil
+	}
+
 	// Finally, apply the changes to the database
 	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		// Snapshots should update only their descriptions and expiry date.
@@ -5304,6 +5324,9 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		// Re-check the project limits and restrictions with the new config recorded.
 		return project.CheckLimits(tx, d.project.Name)
 	})
+
+	idmapUnlock()
+
 	if err != nil {
 		return fmt.Errorf("Failed to update database: %w", err)
 	}
