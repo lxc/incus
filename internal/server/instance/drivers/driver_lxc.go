@@ -7509,9 +7509,9 @@ func (d *lxc) FileSFTPConn() (net.Conn, error) {
 			return
 		}
 
-		// Write PID file.
-		pidFile := filepath.Join(d.RunPath(), "forkfile.pid")
-		err = os.WriteFile(pidFile, fmt.Appendf(nil, "%d\n", forkfile.Process.Pid), 0o600)
+		// Write down our process tracking.
+		pidFile := filepath.Join(d.RunPath(), "forkfile.yaml")
+		err = subprocess.NewProcessFromPID(forkfile.Path, forkfile.Args[1:], forkfile.Process.Pid).Save(pidFile)
 		if err != nil {
 			_ = forkfile.Process.Kill()
 			_ = forkfile.Wait()
@@ -7582,7 +7582,7 @@ func (d *lxc) FileSFTP() (*sftp.Client, error) {
 
 // stopForkFile attempts to send SIGTERM (if force is true) or SIGINT to forkfile then waits for it to exit.
 func (d *lxc) stopForkfile(force bool) {
-	var pid int64
+	var p *subprocess.Process
 
 	// Make sure that when the function exits, no forkfile is running by acquiring the lock (which indicates
 	// that forkfile isn't running and holding the lock) and then releasing it.
@@ -7597,9 +7597,9 @@ func (d *lxc) stopForkfile(force bool) {
 		}
 
 		// Its clients decide how long a graceful stop takes, don't let them hold things up forever.
-		if pid > 0 {
-			d.logger.Warn("Killing forkfile that didn't stop in time", logger.Ctx{"pid": pid})
-			_ = unix.Kill(int(pid), unix.SIGKILL)
+		if p != nil {
+			d.logger.Warn("Killing forkfile that didn't stop in time", logger.Ctx{"pid": p.PID})
+			_ = p.Signal(int64(unix.SIGKILL))
 		}
 
 		ctx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
@@ -7613,24 +7613,23 @@ func (d *lxc) stopForkfile(force bool) {
 		unlock()
 	}()
 
-	content, err := os.ReadFile(filepath.Join(d.RunPath(), "forkfile.pid"))
+	// Import the process tracking, a bare PID may have been reused.
+	var err error
+
+	p, err = subprocess.ImportProcess(filepath.Join(d.RunPath(), "forkfile.yaml"))
 	if err != nil {
+		p = nil
 		return
 	}
 
-	pid, err = strconv.ParseInt(strings.TrimSpace(string(content)), 10, 64)
-	if err != nil {
-		return
-	}
-
-	d.logger.Debug("Stopping forkfile", logger.Ctx{"pid": pid, "force": force})
+	d.logger.Debug("Stopping forkfile", logger.Ctx{"pid": p.PID, "force": force})
 
 	if force {
 		// Forcefully kill the running process.
-		_ = unix.Kill(int(pid), unix.SIGTERM)
+		_ = p.Signal(int64(unix.SIGTERM))
 	} else {
 		// Try to send SIGINT to forkfile to indicate it should not accept any new connection.
-		_ = unix.Kill(int(pid), unix.SIGINT)
+		_ = p.Signal(int64(unix.SIGINT))
 	}
 }
 

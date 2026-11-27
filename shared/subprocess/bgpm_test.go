@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +186,148 @@ func TestProcessStartWaitExit(t *testing.T) {
 	err = os.Remove("testscript/out.txt")
 	if err != nil {
 		t.Error("Could not delete file: ", err)
+	}
+}
+
+func TestStalePID(t *testing.T) {
+	if bootID() == "" {
+		t.Skip("Process identity verification requires /proc")
+	}
+
+	// Start a process whose PID will be reused by the imported record.
+	victim, err := NewProcess("sleep", []string{"30"}, "", "")
+	if err != nil {
+		t.Fatal("Failed process creation: ", err)
+	}
+
+	err = victim.Start(context.Background())
+	if err != nil {
+		t.Fatal("Failed to start process: ", err)
+	}
+
+	defer func() { _ = victim.Stop() }()
+
+	pidPath := "testscript/stale.yaml"
+	defer func() { _ = os.Remove(pidPath) }()
+
+	// Record a different process identity under the same PID.
+	stale := &Process{Name: "dnsmasq", Args: []string{"--conf-file=foo"}, PID: victim.PID, StartTime: victim.StartTime + 1, BootID: victim.BootID}
+	err = stale.Save(pidPath)
+	if err != nil {
+		t.Fatal("Failed to save process: ", err)
+	}
+
+	p, err := ImportProcess(pidPath)
+	if err != nil {
+		t.Fatal("Failed to import process: ", err)
+	}
+
+	for _, fn := range []func() error{p.Stop, p.Reload, func() error { return p.Signal(10) }} {
+		err = fn()
+		if err != ErrNotRunning {
+			t.Fatalf("Expected ErrNotRunning for mismatched identity, got %v", err)
+		}
+	}
+
+	// Same with a record lacking the identity but with a different command line.
+	stale.StartTime = 0
+	stale.BootID = ""
+	err = stale.Save(pidPath)
+	if err != nil {
+		t.Fatal("Failed to save process: ", err)
+	}
+
+	p, err = ImportProcess(pidPath)
+	if err != nil {
+		t.Fatal("Failed to import process: ", err)
+	}
+
+	err = p.Stop()
+	if err != ErrNotRunning {
+		t.Fatalf("Expected ErrNotRunning for mismatched command line, got %v", err)
+	}
+
+	// The victim must still be running.
+	_, err = victim.GetPid()
+	if err != nil {
+		t.Fatal("Victim process was signalled: ", err)
+	}
+
+	// A matching record must be able to stop the process.
+	err = victim.Save(pidPath)
+	if err != nil {
+		t.Fatal("Failed to save process: ", err)
+	}
+
+	p, err = ImportProcess(pidPath)
+	if err != nil {
+		t.Fatal("Failed to import process: ", err)
+	}
+
+	err = p.Stop()
+	if err != nil {
+		t.Fatal("Failed to stop process through imported record: ", err)
+	}
+
+	_, err = victim.Wait(context.Background())
+	if err == nil {
+		t.Fatal("Expected process to have been killed")
+	}
+}
+
+func TestNewProcessFromPID(t *testing.T) {
+	if bootID() == "" {
+		t.Skip("Process identity verification requires /proc")
+	}
+
+	// Start a process outside of this package.
+	cmd := exec.Command("sleep", "30")
+	err := cmd.Start()
+	if err != nil {
+		t.Fatal("Failed to start process: ", err)
+	}
+
+	defer func() { _ = cmd.Process.Kill() }()
+
+	pidPath := "testscript/frompid.yaml"
+	defer func() { _ = os.Remove(pidPath) }()
+
+	signal := func(record *Process) error {
+		err := record.Save(pidPath)
+		if err != nil {
+			t.Fatal("Failed to save process: ", err)
+		}
+
+		p, err := ImportProcess(pidPath)
+		if err != nil {
+			t.Fatal("Failed to import process: ", err)
+		}
+
+		return p.Signal(9)
+	}
+
+	// The record must hold the identity of the process and not just its PID.
+	record := NewProcessFromPID(cmd.Path, cmd.Args[1:], cmd.Process.Pid)
+	if record.StartTime == 0 || record.BootID == "" {
+		t.Fatal("Process identity wasn't recorded")
+	}
+
+	// A record of an earlier process with the same PID must not reach the process.
+	record.StartTime--
+	err = signal(record)
+	if err != ErrNotRunning {
+		t.Fatalf("Expected ErrNotRunning for mismatched identity, got %v", err)
+	}
+
+	// The record of the process itself must.
+	record.StartTime++
+	err = signal(record)
+	if err != nil {
+		t.Fatal("Failed to signal process through imported record: ", err)
+	}
+
+	err = cmd.Wait()
+	if err == nil {
+		t.Fatal("Expected process to have been killed")
 	}
 }
