@@ -51,21 +51,20 @@ func (s *Scriptlet) GetInstanceAccess(ctx context.Context, projectName string, i
 }
 
 // clientCertificates returns the certificate chain and trust-store entry to expose to the scriptlet.
-// Only a genuinely TLS-authenticated client's own certificate is exposed, so a token, OIDC or
-// cluster-forwarded client can't have the scriptlet judge it by a certificate it merely presented.
+// The entry follows the authenticated fingerprint, the chain is only exposed when its leaf is that certificate.
 func (s *Scriptlet) clientCertificates(r *http.Request, details *common.RequestDetails) ([]*x509.Certificate, *api.CertificatePut) {
-	if r.TLS == nil || details.Protocol != api.AuthenticationMethodTLS || len(r.TLS.PeerCertificates) == 0 {
-		return nil, nil
-	}
-
-	// Only expose the chain when its leaf is the authenticated certificate.
-	if localtls.CertFingerprint(r.TLS.PeerCertificates[0]) != details.Username {
+	if details.Protocol != api.AuthenticationMethodTLS {
 		return nil, nil
 	}
 
 	var apiCert *api.CertificatePut
 	if s.certificates != nil {
 		apiCert = s.certificates.GetAPICertificate(details.Username)
+	}
+
+	// A token or cluster-forwarded client isn't judged by a certificate it merely presented.
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 || localtls.CertFingerprint(r.TLS.PeerCertificates[0]) != details.Username {
+		return nil, apiCert
 	}
 
 	return r.TLS.PeerCertificates, apiCert
