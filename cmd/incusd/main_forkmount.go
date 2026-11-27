@@ -127,6 +127,19 @@ static void create(int fd_src, char *src, char *dest)
 	}
 }
 
+// Create the mount point, failing with EEXIST if anything (even a dangling symlink) is at that path.
+static int create_mount_target(const char *dest)
+{
+	int fd;
+
+	fd = open(dest, O_RDONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0000);
+	if (fd < 0)
+		return -1;
+
+	close(fd);
+	return 0;
+}
+
 static int lxc_safe_ulong(const char *numstr, unsigned long *converted)
 {
 	char *err = NULL;
@@ -155,12 +168,14 @@ static void do_incus_forkmount(int pidfd, int ns_fd)
 	unsigned long mntflags = 0;
 	int fd_tree = -EBADF;
 	int ret;
-	char *src, *dest, *idmapType, *flags;
+	char *src, *dest, *idmapType, *flags, *exclusive;
+	struct stat sb;
 
 	src = advance_arg(true);
 	dest = advance_arg(true);
 	idmapType = advance_arg(true);
 	flags = advance_arg(true);
+	exclusive = advance_arg(true);
 
 	if (strcmp(idmapType, "idmapped") == 0) {
 		int fd_mntns, fd_userns;
@@ -205,7 +220,30 @@ static void do_incus_forkmount(int pidfd, int ns_fd)
 		_exit(1);
 	}
 
-	create(-EBADF, src, dest);
+	if (strcmp(exclusive, "1") == 0) {
+		if (stat(src, &sb) < 0) {
+			fprintf(stderr, "Mount source doesn't exist: %s\n", strerror(errno));
+			_exit(1);
+		}
+
+		if (S_ISDIR(sb.st_mode)) {
+			fprintf(stderr, "Exclusive mounts are only supported for files\n");
+			_exit(1);
+		}
+
+		ret = create_mount_target(dest);
+		if (ret < 0 && errno == EEXIST) {
+			fprintf(stderr, "Mount destination %s already exists\n", dest);
+			_exit(EEXIST);
+		}
+
+		if (ret < 0) {
+			fprintf(stderr, "Failed to create mount destination %s: %s\n", dest, strerror(errno));
+			_exit(1);
+		}
+	} else {
+		create(-EBADF, src, dest);
+	}
 
 	if (access(src, F_OK) < 0) {
 		fprintf(stderr, "Mount source doesn't exist: %s\n", strerror(errno));
@@ -713,8 +751,8 @@ func (c *cmdForkmount) command() *cobra.Command {
 	cmd.AddCommand(cmdLXCMount)
 
 	cmdGoMount := &cobra.Command{}
-	cmdGoMount.Use = "go-mount <PID> <PidFd> <source> <destination> <idmapType> <flags>"
-	cmdGoMount.Args = cobra.ExactArgs(6)
+	cmdGoMount.Use = "go-mount <PID> <PidFd> <source> <destination> <idmapType> <flags> <exclusive>"
+	cmdGoMount.Args = cobra.ExactArgs(7)
 	cmdGoMount.RunE = c.run
 	cmd.AddCommand(cmdGoMount)
 

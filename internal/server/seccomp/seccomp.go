@@ -1369,6 +1369,57 @@ func (siov *Iovec) NotifIDValid() bool {
 	return ret == 0 && err == nil
 }
 
+// callerCanMknod reports whether the caller holds CAP_MKNOD in the user namespace owning its mount namespace.
+func (siov *Iovec) callerCanMknod() bool {
+	pid := int(siov.req.pid)
+
+	mntNS, err := os.Open(fmt.Sprintf("/proc/%d/ns/mnt", pid))
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = mntNS.Close() }()
+
+	// Capabilities only count in the user namespace owning the mount namespace.
+	ownerFd, err := unix.IoctlRetInt(int(mntNS.Fd()), unix.NS_GET_USERNS)
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = unix.Close(ownerFd) }()
+
+	var ownerNS, callerNS unix.Stat_t
+
+	err = unix.Fstat(ownerFd, &ownerNS)
+	if err != nil {
+		return false
+	}
+
+	err = unix.Stat(fmt.Sprintf("/proc/%d/ns/user", pid), &callerNS)
+	if err != nil {
+		return false
+	}
+
+	if ownerNS.Dev != callerNS.Dev || ownerNS.Ino != callerNS.Ino {
+		return false
+	}
+
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3, Pid: int32(pid)}
+	data := [2]unix.CapUserData{}
+
+	err = unix.Capget(&hdr, &data[0])
+	if err != nil {
+		return false
+	}
+
+	if data[unix.CAP_MKNOD/32].Effective&(1<<(unix.CAP_MKNOD%32)) == 0 {
+		return false
+	}
+
+	// Make sure all of this was about the caller and not a later user of its PID.
+	return siov.NotifIDValid()
+}
+
 func (srv *Server) doDeviceSyscall(c Instance, args *MknodArgs, siov *Iovec) int {
 	// The path was read from the caller's memory, which the guest can stall; make sure the caller
 	// is still the one blocked in the syscall before acting on its PID.
@@ -1391,8 +1442,17 @@ func (srv *Server) doDeviceSyscall(c Instance, args *MknodArgs, siov *Iovec) int
 		return errno
 	}
 
+	// As with a real device node, the caller needs CAP_MKNOD.
+	if !siov.callerCanMknod() {
+		return int(-C.EPERM)
+	}
+
 	err := c.InsertSeccompUnixDevice(fmt.Sprintf("forkmknod.unix.%d", int(args.cPid)), dev, int(args.cPid))
 	if err != nil {
+		if errors.Is(err, unix.EEXIST) {
+			return int(-C.EEXIST)
+		}
+
 		return int(-C.EPERM)
 	}
 
