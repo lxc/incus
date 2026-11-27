@@ -122,6 +122,16 @@ func (d *cephobject) CreateBucket(bucket Volume, op *operations.Operation) error
 		return err
 	}
 
+	// Check for an existing user as radosgw-admin may modify it rather than fail on create.
+	_, _, err = d.radosgwadminGetUser(context.TODO(), storageBucketName)
+	if err == nil {
+		return api.StatusErrorf(http.StatusConflict, "A bucket user for that name already exists")
+	}
+
+	if !api.StatusErrorCheck(err, http.StatusNotFound) {
+		return fmt.Errorf("Failed checking for existing bucket user: %w", err)
+	}
+
 	// Create new bucket.
 	_, err = s3Client.CreateBucket(ctx, &s3.CreateBucketInput{
 		Bucket: aws.String(storageBucketName),
