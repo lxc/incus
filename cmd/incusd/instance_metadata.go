@@ -532,22 +532,14 @@ func instanceMetadataTemplatesGet(d *Daemon, r *http.Request) response.Response 
 	// Look at the request
 	templateName := r.FormValue("path")
 	if templateName == "" {
-		templates := []string{}
-
 		// List templates
-		entries, err := fs.ReadDir(root.FS(), "templates")
+		templates, err := instanceDirNames(root, "templates", func(entry fs.DirEntry) bool { return !entry.IsDir() })
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return response.SyncResponse(true, templates)
+				return response.SyncResponse(true, []string{})
 			}
 
-			return response.InternalError(err)
-		}
-
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				templates = append(templates, entry.Name())
-			}
+			return response.SmartError(err)
 		}
 
 		return response.SyncResponse(true, templates)
