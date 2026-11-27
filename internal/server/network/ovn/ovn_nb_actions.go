@@ -747,8 +747,33 @@ func (o *NB) CreateLogicalRouterRoute(ctx context.Context, routerName OVNRouter,
 	return nil
 }
 
-// DeleteLogicalRouterRoute deletes a static route from the logical router.
-func (o *NB) DeleteLogicalRouterRoute(ctx context.Context, routerName OVNRouter, prefixes ...net.IPNet) error {
+// logicalRouterRouteMatches checks if an existing static route is the one described by route (any next hop if unset).
+func logicalRouterRouteMatches(existing ovnNB.LogicalRouterStaticRoute, route OVNRouterRoute) bool {
+	// Normal CIDR entry or IP-only entry.
+	if existing.IPPrefix != route.Prefix.String() {
+		ones, bits := route.Prefix.Mask.Size()
+		if ones != bits || existing.IPPrefix != route.Prefix.IP.String() {
+			return false
+		}
+	}
+
+	if (existing.Nexthop == "discard") != route.Discard {
+		return false
+	}
+
+	if route.NextHop != nil && !route.NextHop.Equal(net.ParseIP(existing.Nexthop)) {
+		return false
+	}
+
+	if existing.OutputPort == nil {
+		return route.Port == ""
+	}
+
+	return *existing.OutputPort == string(route.Port)
+}
+
+// DeleteLogicalRouterRoute deletes static routes from the logical router, leaving other routes for the same prefix alone.
+func (o *NB) DeleteLogicalRouterRoute(ctx context.Context, routerName OVNRouter, routes ...OVNRouterRoute) error {
 	// Get the logical router.
 	logicalRouter, err := o.GetLogicalRouter(ctx, routerName)
 	if err != nil {
@@ -772,20 +797,12 @@ func (o *NB) DeleteLogicalRouterRoute(ctx context.Context, routerName OVNRouter,
 
 	// Delete the requested routes.
 	operations := []ovsdb.Operation{}
-	for _, prefix := range prefixes {
+	for _, requested := range routes {
 		var route ovnNB.LogicalRouterStaticRoute
 
 		// Look for a matching entry.
 		for _, existing := range existingRoutes {
-			// Normal CIDR entry.
-			if existing.IPPrefix == prefix.String() {
-				route = existing
-				break
-			}
-
-			// IP-only entry.
-			ones, bits := prefix.Mask.Size()
-			if ones == bits && existing.IPPrefix == prefix.IP.String() {
+			if logicalRouterRouteMatches(existing, requested) {
 				route = existing
 				break
 			}
