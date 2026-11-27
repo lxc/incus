@@ -1079,28 +1079,14 @@ func (d *nicBridged) Start() (*deviceConfig.RunConfig, error) {
 
 	reverter.Add(func() { _ = network.DetachInterface(d.state, d.config["parent"], saveData["host_name"]) })
 
-	// Attempt to enable port isolation.
-	if util.IsTrue(d.config["security.port_isolation"]) {
-		link := &ip.Link{Name: saveData["host_name"]}
-		err = link.BridgeLinkSetIsolated(true)
-		if err != nil {
-			return nil, err
-		}
+	// Setup port isolation and VLAN settings on bridge port.
+	err = d.setupBridgePort(d.config["parent"], saveData["host_name"])
+	if err != nil {
+		return nil, err
 	}
 
 	// Detect bridge type.
 	nativeBridge := network.IsNativeBridge(d.config["parent"])
-
-	// Setup VLAN settings on bridge port.
-	if nativeBridge {
-		err = d.setupNativeBridgePortVLANs(saveData["host_name"])
-	} else {
-		err = d.setupOVSBridgePortVLANs(saveData["host_name"])
-	}
-
-	if err != nil {
-		return nil, err
-	}
 
 	// Check if hairpin mode needs to be enabled.
 	// IncusOS doesn't load br_netfilter as it breaks routed proxy traffic, so skip the hairpin handling there.
@@ -2117,19 +2103,38 @@ func (d *nicBridged) networkDHCPv6CreateIAAddress(IP net.IP) []byte {
 	return data
 }
 
+// setupBridgePort configures the bridge port with the specified port isolation and VLAN settings.
+func (d *nicBridged) setupBridgePort(bridgeName string, hostName string) error {
+	// Attempt to enable port isolation.
+	if util.IsTrue(d.config["security.port_isolation"]) {
+		link := &ip.Link{Name: hostName}
+		err := link.BridgeLinkSetIsolated(true)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Setup VLAN settings on bridge port.
+	if network.IsNativeBridge(bridgeName) {
+		return d.setupNativeBridgePortVLANs(bridgeName, hostName)
+	}
+
+	return d.setupOVSBridgePortVLANs(hostName)
+}
+
 // setupNativeBridgePortVLANs configures the bridge port with the specified VLAN settings on the native bridge.
-func (d *nicBridged) setupNativeBridgePortVLANs(hostName string) error {
+func (d *nicBridged) setupNativeBridgePortVLANs(bridgeName string, hostName string) error {
 	link := &ip.Link{Name: hostName}
 
 	// Check vlan_filtering is enabled on bridge if needed.
 	if d.config["vlan"] != "" || d.config["vlan.tagged"] != "" {
-		vlanFilteringStatus, err := network.BridgeVLANFilteringStatus(d.config["parent"])
+		vlanFilteringStatus, err := network.BridgeVLANFilteringStatus(bridgeName)
 		if err != nil {
 			return err
 		}
 
 		if vlanFilteringStatus != "1" {
-			return fmt.Errorf("VLAN filtering is not enabled in parent bridge %q", d.config["parent"])
+			return fmt.Errorf("VLAN filtering is not enabled in parent bridge %q", bridgeName)
 		}
 	}
 
@@ -2141,7 +2146,7 @@ func (d *nicBridged) setupNativeBridgePortVLANs(hostName string) error {
 		}
 
 		// Get default PVID membership on port.
-		defaultPVID, err := network.BridgeVLANDefaultPVID(d.config["parent"])
+		defaultPVID, err := network.BridgeVLANDefaultPVID(bridgeName)
 		if err != nil {
 			return err
 		}
@@ -2450,7 +2455,34 @@ func (d *nicBridged) Register() error {
 				return fmt.Errorf("Failed disabling IPv6 on host-side veth %q: %w", hostName, err)
 			}
 
+			// Keep a native bridge port down until it's configured as the instance is running.
+			link := &ip.Link{Name: hostName}
+			holdDown := linkInfo.Up && network.IsNativeBridge(bridgeName)
+			if holdDown {
+				err = link.SetDown()
+				if err != nil {
+					return fmt.Errorf("Failed bringing down host-side veth %q: %w", hostName, err)
+				}
+			}
+
 			err = network.AttachInterface(d.state, bridgeName, hostName)
+			if err == nil {
+				// The port isolation and VLAN settings were lost with the old bridge port.
+				err = d.setupBridgePort(bridgeName, hostName)
+				if err != nil {
+					// Don't leave the instance on the bridge without them.
+					_ = network.DetachInterface(d.state, bridgeName, hostName)
+				}
+			}
+
+			// The interface is either configured or detached at this point.
+			if holdDown {
+				upErr := link.SetUp()
+				if err == nil {
+					err = upErr
+				}
+			}
+
 			if err != nil {
 				return fmt.Errorf("Failed re-attaching host-side veth %q to bridge %q: %w", hostName, bridgeName, err)
 			}
