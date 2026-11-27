@@ -1129,11 +1129,28 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			delete(targetInstInfo.Config, "volatile.last_state.power")
 		}
 
+		// Keep the instance stopped until its record and storage are gone from this member.
+		var moveOp *operationlock.InstanceOperation
+		if !req.Live {
+			moveOp, err = operationlock.Create(inst.Project().Name, inst.Name(), op, operationlock.ActionMigrate, false, false)
+			if err != nil {
+				return fmt.Errorf("Failed getting exclusive access to instance: %w", err)
+			}
+
+			defer moveOp.Done(nil)
+
+			if inst.IsRunning() {
+				return errors.New("Instance must be stopped for a stateless move to another cluster member")
+			}
+		}
+
 		// Setup a new migration source.
 		sourceMigration, err := newMigrationSource(inst, req.Live, false, req.AllowInconsistent, clusterMoveSourceName, req.Pool, req.Devices, localDiskTransfer.diskNames(), nil)
 		if err != nil {
 			return fmt.Errorf("Failed setting up instance migration on source: %w", err)
 		}
+
+		sourceMigration.instOp = moveOp
 
 		run := func(_ *operations.Operation) error {
 			return sourceMigration.do(op)
