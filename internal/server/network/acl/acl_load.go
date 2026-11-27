@@ -239,49 +239,30 @@ func UsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context.Co
 		}
 	}
 
-	var aclNames []string
-
 	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		acls, err := cluster.GetNetworkACLs(ctx, tx.Tx(), cluster.NetworkACLFilter{Project: &aclProjectName})
 		if err != nil {
 			return err
 		}
 
-		aclNames = make([]string, len(acls))
-		for i, acl := range acls {
-			aclNames[i] = acl.Name
-		}
-
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-
-	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		for _, aclName := range aclNames {
-			_, aclInfo, err := cluster.GetNetworkACLAPI(ctx, tx.Tx(), aclProjectName, aclName)
-			if err != nil {
-				return err
-			}
-
+		for _, acl := range acls {
 			matchedACLNames := []string{}
 
 			// Ingress rules can specify ACL names in their Source subjects.
-			for _, rule := range aclInfo.Ingress {
+			for _, rule := range acl.Ingress {
 				for _, subject := range util.SplitNTrimSpace(rule.Source, ",", -1, true) {
 					// Look for new matching ACLs, but ignore our own ACL reference in our own rules.
-					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != aclInfo.Name {
+					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != acl.Name {
 						matchedACLNames = append(matchedACLNames, subject)
 					}
 				}
 			}
 
 			// Egress rules can specify ACL names in their Destination subjects.
-			for _, rule := range aclInfo.Egress {
+			for _, rule := range acl.Egress {
 				for _, subject := range util.SplitNTrimSpace(rule.Destination, ",", -1, true) {
 					// Look for new matching ACLs, but ignore our own ACL reference in our own rules.
-					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != aclInfo.Name {
+					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != acl.Name {
 						matchedACLNames = append(matchedACLNames, subject)
 					}
 				}
@@ -289,6 +270,16 @@ func UsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context.Co
 
 			if len(matchedACLNames) > 0 {
 				// Call usageFunc with a list of matched ACLs and info about the ACL.
+				// The record already has the rules, the config isn't needed.
+				aclInfo := &api.NetworkACL{
+					NetworkACLPost: api.NetworkACLPost{Name: acl.Name},
+					NetworkACLPut: api.NetworkACLPut{
+						Description: acl.Description,
+						Ingress:     acl.Ingress,
+						Egress:      acl.Egress,
+					},
+				}
+
 				err = usageFunc(ctx, tx, matchedACLNames, aclInfo, "", nil)
 				if err != nil {
 					return err

@@ -126,6 +126,74 @@ func (d *common) Info() *api.NetworkACL {
 	return &info
 }
 
+// usageURL returns the API endpoint of a resource reported by UsedBy.
+func usageURL(aclProjectName string, usageType any) (string, error) {
+	var uri string
+
+	switch u := usageType.(type) {
+	case db.InstanceArgs:
+		uri = fmt.Sprintf("/%s/instances/%s", version.APIVersion, u.Name)
+		if u.Project != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", u.Project)
+		}
+
+	case *api.Network:
+		uri = fmt.Sprintf("/%s/networks/%s", version.APIVersion, u.Name)
+		if aclProjectName != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", aclProjectName)
+		}
+
+	case dbCluster.Profile:
+		uri = fmt.Sprintf("/%s/profiles/%s", version.APIVersion, u.Name)
+		if u.Project != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", u.Project)
+		}
+
+	case *api.NetworkACL:
+		uri = fmt.Sprintf("/%s/network-acls/%s", version.APIVersion, u.Name)
+		if aclProjectName != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", aclProjectName)
+		}
+
+	default:
+		return "", fmt.Errorf("Unrecognised usage type %T", u)
+	}
+
+	return uri, nil
+}
+
+// UsedByURLs returns the API endpoints referencing each of the specified ACLs.
+func UsedByURLs(s *state.State, aclProjectName string, aclNames ...string) (map[string][]string, error) {
+	usedBy := make(map[string][]string, len(aclNames))
+	for _, aclName := range aclNames {
+		usedBy[aclName] = []string{}
+	}
+
+	// Find all networks, profiles, ACLs and instance NICs that use these Network ACLs.
+	err := UsedBy(s, aclProjectName, func(_ context.Context, _ *db.ClusterTx, matchedACLNames []string, usageType any, _ string, _ map[string]string) error {
+		uri, err := usageURL(aclProjectName, usageType)
+		if err != nil {
+			return err
+		}
+
+		for i, aclName := range matchedACLNames {
+			// Record the resource once, even if it lists the ACL multiple times.
+			if slices.Contains(matchedACLNames[:i], aclName) {
+				continue
+			}
+
+			usedBy[aclName] = append(usedBy[aclName], uri)
+		}
+
+		return nil
+	}, aclNames...)
+	if err != nil {
+		return nil, fmt.Errorf("Failed getting ACL usage: %w", err)
+	}
+
+	return usedBy, nil
+}
+
 // usedBy returns a list of API endpoints referencing this ACL.
 // If firstOnly is true then search stops at first result.
 func (d *common) usedBy(firstOnly bool) ([]string, error) {
@@ -133,38 +201,12 @@ func (d *common) usedBy(firstOnly bool) ([]string, error) {
 
 	// Find all networks, profiles and instance NICs that use this Network ACL.
 	err := UsedBy(d.state, d.projectName, func(ctx context.Context, tx *db.ClusterTx, _ []string, usageType any, _ string, _ map[string]string) error {
-		switch u := usageType.(type) {
-		case db.InstanceArgs:
-			uri := fmt.Sprintf("/%s/instances/%s", version.APIVersion, u.Name)
-			if u.Project != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", u.Project)
-			}
-
-			usedBy = append(usedBy, uri)
-		case *api.Network:
-			uri := fmt.Sprintf("/%s/networks/%s", version.APIVersion, u.Name)
-			if d.projectName != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", d.projectName)
-			}
-
-			usedBy = append(usedBy, uri)
-		case dbCluster.Profile:
-			uri := fmt.Sprintf("/%s/profiles/%s", version.APIVersion, u.Name)
-			if u.Project != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", u.Project)
-			}
-
-			usedBy = append(usedBy, uri)
-		case *api.NetworkACL:
-			uri := fmt.Sprintf("/%s/network-acls/%s", version.APIVersion, u.Name)
-			if d.projectName != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", d.projectName)
-			}
-
-			usedBy = append(usedBy, uri)
-		default:
-			return fmt.Errorf("Unrecognised usage type %T", u)
+		uri, err := usageURL(d.projectName, usageType)
+		if err != nil {
+			return err
 		}
+
+		usedBy = append(usedBy, uri)
 
 		if firstOnly {
 			return db.ErrInstanceListStop

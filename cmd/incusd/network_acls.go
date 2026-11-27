@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -227,11 +228,18 @@ func networkACLsGet(d *Daemon, r *http.Request) response.Response {
 	linkResults := make([]string, 0)
 	fullResults := make([]api.NetworkACL, 0)
 	for projectName, acls := range aclNames {
-		for _, aclName := range acls {
-			if !userHasPermission(auth.ObjectNetworkACL(projectName, aclName)) {
-				continue
-			}
+		// Only keep the ACLs that the user can view.
+		acls = slices.DeleteFunc(acls, func(aclName string) bool {
+			return !userHasPermission(auth.ObjectNetworkACL(projectName, aclName))
+		})
 
+		// Get the usage of all the ACLs in a single pass.
+		var usedBy map[string][]string
+		if mustLoadObjects {
+			usedBy, _ = acl.UsedByURLs(s, projectName, acls...) // Ignore errors, UsedBy will be nil.
+		}
+
+		for _, aclName := range acls {
 			if mustLoadObjects {
 				netACL, err := acl.LoadByName(s, projectName, aclName)
 				if err != nil {
@@ -239,8 +247,7 @@ func networkACLsGet(d *Daemon, r *http.Request) response.Response {
 				}
 
 				netACLInfo := netACL.Info()
-				netACLInfo.UsedBy, _ = netACL.UsedBy() // Ignore errors in UsedBy, will return nil.
-				netACLInfo.UsedBy = project.FilterUsedBy(s.Authorizer, r, netACLInfo.UsedBy)
+				netACLInfo.UsedBy = project.FilterUsedBy(s.Authorizer, r, usedBy[aclName])
 
 				if clauses != nil && len(clauses.Clauses) > 0 {
 					match, err := filter.Match(*netACLInfo, *clauses)
