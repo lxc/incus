@@ -691,6 +691,33 @@ func TestGetLocalInstancesInProject(t *testing.T) {
 	assert.Equal(t, map[string]map[string]string{"root": {"type": "disk", "x": "y"}}, cluster.DevicesToAPI(c3Devices))
 }
 
+func TestGetLocalInstancesWithVsockID(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	for _, name := range []string{"v1", "v2", "v3"} {
+		addContainer(t, tx, 1, name)
+
+		_, err := tx.Tx().Exec("UPDATE instances SET type=? WHERE name=?", instancetype.VM, name)
+		require.NoError(t, err)
+	}
+
+	addContainerConfig(t, tx, "v1", "volatile.vsock_id", "1234")
+	addContainerConfig(t, tx, "v2", "volatile.vsock_id", "1234")
+	addContainerConfig(t, tx, "v3", "volatile.vsock_id", "5678")
+
+	// All the instances recorded with the ID are returned, it's up to the caller to pick the running one.
+	instances, err := tx.GetLocalInstancesWithVsockID(context.TODO(), 1234)
+	require.NoError(t, err)
+	require.Len(t, instances, 2)
+	assert.Equal(t, "v1", instances[0].Name)
+	assert.Equal(t, "v2", instances[1].Name)
+
+	instances, err = tx.GetLocalInstancesWithVsockID(context.TODO(), 42)
+	require.NoError(t, err)
+	assert.Empty(t, instances)
+}
+
 func addContainer(t *testing.T, tx *db.ClusterTx, nodeID int64, name string) {
 	stmt := `
 INSERT INTO instances(node_id, name, architecture, type, project_id, description) VALUES (?, ?, 1, ?, 1, '')
