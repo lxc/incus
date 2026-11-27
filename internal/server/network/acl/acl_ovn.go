@@ -227,6 +227,18 @@ var ovnEnsureACLsMu sync.Mutex
 // is checked for existence (it is created & applies network specific ACL rules if not).
 // Returns a revert fail function that can be used to undo this function if a subsequent step fails.
 func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, aclNames []string, reapplyRules bool) (revert.Hook, error) {
+	return ovnEnsureACLs(s, l, client, aclProjectName, aclNameIDs, aclNets, aclNames, reapplyRules, nil)
+}
+
+// OVNRouterMemberChange is a child network joining or leaving a logical router ahead of the database.
+type OVNRouterMemberChange struct {
+	RouterNetworkID int64
+	NetworkID       int64
+	Leaving         bool
+}
+
+// ovnEnsureACLs is OVNEnsureACLs with an optional pending change to the networks behind a peer.
+func ovnEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, aclNames []string, reapplyRules bool, memberChange *OVNRouterMemberChange) (revert.Hook, error) {
 	// Concurrent instance starts would otherwise race on creating the same port groups.
 	ovnEnsureACLsMu.Lock()
 	defer ovnEnsureACLsMu.Unlock()
@@ -296,8 +308,17 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 
 				for _, childNetworks := range projectChildren {
 					for childNetID := range childNetworks {
+						if memberChange != nil && memberChange.NetworkID == childNetID {
+							continue
+						}
+
 						peerTargetNetIDs[peerKey] = append(peerTargetNetIDs[peerKey], childNetID)
 					}
+				}
+
+				// A joining child isn't marked as created yet and a leaving one still is.
+				if memberChange != nil && !memberChange.Leaving && memberChange.RouterNetworkID == targetNetID {
+					peerTargetNetIDs[peerKey] = append(peerTargetNetIDs[peerKey], memberChange.NetworkID)
 				}
 			}
 		}
@@ -494,6 +515,76 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 	reverter.Success()
 
 	return cleanup, nil
+}
+
+// OVNReapplyPeerACLs re-applies the ACLs of a project that have a rule referring to a peer of networkName.
+// Such rules are expanded to the networks behind the peer's logical router, so this is needed when those change.
+func OVNReapplyPeerACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, networkName string, memberChange *OVNRouterMemberChange) error {
+	var acls []cluster.NetworkACL
+
+	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		acls, err = cluster.GetNetworkACLs(ctx, tx.Tx(), cluster.NetworkACLFilter{Project: &aclProjectName})
+
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("Failed getting network ACLs for project %q: %w", aclProjectName, err)
+	}
+
+	aclNameIDs := make(map[string]int64, len(acls))
+	for _, acl := range acls {
+		aclNameIDs[acl.Name] = int64(acl.ID)
+	}
+
+	peerPrefix := fmt.Sprintf("@%s/", networkName)
+	usesPeer := func(rules []api.NetworkACLRule) bool {
+		for _, rule := range rules {
+			subjects := slices.Concat(util.SplitNTrimSpace(rule.Source, ",", -1, true), util.SplitNTrimSpace(rule.Destination, ",", -1, true))
+			if slices.ContainsFunc(subjects, func(subject string) bool { return strings.HasPrefix(subject, peerPrefix) }) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	for _, acl := range acls {
+		if !usesPeer(acl.Ingress) && !usesPeer(acl.Egress) {
+			continue
+		}
+
+		// ACLs without rules in OVN get expanded when they are first applied.
+		portGroupsExist, portGroupsHaveACLs, err := OVNACLDirectionalPortGroups(int64(acl.ID)).Exist(client)
+		if err != nil {
+			return err
+		}
+
+		if !portGroupsExist || !portGroupsHaveACLs {
+			continue
+		}
+
+		// Network specific rules are applied to each OVN network using the ACL.
+		aclNets := map[string]NetworkACLUsage{}
+		err = NetworkUsage(s, aclProjectName, []string{acl.Name}, aclNets)
+		if err != nil {
+			return fmt.Errorf("Failed getting ACL network usage: %w", err)
+		}
+
+		for aclNetName, aclNet := range aclNets {
+			if aclNet.Type != "ovn" {
+				delete(aclNets, aclNetName)
+			}
+		}
+
+		_, err = ovnEnsureACLs(s, l, client, aclProjectName, aclNameIDs, aclNets, []string{acl.Name}, true, memberChange)
+		if err != nil {
+			return fmt.Errorf("Failed ensuring ACL %q is configured in OVN: %w", acl.Name, err)
+		}
+	}
+
+	return nil
 }
 
 // ovnAddReferencedACLs adds to the referencedACLNames any ACLs referenced by the rules in the supplied ACL.
