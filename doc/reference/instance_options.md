@@ -165,6 +165,7 @@ You can also request a specific CPU topology by setting `limits.cpu` to a value 
 Any of the three fields may be omitted, in which case it defaults to `1`.
 For example, `sockets=2` results in two vCPUs (two sockets, each with a single core and a single thread), while `cores=4` results in four vCPUs (a single socket with four cores).
 The resulting topology is exposed verbatim to the guest and the vCPUs are not pinned to specific physical cores on the host.
+The total number of vCPUs in a topology cannot exceed 4096.
 
 ```{note}
 Using the CPU topology syntax is incompatible with CPU hotplugging.
