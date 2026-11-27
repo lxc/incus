@@ -6659,6 +6659,7 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 	}
 
 	// Hotplug that can't be taken back, applied once nothing else can fail.
+	var cpuHotplug func() error
 	var memoryHotplug func() error
 
 	if isRunning {
@@ -6730,9 +6731,10 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 
 			if key == "limits.cpu" {
 				oldValue := oldExpandedConfig["limits.cpu"]
+				oldLimit := 1
 
 				if oldValue != "" {
-					_, err := strconv.Atoi(oldValue)
+					oldLimit, err = strconv.Atoi(oldValue)
 					if err != nil {
 						return fmt.Errorf("Cannot update key %q when using CPU pinning and the VM is running", key)
 					}
@@ -6748,10 +6750,38 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 					return errors.New("Cannot change CPU pinning when VM is running")
 				}
 
-				// Hotplug the CPUs.
-				err = d.setCPUs(nil, limit)
-				if err != nil {
-					return fmt.Errorf("Failed updating cpu limit: %w", err)
+				apply := func() error {
+					// Hotplug the CPUs.
+					err := d.setCPUs(nil, limit)
+					if err != nil {
+						return fmt.Errorf("Failed updating cpu limit: %w", err)
+					}
+
+					return nil
+				}
+
+				if limit <= oldLimit {
+					err = apply()
+					if err != nil {
+						return err
+					}
+				} else {
+					// Added vCPUs can't be taken back without the guest, so check the request now and plug last.
+					monitor, err := d.qmpConnect()
+					if err != nil {
+						return err
+					}
+
+					cpus, err := monitor.QueryHotpluggableCPUs()
+					if err != nil {
+						return fmt.Errorf("Failed to query hotpluggable CPUs: %w", err)
+					}
+
+					if limit > len(cpus) {
+						return fmt.Errorf("Failed updating cpu limit: Requested CPU count of %d exceeds instance current maximum of %d, restart required", limit, len(cpus))
+					}
+
+					cpuHotplug = apply
 				}
 			} else if key == "limits.memory" {
 				memoryHotplug, err = d.updateMemoryLimit(value)
@@ -6824,7 +6854,14 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 		return err
 	}
 
-	// Same for hotplugged memory, the limit was checked earlier so this only fails if QEMU does.
+	// Same for hotplugged vCPUs and memory, the limits were checked earlier so this only fails if QEMU does.
+	if cpuHotplug != nil {
+		err = cpuHotplug()
+		if err != nil {
+			return err
+		}
+	}
+
 	if memoryHotplug != nil {
 		err = memoryHotplug()
 		if err != nil {
@@ -10724,6 +10761,42 @@ func (d *qemu) setCPUs(monitor *qmp.Monitor, count int) error {
 				})
 				d.logger.Warn("Failed to add CPU device", logger.Ctx{"err": err})
 			})
+		}
+
+		// The removal is only a request to the guest, so poll until the vCPUs are gone.
+		attempts := 0
+		for {
+			cpus, err = monitor.QueryHotpluggableCPUs()
+			if err != nil {
+				return err
+			}
+
+			remainingCPUs := 1
+			for _, cpu := range cpus {
+				if strings.HasPrefix(cpu.QOMPath, "/machine/peripheral") {
+					remainingCPUs++
+				}
+			}
+
+			if remainingCPUs <= count {
+				break
+			}
+
+			// Allow 5 seconds since the guest last released a vCPU.
+			if remainingCPUs < totalReservedCPUs {
+				totalReservedCPUs = remainingCPUs
+				attempts = 0
+			}
+
+			if attempts >= 10 {
+				// A removal request can't be taken back, so leave the released vCPUs alone.
+				reverter.Success()
+
+				return fmt.Errorf("Failed setting CPUs to %d (currently %d) as the guest didn't release them", count, remainingCPUs)
+			}
+
+			attempts++
+			time.Sleep(500 * time.Millisecond)
 		}
 
 		// QEMU doesn't immediately remove the thread from the vCPU list.
