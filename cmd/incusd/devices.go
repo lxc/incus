@@ -779,7 +779,7 @@ func cleanupOrphanedProxyHelpers(instances []instance.Instance) {
 			// Verify the PID still belongs to a forkproxy helper before
 			// signalling it, otherwise PID reuse could result in killing
 			// an unrelated process.
-			cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.PID))
+			cmdline, err := linux.GetProcessCmdline(int(p.PID))
 			if err != nil || !bytes.Contains(cmdline, []byte("forkproxy")) {
 				_ = os.Remove(pidPath)
 				continue

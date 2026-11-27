@@ -82,7 +82,7 @@ func qemuNbdArgs(pid int) []string {
 		return nil
 	}
 
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	cmdline, err := linux.GetProcessCmdline(pid)
 	if err != nil {
 		return nil
 	}
