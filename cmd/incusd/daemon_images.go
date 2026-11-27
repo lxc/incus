@@ -324,7 +324,27 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 				err = nil
 			}
 
-			if reuse {
+			// Download when the source hasn't described the image.
+			if reuse && args.Server != "" && (info == nil || info.Fingerprint != otherImg.Fingerprint) {
+				reuse = false
+			}
+
+			if reuse && info != nil {
+				// Only share the files, the record comes from the source.
+				record := *info
+
+				// Compatibility with older servers
+				if record.Type == "" {
+					record.Type = "container"
+				}
+
+				// Same auto-update rule as for a downloaded image.
+				if alias != fp {
+					record.AutoUpdate = args.AutoUpdate
+				}
+
+				imgInfo = &record
+			} else if reuse {
 				imgInfo = otherImg
 			} else if args.Server == "" {
 				// No source to prove access against.
