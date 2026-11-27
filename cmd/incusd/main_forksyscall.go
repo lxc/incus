@@ -521,12 +521,13 @@ static void mount_emulate(void)
 		_exit(EXIT_FAILURE);
 
 	if (use_fuse) {
-		attach_userns_fd(ns_fd);
-
 		// Attach to pid namespace so that if we spawn a fuse daemon
 		// it'll belong to the correct pid namespace and dies with the
-		// container.
-		change_namespaces(pidfd, ns_fd, CLONE_NEWPID);
+		// container. Must come first, a nested user namespace doesn't own it.
+		if (!change_namespaces(pidfd, ns_fd, CLONE_NEWPID))
+			_exit(EXIT_FAILURE);
+
+		attach_userns_fd(ns_fd);
 	} else {
 		// The mount is done from our own user namespace, so check the caller.
 		fd_userns_caller = caller_userns(ns_fd);
