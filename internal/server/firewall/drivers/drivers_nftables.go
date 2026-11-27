@@ -450,7 +450,9 @@ func (d Nftables) InstanceSetupBridgeFilter(projectName string, instanceName str
 		}
 
 		ipv6NetsList = append(ipv6NetsList, ipv6Net.String())
-		ipv6NetsPrefixList = append(ipv6NetsPrefixList, fmt.Sprintf("@nh,384,%d != 0x%s", ones, prefix))
+
+		// Match the NDP target from the ICMPv6 header as extension headers may precede it.
+		ipv6NetsPrefixList = append(ipv6NetsPrefixList, fmt.Sprintf("@th,64,%d != 0x%s", ones, prefix))
 	}
 
 	tplFields["ipv4NetsList"] = strings.Join(ipv4Nets, ", ")
