@@ -1403,6 +1403,11 @@ func (d *nicBridged) setFilters() (err error) {
 		return errors.New("Failed to set network filters: require parent defined")
 	}
 
+	// The filters rely on bridge netfilter hooks, which Open vSwitch doesn't go through.
+	if !network.IsNativeBridge(d.config["parent"]) {
+		return fmt.Errorf("Failed to set network filters: parent %q isn't a native Linux bridge", d.config["parent"])
+	}
+
 	// Parse device config.
 	mac, err := net.ParseMAC(d.config["hwaddr"])
 	if err != nil {
