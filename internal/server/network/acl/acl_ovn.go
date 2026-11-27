@@ -1071,7 +1071,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			Direction: "to-lport",
 			Action:    "allow",
 			Priority:  ovnACLPrioritySwitchAllow,
-			Match:     fmt.Sprintf(`outport == "%s" && nd_rs`, routerPortName), // IPv6 router solicitation to router.
+			Match:     fmt.Sprintf(`outport == "%s" && ip6.dst == ff02::2 && nd_rs`, routerPortName), // IPv6 router solicitation to router.
 		},
 		{
 			Direction: "to-lport",
@@ -1089,7 +1089,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			Direction: "to-lport",
 			Action:    "allow",
 			Priority:  ovnACLPrioritySwitchAllow,
-			Match:     fmt.Sprintf(`outport == "%s" && ((ip4 && udp.dst == 67) || (ip6 && udp.dst == 547))`, routerPortName), // DHCP to router.
+			Match:     fmt.Sprintf(`outport == "%s" && ((ip4.dst == 255.255.255.255 && udp.dst == 67) || (ip6.dst == ff02::1:2 && udp.dst == 547))`, routerPortName), // DHCP broadcast/multicast to router.
 		},
 		// These 3 rules allow packets sent by the ACL when matching a reject rule. It is very important
 		// that they are allowed when no stateful rules are in use, otherwise a bug in OVN causes it to
@@ -1115,15 +1115,17 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 		},
 	}
 
-	// Add rules to allow ping to/from internal router IPs.
+	// Add rules to allow ping to/from and unicast DHCP to internal router IPs.
 	for _, intRouterIP := range intRouterIPs {
 		ipVersion := 4
 		icmpPingType := 8
 		icmpPingReplyType := 0
+		dhcpPort := 67
 		if intRouterIP.IP.To4() == nil {
 			ipVersion = 6
 			icmpPingType = 128
 			icmpPingReplyType = 129
+			dhcpPort = 547
 		}
 
 		rules = append(
@@ -1139,6 +1141,12 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 				Action:    "allow",
 				Priority:  ovnACLPrioritySwitchAllow,
 				Match:     fmt.Sprintf(`inport == "%s" && icmp%d.type == %d && ip%d.src == %s`, routerPortName, ipVersion, icmpPingReplyType, ipVersion, intRouterIP.IP),
+			},
+			ovn.OVNACLRule{
+				Direction: "to-lport",
+				Action:    "allow",
+				Priority:  ovnACLPrioritySwitchAllow,
+				Match:     fmt.Sprintf(`outport == "%s" && ip%d.dst == %s && udp.dst == %d`, routerPortName, ipVersion, intRouterIP.IP, dhcpPort),
 			},
 		)
 	}
