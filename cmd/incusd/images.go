@@ -1313,6 +1313,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		return err
 	})
 	if err != nil {
+		cleanup(builddir, post)
 		return response.SmartError(err)
 	}
 
@@ -1326,6 +1327,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 	// Is this a container request?
 	_, err = post.Seek(0, io.SeekStart)
 	if err != nil {
+		cleanup(builddir, post)
 		return response.InternalError(err)
 	}
 
@@ -1342,6 +1344,11 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		}
 
 		imageUpload = true
+	}
+
+	if !imageUpload && req.Source == nil {
+		cleanup(builddir, post)
+		return response.BadRequest(errors.New("Missing image source"))
 	}
 
 	// A token only admits the raw upload it was issued for.
@@ -1391,6 +1398,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 
 			_, err = post.Seek(0, io.SeekStart)
 			if err != nil {
+				cleanup(builddir, post)
 				return response.InternalError(err)
 			}
 
