@@ -484,6 +484,24 @@ func restoreRestrictedVolatileConfig(project api.Project, instanceType instancet
 	}
 }
 
+// Keep the unsafe volatile.* keys that an update leaves out, the server relies on them to release host resources.
+func keepRestrictedVolatileConfig(project api.Project, instanceType instancetype.Type, config, currentConfig map[string]string) {
+	if !isVolatileConfigRestricted(project, instanceType) {
+		return
+	}
+
+	for key, value := range currentConfig {
+		if !strings.HasPrefix(key, instance.ConfigVolatilePrefix) || isSafeVolatileKey(key) {
+			continue
+		}
+
+		_, ok := config[key]
+		if !ok {
+			config[key] = value
+		}
+	}
+}
+
 // AllowVolumeCreation returns an error if any project-specific limit or
 // restriction is violated when creating a new custom volume in a project.
 func AllowVolumeCreation(tx *db.ClusterTx, projectName string, poolName string, req api.StorageVolumesPost) error {
@@ -1380,6 +1398,7 @@ func isVMLowLevelOptionForbidden(key string) bool {
 // AllowInstanceUpdate returns an error if any project-specific limit or
 // restriction is violated when updating an existing instance.
 // The check fails if the name no longer belongs to the instance with the given ID.
+// Unsafe volatile.* keys missing from req.Config are added back in restricted projects.
 func AllowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, instanceID int, req api.InstancePut) error {
 	return allowInstanceUpdate(tx, projectName, instanceName, instanceID, req, false)
 }
@@ -1439,6 +1458,8 @@ func allowInstanceUpdate(tx *db.ClusterTx, projectName, instanceName string, ins
 	// Snapshots carry server-generated volatile.* keys that legitimately differ from the instance.
 	if restore {
 		restoreRestrictedVolatileConfig(info.Project, instType, req.Config, currentConfig)
+	} else {
+		keepRestrictedVolatileConfig(info.Project, instType, req.Config, currentConfig)
 	}
 
 	// Special case restriction checks on volatile.* keys, since we want to
