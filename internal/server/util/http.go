@@ -215,7 +215,7 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 }
 
 // CheckTrustStateIssuer checks whether the first certificate in the chain was issued by a CA certificate from
-// the trust store and returns the fingerprint of that trust store entry.
+// the trust store and returns the fingerprint of that trust store entry (the closest one in the chain).
 func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x509.Certificate, networkCert *localtls.CertInfo) (bool, string) {
 	if len(chain) == 0 {
 		return false, ""
@@ -239,6 +239,10 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 		intermediates.AddCert(cert)
 	}
 
+	// Check all the CA entries as the one closest to the client certificate applies.
+	issuer := ""
+	issuerDepth := 0
+
 	for fingerprint, v := range trustedCerts {
 		// Only CA certificates can vouch for other certificates.
 		if !v.BasicConstraintsValid || !v.IsCA {
@@ -248,16 +252,26 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 		roots := x509.NewCertPool()
 		roots.AddCert(&v)
 
-		_, err := chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+		paths, err := chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 		if err != nil {
 			continue
 		}
 
-		logger.Debug("Matched trusted CA cert", logger.Ctx{"fingerprint": fingerprint, "subject": chain[0].Subject})
-		return true, fingerprint
+		for _, path := range paths {
+			// Settle ties on the fingerprint as the map order is random.
+			if issuer == "" || len(path) < issuerDepth || (len(path) == issuerDepth && fingerprint < issuer) {
+				issuer = fingerprint
+				issuerDepth = len(path)
+			}
+		}
 	}
 
-	return false, ""
+	if issuer == "" {
+		return false, ""
+	}
+
+	logger.Debug("Matched trusted CA cert", logger.Ctx{"fingerprint": issuer, "subject": chain[0].Subject})
+	return true, issuer
 }
 
 // IsRecursionRequest checks whether the given HTTP request is marked with the

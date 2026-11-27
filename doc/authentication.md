@@ -99,6 +99,7 @@ The client must present any intermediate certificate between its own certificate
 This makes it possible to use short-lived client certificates issued by an internal PKI without updating the trust store on every renewal.
 Revocation lists aren't consulted for such certificates, so remove the CA entry from the trust store to revoke all the certificates it issued.
 Certificates that are directly present in the trust store always take precedence over a matching CA entry.
+If a client certificate leads to more than one CA entry (for example, an issuing CA and the root CA above it), the entry closest to the client certificate applies.
 For that reason, a restricted client can't replace or remove its own trust store entry when a trusted CA may have issued its certificate, as that certificate would then be trusted through the CA entry.
 
 (authentication-token)=
