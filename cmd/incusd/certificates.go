@@ -893,6 +893,13 @@ func certificatesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
+	if tokenCertificate && req.Restricted {
+		err = certificateValidateUnproven(d, cert)
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
+
 	// Calculate the fingerprint.
 	fingerprint := localtls.CertFingerprint(cert)
 
@@ -1342,6 +1349,13 @@ func doCertificateUpdate(d *Daemon, dbInfo api.Certificate, req api.CertificateP
 			if err != nil {
 				return response.BadRequest(err)
 			}
+
+			if !userCanEditCertificate {
+				err = certificateValidateUnproven(d, cert)
+				if err != nil {
+					return response.SmartError(err)
+				}
+			}
 		}
 
 		// Update the database record.
@@ -1548,6 +1562,26 @@ func certificateStaysTrusted(d *Daemon, cert *x509.Certificate) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// certificateValidateUnproven checks a certificate whose key the restricted requestor didn't prove to hold.
+func certificateValidateUnproven(d *Daemon, cert *x509.Certificate) error {
+	// A CA entry would apply to the clients of that CA.
+	if cert.BasicConstraintsValid && cert.IsCA {
+		return api.StatusErrorf(http.StatusForbidden, "CA certificates can only be added by an administrator")
+	}
+
+	// An entry for a certificate trusted through a CA would apply to its holder.
+	trusted, err := certificateStaysTrusted(d, cert)
+	if err != nil {
+		return err
+	}
+
+	if trusted {
+		return api.StatusErrorf(http.StatusForbidden, "Certificates issued by a trusted CA can only be added by an administrator")
+	}
+
+	return nil
 }
 
 func certificateValidate(cert *x509.Certificate) error {
