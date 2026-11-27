@@ -93,7 +93,7 @@ profile "{{ .name }}" flags=(attach_disconnected,mediate_deleted) {
 {{- if .customVolumesPath }}
   {{ .customVolumesPath }}/** rwk,
 {{- end }}
-  /tmp/incus_screenshot_{{ .id }} rwk,
+  {{ .runDir }}/screenshot_{{ .id }}_* rwk,
 
   # Needed for the fork sub-commands
   {{ .exePath }} mr,

@@ -757,12 +757,8 @@ func instanceConsoleLogGet(d *Daemon, r *http.Request) response.Response {
 
 		var headers map[string]string
 		if consoleLogType == "vga" {
-			screenShotPath := fmt.Sprintf("/tmp/incus_screenshot_%d", inst.ID())
-
-			// Delete then create the path with O_EXCL to ensure that we are the creator of the path.
-			// Any attempt at racing with us will cause in a (already exists) failure.
-			_ = os.Remove(screenShotPath)
-			screenshotFile, err := os.OpenFile(screenShotPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+			// QEMU opens the file by path, so use a per-request name in a directory only root can write to.
+			screenshotFile, err := os.CreateTemp(internalUtil.RunPath(), fmt.Sprintf("screenshot_%d_*", inst.ID()))
 			if err != nil {
 				return response.SmartError(fmt.Errorf("Couldn't create screenshot file: %w", err))
 			}
@@ -774,11 +770,13 @@ func instanceConsoleLogGet(d *Daemon, r *http.Request) response.Response {
 
 			err = v.ConsoleScreenshot(screenshotFile)
 			if err != nil {
+				ent.Cleanup()
 				return response.SmartError(err)
 			}
 
 			fileInfo, err := screenshotFile.Stat()
 			if err != nil {
+				ent.Cleanup()
 				return response.SmartError(fmt.Errorf("Couldn't stat screenshot file for filesize: %w", err))
 			}
 
