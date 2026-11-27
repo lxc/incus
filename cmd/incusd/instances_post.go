@@ -551,6 +551,12 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		}
 
 		if migrationArgs.StoragePool != "" || req.Devices != nil {
+			// Reload the instance as its devices may have changed during the transfer.
+			inst, err = instance.LoadByProjectAndName(s, projectName, req.Name)
+			if err != nil {
+				return fmt.Errorf("Failed loading instance: %w", err)
+			}
+
 			// Update root device for the instance if needed.
 			updateNeeded := false
 
@@ -585,13 +591,24 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 
 			if req.Devices != nil {
 				err = inst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
-					updateNeeded = true
 					reqDevice, ok := req.Devices[dev.Name]
 					if !ok {
 						return nil
 					}
 
-					maps.Copy(devs[dev.Name], reqDevice)
+					// Skip devices that aren't local to the instance.
+					localDevice, ok := devs[dev.Name]
+					if !ok {
+						return nil
+					}
+
+					// Only update the device if the request changes it.
+					for k, v := range reqDevice {
+						if localDevice[k] != v {
+							localDevice[k] = v
+							updateNeeded = true
+						}
+					}
 
 					return nil
 				})
@@ -631,6 +648,21 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 					id, err := dbCluster.GetInstanceID(ctx, tx.Tx(), inst.Project().Name, inst.Name())
 					if err != nil {
 						return fmt.Errorf("Failed to get ID of moved instance: %w", err)
+					}
+
+					// Check the project restrictions and limits.
+					profileNames := make([]string, 0, len(inst.Profiles()))
+					for _, profile := range inst.Profiles() {
+						profileNames = append(profileNames, profile.Name)
+					}
+
+					err = project.AllowInstanceUpdate(tx, inst.Project().Name, inst.Name(), inst.ID(), api.InstancePut{
+						Config:   inst.LocalConfig(),
+						Devices:  devs,
+						Profiles: profileNames,
+					})
+					if err != nil {
+						return err
 					}
 
 					err = dbCluster.UpdateInstanceDevices(ctx, tx.Tx(), int64(id), devices)
