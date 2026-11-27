@@ -45,3 +45,22 @@ func ExampleStorageVolume() {
 	// Output: default_test
 	// project_name_test1
 }
+
+func ExampleNetworkAllowed() {
+	config := map[string]string{
+		"features.networks":          "true",
+		"restricted":                 "true",
+		"restricted.networks.access": "allowed0",
+	}
+
+	// The default project always has features.networks enabled but is still filtered.
+	p := &api.Project{Name: api.ProjectDefaultName, ProjectPut: api.ProjectPut{Config: config}}
+	fmt.Println(project.NetworkAllowed(p, "allowed0", true), project.NetworkAllowed(p, "other0", true))
+
+	// Other projects with features.networks enabled only see their own or shared networks.
+	p = &api.Project{Name: "project_name", ProjectPut: api.ProjectPut{Config: config}}
+	fmt.Println(project.NetworkAllowed(p, "allowed0", true), project.NetworkAllowed(p, "other0", true))
+
+	// Output: true false
+	// true true
+}

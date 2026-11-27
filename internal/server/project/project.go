@@ -331,8 +331,10 @@ func NetworkZoneAllowed(reqProjectConfig map[string]string, zoneName string) boo
 	return false
 }
 
-// NetworkAllowed returns whether access is allowed to a particular network based on projectConfig.
-func NetworkAllowed(reqProjectConfig map[string]string, networkName string, isManaged bool) bool {
+// NetworkAllowed returns whether access is allowed to a particular network based on the requested project.
+func NetworkAllowed(reqProject *api.Project, networkName string, isManaged bool) bool {
+	reqProjectConfig := reqProject.Config
+
 	// If project is not restricted, then access to network is allowed.
 	if util.IsFalseOrEmpty(reqProjectConfig["restricted"]) {
 		return true
@@ -348,8 +350,8 @@ func NetworkAllowed(reqProjectConfig map[string]string, networkName string, isMa
 		return false
 	}
 
-	// Don't filter managed networks in projects with features.networks enabled (own or shared networks).
-	if isManaged && util.IsTrue(reqProjectConfig["features.networks"]) {
+	// Don't filter managed networks in non-default projects with features.networks enabled.
+	if isManaged && reqProject.Name != api.ProjectDefaultName && util.IsTrue(reqProjectConfig["features.networks"]) {
 		return true
 	}
 
