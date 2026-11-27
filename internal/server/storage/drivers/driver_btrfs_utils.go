@@ -222,6 +222,110 @@ func (d *btrfs) getSubvolumes(path string) ([]string, error) {
 	return result, nil
 }
 
+// openVolumeDir opens the directory at subPath inside of the volume at rootPath without following symlinks.
+func (d *btrfs) openVolumeDir(rootPath string, subPath string) (*os.File, error) {
+	root, err := os.OpenFile(rootPath, unix.O_PATH|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, fmt.Errorf("Failed opening volume path %q: %w", rootPath, err)
+	}
+
+	defer logger.WarnOnError(root.Close, "Failed to close volume path")
+
+	// Use openat2 as the content of the volume may be changed by its user at any time.
+	fd, err := unix.Openat2(int(root.Fd()), filepath.Join(".", subPath), &unix.OpenHow{
+		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Failed opening subvolume path %q: %w", filepath.Join(rootPath, subPath), err)
+	}
+
+	return os.NewFile(uintptr(fd), filepath.Join(rootPath, subPath)), nil
+}
+
+// snapshotNestedSubvolume creates a snapshot of the subvolume at subPath inside of path at the same location in dest.
+func (d *btrfs) snapshotNestedSubvolume(path string, dest string, subPath string) error {
+	type btrfsIoctlVolArgsV2 struct {
+		fd   int64
+		_    [6]uint64 // transid, flags and unused
+		name [4040]byte
+	}
+
+	src, err := d.openVolumeDir(path, subPath)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(src.Close, "Failed to close subvolume")
+
+	destParent, err := d.openVolumeDir(dest, filepath.Dir(subPath))
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(destParent.Close, "Failed to close subvolume")
+
+	name := filepath.Base(subPath)
+
+	// Clear the target for the subvol to use.
+	_ = unix.Unlinkat(int(destParent.Fd()), name, unix.AT_REMOVEDIR)
+
+	// Use the ioctl as "btrfs subvolume snapshot" would resolve both paths again.
+	args := btrfsIoctlVolArgsV2{fd: int64(src.Fd())}
+	copy(args.name[:len(args.name)-1], name)
+
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, destParent.Fd(), linux.IoctlBtrfsSnapCreateV2, uintptr(unsafe.Pointer(&args)))
+	if errno != 0 {
+		return fmt.Errorf("Failed creating snapshot of %q at %q: %w", src.Name(), filepath.Join(dest, subPath), unix.Errno(errno))
+	}
+
+	return nil
+}
+
+// deleteNestedSubvolume deletes the subvolume at subPath inside of the volume at rootPath.
+func (d *btrfs) deleteNestedSubvolume(rootPath string, subPath string) error {
+	type btrfsIoctlVolArgs struct {
+		_    int64 // fd
+		name [4088]byte
+	}
+
+	subVol, err := d.openVolumeDir(rootPath, subPath)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(subVol.Close, "Failed to close subvolume")
+
+	parent, err := d.openVolumeDir(rootPath, filepath.Dir(subPath))
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(parent.Close, "Failed to close subvolume")
+
+	// Attempt (but don't fail on) to delete any qgroup on the subvolume.
+	fdPath := fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), subVol.Fd())
+	qgroup, _, err := d.getQGroup(fdPath)
+	if err == nil {
+		_, _ = subprocess.RunCommand("btrfs", "qgroup", "destroy", qgroup, fdPath)
+	}
+
+	// Temporarily change ownership & mode to help with nesting.
+	_ = subVol.Chmod(0o700)
+	_ = subVol.Chown(0, 0)
+
+	// Use the ioctl as "btrfs subvolume delete" would resolve the path again.
+	args := btrfsIoctlVolArgs{}
+	copy(args.name[:len(args.name)-1], filepath.Base(subPath))
+
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, parent.Fd(), linux.IoctlBtrfsSnapDestroy, uintptr(unsafe.Pointer(&args)))
+	if errno != 0 {
+		return unix.Errno(errno)
+	}
+
+	return nil
+}
+
 // snapshotSubvolume creates a snapshot of the specified path at the dest supplied. If recursion is true and
 // sub volumes are found below the path then they are created at the relative location in dest.
 func (d *btrfs) snapshotSubvolume(path string, dest string, recursion bool) (revert.Hook, error) {
@@ -261,15 +365,12 @@ func (d *btrfs) snapshotSubvolume(path string, dest string, recursion bool) (rev
 		sort.Strings(subSubVols)
 
 		for _, subSubVol := range subSubVols {
-			subSubVolSnapPath := filepath.Join(dest, subSubVol)
-
-			// Clear the target for the subvol to use.
-			_ = os.Remove(subSubVolSnapPath)
-
-			err := snapshot(filepath.Join(path, subSubVol), subSubVolSnapPath)
+			err := d.snapshotNestedSubvolume(path, dest, subSubVol)
 			if err != nil {
 				return nil, err
 			}
+
+			reverter.Add(func() { _ = d.deleteNestedSubvolume(dest, subSubVol) })
 		}
 	}
 
@@ -323,7 +424,7 @@ func (d *btrfs) deleteSubvolume(rootPath string, recursion bool) error {
 	sort.Sort(sort.StringSlice(subSubVols))
 	for _, subSubVol := range subSubVols {
 		subSubVolPath := filepath.Join(rootPath, subSubVol)
-		err = d.setSubvolumeReadonlyProperty(subSubVolPath, false)
+		err = d.setNestedSubvolumeReadonlyProperty(rootPath, subSubVol, false)
 		if err != nil {
 			d.logger.Warn("Failed setting subvolume writable", logger.Ctx{"path": subSubVolPath, "err": err})
 		}
@@ -333,7 +434,7 @@ func (d *btrfs) deleteSubvolume(rootPath string, recursion bool) error {
 	sort.Sort(sort.Reverse(sort.StringSlice(subSubVols)))
 	for _, subSubVol := range subSubVols {
 		subSubVolPath := filepath.Join(rootPath, subSubVol)
-		err := destroy(subSubVolPath)
+		err := d.deleteNestedSubvolume(rootPath, subSubVol)
 		if err != nil {
 			return fmt.Errorf("Failed deleting subvolume %q: %w", subSubVolPath, err)
 		}
@@ -452,6 +553,34 @@ func (d *btrfs) setSubvolumeReadonlyProperty(path string, readonly bool) error {
 
 	_, err := subprocess.RunCommand("btrfs", args...)
 	return err
+}
+
+// setNestedSubvolumeReadonlyProperty sets the readonly property on the subvolume at subPath inside of the volume at rootPath.
+func (d *btrfs) setNestedSubvolumeReadonlyProperty(rootPath string, subPath string, readonly bool) error {
+	// Silently ignore requests when running in a user namespace (see setSubvolumeReadonlyProperty).
+	if d.state.OS.RunningInUserNS {
+		return nil
+	}
+
+	subVol, err := d.openVolumeDir(rootPath, subPath)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(subVol.Close, "Failed to close subvolume")
+
+	// Use the ioctl as "btrfs property set" would resolve the path again.
+	var flags uint64
+	if readonly {
+		flags = linux.BtrfsSubvolRdonly
+	}
+
+	_, _, errno := unix.Syscall(unix.SYS_IOCTL, subVol.Fd(), linux.IoctlBtrfsSubvolSetflags, uintptr(unsafe.Pointer(&flags)))
+	if errno != 0 {
+		return fmt.Errorf("Failed setting readonly property on %q: %w", subVol.Name(), unix.Errno(errno))
+	}
+
+	return nil
 }
 
 // BTRFSSubVolume is the structure used to store information about a subvolume.
