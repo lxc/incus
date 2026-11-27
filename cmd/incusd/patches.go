@@ -1630,7 +1630,7 @@ func patchNetworkOVNPortGroups(_ string, d *Daemon) error {
 			// Prepare a slice `removePortGroup` containing port groups to be removed with the prefix "incus_acl".
 			removePortGroups := []ovn.OVNPortGroup{}
 			for _, portGroup := range portGroups {
-				if !strings.HasPrefix(string(portGroup), acl.OVNACLPortGroupNamePrefix(int64(networkACL.ID))) {
+				if !acl.OVNACLPortGroupMatchesID(portGroup, int64(networkACL.ID)) {
 					continue
 				}
 
