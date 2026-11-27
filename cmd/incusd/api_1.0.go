@@ -1009,27 +1009,6 @@ func doApi10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 			return err
 		}
 	}
-	if oidcChanged {
-		oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim := clusterConfig.OIDCServer()
-
-		if oidcIssuer == "" || oidcClientID == "" {
-			d.oidcVerifier = nil
-		} else {
-			var err error
-			d.oidcVerifier, err = oidc.NewVerifier(oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim)
-			if err != nil {
-				return fmt.Errorf("Failed creating verifier: %w", err)
-			}
-		}
-	}
-
-	if openFGAChanged {
-		openfgaAPIURL, openfgaAPIToken, openfgaStoreID := d.globalConfig.OpenFGA()
-		err := d.setupOpenFGA(openfgaAPIURL, openfgaAPIToken, openfgaStoreID)
-		if err != nil {
-			return err
-		}
-	}
 
 	if ovnChanged {
 		err := d.setupOVN()
@@ -1061,6 +1040,28 @@ func doApi10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 		}
 	}
 
+	// Apply authentication and authorization last as triggers aren't undone on failure.
+	var oidcVerifier *oidc.Verifier
+	if oidcChanged {
+		oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim := clusterConfig.OIDCServer()
+
+		if oidcIssuer != "" && oidcClientID != "" {
+			var err error
+			oidcVerifier, err = oidc.NewVerifier(oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim)
+			if err != nil {
+				return fmt.Errorf("Failed creating verifier: %w", err)
+			}
+		}
+	}
+
+	if openFGAChanged {
+		openfgaAPIURL, openfgaAPIToken, openfgaStoreID := d.globalConfig.OpenFGA()
+		err := d.setupOpenFGA(openfgaAPIURL, openfgaAPIToken, openfgaStoreID)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Setup the authorization scriptlet.
 	value, ok = clusterChanged["authorization.scriptlet"]
 	if ok {
@@ -1068,6 +1069,11 @@ func doApi10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 		if err != nil {
 			return err
 		}
+	}
+
+	// Only accept OIDC clients once their authorization is in place.
+	if oidcChanged {
+		d.oidcVerifier = oidcVerifier
 	}
 
 	return nil
