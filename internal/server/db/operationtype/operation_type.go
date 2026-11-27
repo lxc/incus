@@ -301,6 +301,8 @@ func (t Type) Permission() (auth.ObjectType, auth.Entitlement) {
 		return auth.ObjectTypeStorageVolume, auth.EntitlementCanEdit
 	case VolumeRebuild:
 		return auth.ObjectTypeStorageVolume, auth.EntitlementCanEdit
+	case VolumeMigrate:
+		return auth.ObjectTypeStorageVolume, auth.EntitlementCanEdit
 
 	case BucketBackupCreate:
 		return auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit

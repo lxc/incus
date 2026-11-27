@@ -332,17 +332,18 @@ func operationsRecheckAccessTask(d *Daemon) (task.Func, task.Schedule) {
 
 			objectType, _ := op.Permission()
 			r := op.Request()
-			if r == nil || objectType == "" {
+			if r == nil {
 				continue
 			}
 
 			l := logger.AddContext(logger.Ctx{"operation": op.ID(), "project": op.Project(), "requestor": op.Requestor().Username})
 
+			// The requestor must remain trusted, even for operations without a specific permission.
 			var err error
-			if operationRequestorTrusted(d, op) {
-				err = operationCheckPermission(s, r, op)
-			} else {
+			if !operationRequestorTrusted(d, op) {
 				err = api.StatusErrorf(http.StatusForbidden, "Requestor is no longer trusted")
+			} else if objectType != "" {
+				err = operationCheckPermission(s, r, op)
 			}
 
 			if err == nil {
