@@ -12,6 +12,7 @@ import (
 	"github.com/lxc/incus/v6/internal/server/instance"
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v6/internal/server/network"
+	"github.com/lxc/incus/v6/internal/server/project"
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/logger"
 	"github.com/lxc/incus/v6/shared/resources"
@@ -431,6 +432,12 @@ func (d *nicSRIOV) findParent() (string, error) {
 
 		network.SRIOVVirtualFunctionMutex.Lock()
 		for _, port := range nic.Ports {
+			// Skip any port that the project isn't allowed to use.
+			if !project.NetworkAllowed(d.inst.Project().Config, port.ID, false) {
+				d.logger.Debug("Skip port not allowed in project", logger.Ctx{"pci": nic.PCIAddress, "port": port.ID})
+				continue
+			}
+
 			freeVf, totalVf, err := network.SRIOVCountFreeVirtualFunctions(d.state, port.ID)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
