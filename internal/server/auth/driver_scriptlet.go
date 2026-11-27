@@ -67,7 +67,8 @@ func (s *Scriptlet) clientCertificates(r *http.Request, details *common.RequestD
 		return nil, apiCert
 	}
 
-	return r.TLS.PeerCertificates, apiCert
+	// Only the leaf is key-proven, the rest of the presented chain is unverified.
+	return r.TLS.PeerCertificates[:1], apiCert
 }
 
 // GetPermissionChecker returns a function that can be used to check whether a user has the required entitlement on an authorization object.
