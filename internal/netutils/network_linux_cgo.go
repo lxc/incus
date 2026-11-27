@@ -97,6 +97,19 @@ func NetnsGetifaddrs(initPID int32) (map[string]api.InstanceStateNetwork, error)
 		return nil, errors.New("Netlink requests are not fully network namespace id aware")
 	}
 
+	// Get the id of our own namespace (assigned by the kernel during the dump if a link refers to it).
+	hostNetnsID := C.__s32(-1)
+	if initPID > 0 {
+		f, err := os.Open("/proc/thread-self/ns/net")
+		if err != nil {
+			return nil, err
+		}
+
+		defer logger.WarnOnError(f.Close, "Failed to close file")
+
+		hostNetnsID = C.netns_get_nsid(C.__s32(f.Fd()))
+	}
+
 	// We're using the interface name as key here but we should really
 	// switch to the ifindex at some point to handle ip aliasing correctly.
 	networks := map[string]api.InstanceStateNetwork{}
@@ -136,7 +149,8 @@ func NetnsGetifaddrs(initPID int32) (map[string]api.InstanceStateNetwork, error)
 		addNetwork.Mtu = int(addr.ifa_mtu)
 
 		// Resolve the host side of a veth pair with a single link request rather than a full dump.
-		if initPID != 0 && int(addr.ifa_ifindex_peer) > 0 {
+		// The peer index is only valid on the host if the kernel reports the peer as being in our namespace.
+		if hostNetnsID >= 0 && addr.ifa_netnsid_peer == hostNetnsID && int(addr.ifa_ifindex_peer) > 0 {
 			peer, err := netlink.LinkByIndex(int(addr.ifa_ifindex_peer))
 			if err == nil {
 				addNetwork.HostName = peer.Attrs().Name

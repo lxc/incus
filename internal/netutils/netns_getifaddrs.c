@@ -35,6 +35,9 @@ struct netns_ifaddrs {
 	// This field is not present struct ifaddrs
 	int ifa_ifindex_peer;
 
+	// This field is not present struct ifaddrs
+	__s32 ifa_netnsid_peer;
+
 	unsigned ifa_flags;
 
 	// This field is not present struct ifaddrs
@@ -213,6 +216,9 @@ static int nl_msg_to_ifaddr(void *pctx, bool *netnsid_aware, struct nlmsghdr *h)
 
 	ctx->count++;
 
+	// Without IFLA_LINK_NETNSID, the peer is in the same namespace as the interface.
+	ifs->ifa.ifa_netnsid_peer = -1;
+
 	if (h->nlmsg_type == RTM_NEWLINK) {
 		ifs->index = ifi->ifi_index;
 		ifs->ifa.ifa_ifindex = ifi->ifi_index;
@@ -255,6 +261,11 @@ static int nl_msg_to_ifaddr(void *pctx, bool *netnsid_aware, struct nlmsghdr *h)
 					memcpy(&ifs->ifa.ifa_ifindex_peer,
 						__RTA_DATA(rta),
 						__RTA_DATALEN(rta));
+				break;
+			case IFLA_LINK_NETNSID:
+				if (__RTA_DATALEN(rta) == sizeof(__s32))
+					memcpy(&ifs->ifa.ifa_netnsid_peer,
+					       __RTA_DATA(rta), sizeof(__s32));
 				break;
 			}
 		}
