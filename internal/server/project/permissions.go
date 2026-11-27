@@ -885,9 +885,10 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 		// Check if this particular restriction is defined explicitly in the project config.
 		// If not, use the default value. Assign to local var so it doesn't change to the default value of
 		// another restriction by time check functions run.
+		// An empty value means the key is being unset, so the default value applies then too.
 		restrictionKey := i
-		restrictionValue, ok := project.Config[restrictionKey]
-		if !ok {
+		restrictionValue := project.Config[restrictionKey]
+		if restrictionValue == "" {
 			restrictionValue = allRestrictions[restrictionKey]
 		}
 
@@ -2343,8 +2344,9 @@ func projectHasRestriction(project *api.Project, restrictionKey string, blockVal
 		return false
 	}
 
-	restrictionValue, ok := project.Config[restrictionKey]
-	if !ok {
+	// An empty value is the same as an unset key.
+	restrictionValue := project.Config[restrictionKey]
+	if restrictionValue == "" {
 		restrictionValue = allRestrictions[restrictionKey]
 	}
 
