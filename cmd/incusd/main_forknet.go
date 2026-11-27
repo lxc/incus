@@ -231,6 +231,7 @@ void forknet(void)
 import "C"
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -738,16 +739,94 @@ func (c *cmdForknet) dhcpRunV4(errorChannel chan error, ready func(), iface stri
 	}
 }
 
+// dhcpv6MaxReplies is the number of replies accepted for each DHCPv6 message sent.
+const dhcpv6MaxReplies = 5
+
+// dhcpv6MinRenewal is the shortest DHCPv6 renewal interval.
+const dhcpv6MinRenewal = 10 * time.Second
+
+// dhcpv6Conn is a DHCPv6 client socket which only returns the replies to the last message sent.
+type dhcpv6Conn struct {
+	net.PacketConn
+
+	mu       sync.Mutex
+	expected [dhcpv6.MessageHeaderSize]byte
+	replies  int
+}
+
+// WriteTo records the header of the expected reply and sends the message.
+func (c *dhcpv6Conn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	if len(b) >= dhcpv6.MessageHeaderSize {
+		c.mu.Lock()
+		copy(c.expected[:], b)
+		c.expected[0] = byte(dhcpv6.MessageTypeReply)
+		if dhcpv6.MessageType(b[0]) == dhcpv6.MessageTypeSolicit {
+			c.expected[0] = byte(dhcpv6.MessageTypeAdvertise)
+		}
+
+		c.replies = dhcpv6MaxReplies
+		c.mu.Unlock()
+	}
+
+	return c.PacketConn.WriteTo(b, addr)
+}
+
+// ReadFrom returns the next expected reply and drops anything else without parsing it.
+func (c *dhcpv6Conn) ReadFrom(b []byte) (int, net.Addr, error) {
+	for {
+		n, addr, err := c.PacketConn.ReadFrom(b)
+		if err != nil {
+			return n, addr, err
+		}
+
+		c.mu.Lock()
+		ok := c.replies > 0 && bytes.HasPrefix(b[:n], c.expected[:])
+		if ok {
+			c.replies--
+		}
+
+		c.mu.Unlock()
+
+		if ok {
+			return n, addr, nil
+		}
+	}
+}
+
+// newDHCPv6Conn returns a DHCPv6 client socket which only accepts the replies to its own messages.
+func newDHCPv6Conn(iface string) (net.PacketConn, net.HardwareAddr, error) {
+	ifc, err := net.InterfaceByName(iface)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	conn, err := nclient6.NewIPv6UDPConn(iface, dhcpv6.DefaultClientPort)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &dhcpv6Conn{PacketConn: conn}, ifc.HardwareAddr, nil
+}
+
 func (c *cmdForknet) dhcpRunV6(errorChannel chan error, ready func(), iface string, hostname string, duid dhcpv6.DUID, l *logrus.Logger) {
 	defer ready()
 
 	// Wait a couple of seconds for IPv6 link-local.
 	time.Sleep(2 * time.Second)
 
-	// Get a new DHCPv6 client.
-	client, err := nclient6.New(iface)
+	// Open a socket which drops unsolicited packets before the client parses them.
+	conn, hwAddr, err := newDHCPv6Conn(iface)
 	if err != nil {
 		l.WithError(err).Error("Giving up on DHCPv6, couldn't set up client")
+		errorChannel <- err
+		return
+	}
+
+	// Get a new DHCPv6 client.
+	client, err := nclient6.NewWithConn(conn, hwAddr)
+	if err != nil {
+		l.WithError(err).Error("Giving up on DHCPv6, couldn't set up client")
+		_ = conn.Close()
 		errorChannel <- err
 		return
 	}
@@ -902,6 +981,9 @@ func (c *cmdForknet) dhcpRunV6(errorChannel chan error, ready func(), iface stri
 		if t1 == 0 {
 			t1 = time.Minute
 		}
+
+		// The server may be the instance itself, don't let it have us renew in a tight loop.
+		t1 = max(t1, dhcpv6MinRenewal)
 
 		j := time.Duration(int64(t1) / 20) // 5%
 		if j > 0 {
