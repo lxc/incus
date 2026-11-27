@@ -574,6 +574,9 @@ func (r *forwardedResponse) Render(w http.ResponseWriter) error {
 		return err
 	}
 
+	// Keep the query as received, NewRequest cuts it at a raw "#" which the server accepts as part of it.
+	forwarded.URL.RawQuery = r.request.URL.RawQuery
+
 	for key := range r.request.Header {
 		forwarded.Header.Set(key, r.request.Header.Get(key))
 	}
