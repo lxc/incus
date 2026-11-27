@@ -95,6 +95,19 @@ func NetnsGetifaddrs(initPID int32, hostInterfaces []net.Interface) (map[string]
 		return nil, errors.New("Netlink requests are not fully network namespace id aware")
 	}
 
+	// Get the id of our own namespace (assigned by the kernel during the dump if a link refers to it).
+	hostNetnsID := C.__s32(-1)
+	if initPID > 0 {
+		f, err := os.Open("/proc/thread-self/ns/net")
+		if err != nil {
+			return nil, err
+		}
+
+		defer func() { _ = f.Close() }()
+
+		hostNetnsID = C.netns_get_nsid(C.__s32(f.Fd()))
+	}
+
 	// We're using the interface name as key here but we should really
 	// switch to the ifindex at some point to handle ip aliasing correctly.
 	networks := map[string]api.InstanceStateNetwork{}
@@ -133,7 +146,8 @@ func NetnsGetifaddrs(initPID int32, hostInterfaces []net.Interface) (map[string]
 		addNetwork.Type = netType
 		addNetwork.Mtu = int(addr.ifa_mtu)
 
-		if initPID != 0 && int(addr.ifa_ifindex_peer) > 0 {
+		// The peer index is only valid on the host if the kernel reports the peer as being in our namespace.
+		if hostNetnsID >= 0 && addr.ifa_netnsid_peer == hostNetnsID && int(addr.ifa_ifindex_peer) > 0 {
 			for _, hostInterface := range hostInterfaces {
 				if hostInterface.Index == int(addr.ifa_ifindex_peer) {
 					addNetwork.HostName = hostInterface.Name
