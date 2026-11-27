@@ -24,6 +24,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
 	"github.com/lxc/incus/v6/internal/server/instance"
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
+	"github.com/lxc/incus/v6/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v6/internal/server/operations"
 	"github.com/lxc/incus/v6/internal/server/project"
 	"github.com/lxc/incus/v6/internal/server/request"
@@ -906,11 +907,28 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			return fmt.Errorf("Failed getting source instance snapshots: %w", err)
 		}
 
+		// Keep the instance stopped until its record and storage are gone from this member.
+		var moveOp *operationlock.InstanceOperation
+		if !req.Live {
+			moveOp, err = operationlock.Create(inst.Project().Name, inst.Name(), op, operationlock.ActionMigrate, false, false)
+			if err != nil {
+				return fmt.Errorf("Failed getting exclusive access to instance: %w", err)
+			}
+
+			defer moveOp.Done(nil)
+
+			if inst.IsRunning() {
+				return errors.New("Instance must be stopped for a stateless move to another cluster member")
+			}
+		}
+
 		// Setup a new migration source.
 		sourceMigration, err := newMigrationSource(inst, req.Live, false, req.AllowInconsistent, inst.Name(), req.Pool, nil)
 		if err != nil {
 			return fmt.Errorf("Failed setting up instance migration on source: %w", err)
 		}
+
+		sourceMigration.instOp = moveOp
 
 		run := func(_ *operations.Operation) error {
 			return sourceMigration.do(op)

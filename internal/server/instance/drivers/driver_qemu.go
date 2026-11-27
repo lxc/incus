@@ -7662,15 +7662,20 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 		return errors.New("Live migration requires migration.stateful to be set to true")
 	}
 
-	// Setup a new operation.
-	op := operationlock.Get(d.Project().Name, d.Name())
-	if op != nil && op.ActionMatch(operationlock.ActionMigrate) {
-		return errors.New("The instance is already being migrated")
-	}
+	// Setup a new operation, unless the caller already holds the lock.
+	var op *operationlock.InstanceOperation
+	if args.InstanceOperation == nil {
+		op = operationlock.Get(d.Project().Name, d.Name())
+		if op != nil && op.ActionMatch(operationlock.ActionMigrate) {
+			return errors.New("The instance is already being migrated")
+		}
 
-	op, err := operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionMigrate, nil, false, true)
-	if err != nil {
-		return err
+		var err error
+
+		op, err = operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionMigrate, nil, false, true)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Wait for essential migration connections before negotiation.

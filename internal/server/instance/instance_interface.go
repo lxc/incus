@@ -248,6 +248,7 @@ type MigrateSendArgs struct {
 	MigrateArgs
 
 	AllowInconsistent bool
+	InstanceOperation *operationlock.InstanceOperation // Lock already held (and released) by the caller, if any.
 }
 
 // MigrateReceiveArgs represent arguments for instance migration receive.
