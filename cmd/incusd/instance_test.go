@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
+	"github.com/lxc/incus/v6/internal/server/daemon"
 	"github.com/lxc/incus/v6/internal/server/db"
 	"github.com/lxc/incus/v6/internal/server/db/cluster"
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
@@ -563,6 +564,34 @@ func (suite *containerTestSuite) TestContainer_findIdmap_maxed() {
 			}
 		}
 	}
+}
+
+func (suite *containerTestSuite) TestContainer_startNoIdmap() {
+	c, op, _, err := instance.CreateInternal(suite.d.State(), db.InstanceArgs{
+		Type: instancetype.Container,
+		Name: "no-idmap",
+	}, nil, true, true)
+	suite.Req.Nil(err)
+	op.Done(nil)
+	defer func() { _ = c.Delete(true) }()
+
+	// Drop the maps as a rebuild of a never-started instance does.
+	err = c.VolatileSet(map[string]string{"volatile.idmap.next": "", "volatile.last_state.idmap": ""})
+	suite.Req.Nil(err)
+
+	nextMap, err := c.(instance.Container).NextIdmap()
+	suite.Req.Nil(err)
+	suite.Req.Nil(nextMap)
+
+	// Have the host lose its range.
+	suite.d.os.IdmapSet = nil
+
+	sharedMountsSetup := daemon.SharedMountsSetup
+	daemon.SharedMountsSetup = true
+	defer func() { daemon.SharedMountsSetup = sharedMountsSetup }()
+
+	err = c.Start(false)
+	suite.Req.ErrorContains(err, "System doesn't have a functional idmap setup")
 }
 
 func TestContainerTestSuite(t *testing.T) {
