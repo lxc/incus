@@ -72,7 +72,7 @@ profile "{{ .name }}" flags=(attach_disconnected,mediate_deleted) {
   {{ .runPath }}/** rwk,
   {{ .path }}/** rwk,
   {{ .devicesPath }}/** rwk,
-  /tmp/incus_screenshot_{{ .id }} rwk,
+  {{ .runDir }}/screenshot_{{ .id }}_* rwk,
 
   # Needed for the fork sub-commands
   {{ .exePath }} mr,

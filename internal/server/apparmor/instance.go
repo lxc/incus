@@ -278,6 +278,7 @@ func instanceProfile(sysOS *sys.OS, inst instance, extraBinaries []string) (stri
 			"libraryPath":    strings.Split(os.Getenv("LD_LIBRARY_PATH"), ":"),
 			"logPath":        logPath,
 			"runPath":        inst.RunPath(),
+			"runDir":         internalUtil.RunPath(),
 			"id":             inst.ID(),
 			"name":           InstanceProfileName(inst),
 			"path":           path,
