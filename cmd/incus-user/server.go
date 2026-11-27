@@ -207,7 +207,7 @@ func serverUserIsSetup(uid uint32) bool {
 }
 
 // serverEnsureUser sets up the user if needed, sharing one check and setup between concurrent connections of a user.
-func serverEnsureUser(uid uint32) error {
+func serverEnsureUser(uid uint32, serverUnixPath string) error {
 	_, err, _ := setupGroup.Do(fmt.Sprintf("%d", uid), func() (any, error) {
 		if serverUserIsSetup(uid) {
 			return nil, nil
@@ -219,13 +219,13 @@ func serverEnsureUser(uid uint32) error {
 
 		logger.Infof("Setting up for uid %d", uid)
 
-		return nil, serverSetupUser(uid)
+		return nil, serverSetupUser(uid, serverUnixPath)
 	})
 
 	return err
 }
 
-func serverSetupUser(uid uint32) error {
+func serverSetupUser(uid uint32, serverUnixPath string) error {
 	projectName := fmt.Sprintf("user-%d", uid)
 	networkName := fmt.Sprintf("incusbr-%d", uid)
 	if len(networkName) > 15 {
@@ -269,8 +269,8 @@ func serverSetupUser(uid uint32) error {
 		}
 	}
 
-	// Connect to the daemon.
-	client, err := incus.ConnectIncusUnix("", nil)
+	// Connect to the daemon (a new lookup could return our own socket).
+	client, err := incus.ConnectIncusUnix(serverUnixPath, nil)
 	if err != nil {
 		return fmt.Errorf("Unable to connect to the daemon: %w", err)
 	}

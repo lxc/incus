@@ -102,7 +102,7 @@ func proxyConnection(conn *net.UnixConn, serverUnixPath string) {
 	}()
 
 	// Check if the user was setup.
-	err = serverEnsureUser(creds.Uid)
+	err = serverEnsureUser(creds.Uid, serverUnixPath)
 	if err != nil {
 		log.Errorf("Failed to setup new user: %v", err)
 		return
