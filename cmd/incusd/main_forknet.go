@@ -350,7 +350,7 @@ func (c *cmdForknet) runDHCP(_ *cobra.Command, args []string) error {
 	defer notifyReady()
 
 	// Read the hostname.
-	bb, err := os.ReadFile(filepath.Join(c.instNetworkPath, "hostname"))
+	bb, err := c.readNetworkFile("hostname", 4096)
 	if err != nil {
 		l.WithError(err).Error("Unable to read hostname file")
 	}
@@ -364,7 +364,7 @@ func (c *cmdForknet) runDHCP(_ *cobra.Command, args []string) error {
 	ifaceConfigs := c.loadInterfaces(l)
 
 	// Create PID file.
-	err = os.WriteFile(filepath.Join(c.instNetworkPath, "dhcp.pid"), []byte(fmt.Sprintf("%d", os.Getpid())), 0o644)
+	err = c.writeNetworkFile("dhcp.pid", []byte(fmt.Sprintf("%d", os.Getpid())), 0o644)
 	if err != nil {
 		l.WithError(err).Error("Giving up on DHCP, couldn't write PID file")
 		return err
@@ -970,23 +970,59 @@ func (c *cmdForknet) dhcpRunV6(errorChannel chan error, ready func(), iface stri
 	}
 }
 
-// readFileLimited reads at most limit bytes of a file the instance may have planted.
-func readFileLimited(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path)
+// openNetworkRoot opens the instance directory, the network directory in it can't be trusted.
+func (c *cmdForknet) openNetworkRoot() (*os.Root, string, error) {
+	root, err := os.OpenRoot(filepath.Dir(c.instNetworkPath))
+	if err != nil {
+		return nil, "", err
+	}
+
+	return root, filepath.Base(c.instNetworkPath), nil
+}
+
+// readNetworkFile reads at most limit bytes of a regular file in the instance's network directory.
+func (c *cmdForknet) readNetworkFile(name string, limit int64) ([]byte, error) {
+	root, dir, err := c.openNetworkRoot()
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	f, err := root.OpenFile(filepath.Join(dir, name), os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 
 	defer func() { _ = f.Close() }()
 
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%q isn't a regular file", name)
+	}
+
 	return io.ReadAll(io.LimitReader(f, limit))
+}
+
+// writeNetworkFile writes a file in the instance's network directory.
+func (c *cmdForknet) writeNetworkFile(name string, data []byte, perm os.FileMode) error {
+	root, dir, err := c.openNetworkRoot()
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	return root.WriteFile(filepath.Join(dir, name), data, perm)
 }
 
 // Get a stable DUID, recording it on disk.
 func (c *cmdForknet) loadOrCreateDUID(ifaces []net.Interface) (dhcpv6.DUID, error) {
-	duidPath := filepath.Join(c.instNetworkPath, "dhcp6.duid")
-
-	bb, err := readFileLimited(duidPath, 4096)
+	bb, err := c.readNetworkFile("dhcp6.duid", 4096)
 	if err == nil {
 		duid, err := dhcpv6.DUIDFromBytes(bb)
 		if err == nil {
@@ -1020,7 +1056,7 @@ func (c *cmdForknet) loadOrCreateDUID(ifaces []net.Interface) (dhcpv6.DUID, erro
 		LinkLayerAddr: hwAddr,
 	}
 
-	err = os.WriteFile(duidPath, duid.ToBytes(), 0o600)
+	err = c.writeNetworkFile("dhcp6.duid", duid.ToBytes(), 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -1030,7 +1066,7 @@ func (c *cmdForknet) loadOrCreateDUID(ifaces []net.Interface) (dhcpv6.DUID, erro
 
 // parseInitialResolvConf records any pre-existing resolv.conf values for merging with DHCP ones.
 func (c *cmdForknet) parseInitialResolvConf() {
-	content, err := os.ReadFile(filepath.Join(c.instNetworkPath, "resolv.conf"))
+	content, err := c.readNetworkFile("resolv.conf", 1024*1024)
 	if err != nil {
 		return
 	}
@@ -1056,7 +1092,7 @@ func (c *cmdForknet) parseInitialResolvConf() {
 func (c *cmdForknet) loadInterfaces(l *logrus.Logger) map[string]instanceDrivers.OCINetworkInterface {
 	ifaces := map[string]instanceDrivers.OCINetworkInterface{}
 
-	content, err := os.ReadFile(filepath.Join(c.instNetworkPath, "interfaces.json"))
+	content, err := c.readNetworkFile("interfaces.json", 1024*1024)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			l.WithError(err).Warning("Unable to read interfaces.json file")
@@ -1202,7 +1238,7 @@ func (c *cmdForknet) dhcpApplyDNS(l *logrus.Logger) error {
 	sb.WriteString("options edns0\n")
 
 	// Write in place as the file is bind-mounted into the container.
-	err := os.WriteFile(filepath.Join(c.instNetworkPath, "resolv.conf"), []byte(sb.String()), 0o644)
+	err := c.writeNetworkFile("resolv.conf", []byte(sb.String()), 0o644)
 	if err != nil {
 		l.WithError(err).Error("Giving up on DHCP, couldn't write resolv.conf")
 		return err
