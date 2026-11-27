@@ -269,24 +269,6 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Re-evaluate the preconditions and publish the object atomically.
-	objectWriteMu.Lock()
-	defer objectWriteMu.Unlock()
-
-	s3Err = checkWritePreconditions(r, dataPath)
-	if s3Err != nil {
-		_ = os.Remove(tmp)
-		s3Err.Response(w)
-		return
-	}
-
-	err = os.Rename(tmp, dataPath)
-	if err != nil {
-		_ = os.Remove(tmp)
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
-		return
-	}
-
 	etag := hex.EncodeToString(combined.Sum(nil))
 	meta := &objectMeta{
 		ContentType: info.ContentType,
@@ -296,10 +278,9 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 		UserMeta:    info.UserMeta,
 	}
 
-	err = writeMeta(metaPathFor(dataPath), meta)
-	if err != nil {
-		_ = os.Remove(dataPath)
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
+	s3Err = publishObject(r, tmp, dataPath, meta)
+	if s3Err != nil {
+		s3Err.Response(w)
 		return
 	}
 
