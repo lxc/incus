@@ -58,21 +58,23 @@ func ConfigDiff(oldConfig map[string]string, newConfig map[string]string) ([]str
 				userOnly = false
 			}
 
-			if !slices.Contains(changedConfig, key) {
-				changedConfig = append(changedConfig, key)
-			}
+			changedConfig = append(changedConfig, key)
 		}
 	}
 
 	for key := range newConfig {
-		if oldConfig[key] != newConfig[key] {
+		// Keys present in the old config were handled above.
+		_, ok := oldConfig[key]
+		if ok {
+			continue
+		}
+
+		if newConfig[key] != "" {
 			if !strings.HasPrefix(key, "user.") {
 				userOnly = false
 			}
 
-			if !slices.Contains(changedConfig, key) {
-				changedConfig = append(changedConfig, key)
-			}
+			changedConfig = append(changedConfig, key)
 		}
 	}
 
