@@ -1490,7 +1490,7 @@
 					{
 						"ipv4.host_tables": {
 							"default": "254",
-							"longdesc": "The `local` routing table (255) cannot be used.\n",
+							"longdesc": "When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.\nThe `local` routing table (255) cannot be used.\n",
 							"shortdesc": "Comma-delimited list of routing tables IDs to add IPv4 static routes to",
 							"type": "string"
 						}
@@ -1543,7 +1543,7 @@
 					{
 						"ipv6.host_tables": {
 							"default": "254",
-							"longdesc": "The `local` routing table (255) cannot be used.\n",
+							"longdesc": "When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.\nThe `local` routing table (255) cannot be used.\n",
 							"shortdesc": "Comma-delimited list of routing tables IDs to add IPv6 static routes to",
 							"type": "string"
 						}

@@ -207,6 +207,7 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader) error {
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv4.host_tables)
 		//
+		// When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 		// The `local` routing table (255) cannot be used.
 		//
 		// ---
@@ -217,6 +218,7 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader) error {
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv6.host_tables)
 		//
+		// When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 		// The `local` routing table (255) cannot be used.
 		//
 		// ---
@@ -652,14 +654,22 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 				return util.SplitNTrimSpace(v, ",", -1, true)
 			}
 
+			// The VRF table always gets the routes, keep them out of the main table unless asked for.
+			inVRF := d.config["vrf"] != ""
+
 			// Legacy – single key: include it plus 254.
 			v = d.config[fmt.Sprintf("%s.host_table", keyPrefix)]
 			if v != "" {
-				if v == "254" {
-					return []string{"254"} // user asked for main only
+				if v == "254" || inVRF {
+					return []string{v} // user asked for main only, or custom + VRF
 				}
 
 				return []string{v, "254"} // custom + main
+			}
+
+			// Default – VRF only.
+			if inVRF {
+				return nil
 			}
 
 			// Default – main only.
