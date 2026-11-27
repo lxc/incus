@@ -1014,6 +1014,8 @@ func canAccessNetwork(s *state.State, r *http.Request, projectName string, reqPr
 		return false, nil
 	}
 
+	var userHasProjectPermission auth.PermissionChecker
+
 	// Check for basic access.
 	if managed {
 		userHasPermission, err := s.Authorizer.GetPermissionChecker(r.Context(), r, auth.EntitlementCanView, auth.ObjectTypeNetwork)
@@ -1033,11 +1035,21 @@ func canAccessNetwork(s *state.State, r *http.Request, projectName string, reqPr
 		if !userHasResourcesPermission(auth.ObjectServer()) {
 			return false, nil
 		}
+
+		userHasProjectPermission, err = s.Authorizer.GetPermissionChecker(r.Context(), r, auth.EntitlementCanView, auth.ObjectTypeProject)
+		if err != nil {
+			return false, err
+		}
 	}
 
 	// Check if a project using that network allows access to it.
 	for _, reqProject := range reqProjects {
 		if project.NetworkProjectForNameFromRecord(reqProject, networkName) != projectName {
+			continue
+		}
+
+		// Host interfaces are only shown through a project the user can view.
+		if userHasProjectPermission != nil && !userHasProjectPermission(auth.ObjectProject(reqProject.Name)) {
 			continue
 		}
 
