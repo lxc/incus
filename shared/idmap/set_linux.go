@@ -119,7 +119,7 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 		ino uint64
 	}
 
-	hardLinks := []inode{}
+	hardLinks := map[inode]struct{}{}
 	convert := func(f *os.File, fi os.FileInfo) error {
 		p := f.Name()
 		fd := int(f.Fd())
@@ -135,11 +135,13 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 
 		if stat.Nlink >= 2 {
 			ino := inode{dev: uint64(stat.Dev), ino: stat.Ino}
-			if slices.Contains(hardLinks, ino) {
+
+			_, found := hardLinks[ino]
+			if found {
 				return nil
 			}
 
-			hardLinks = append(hardLinks, ino)
+			hardLinks[ino] = struct{}{}
 		}
 
 		uid := int64(stat.Uid)
