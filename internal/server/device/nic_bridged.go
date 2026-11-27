@@ -2426,13 +2426,19 @@ func (d *nicBridged) Register() error {
 	// Determine the bridge name (parent is set for unmanaged, network for managed).
 	bridgeName := d.bridgeName()
 
-	// Re-attach the host-side veth to its bridge if it has become orphaned.
-	networkVethFillFromVolatile(d.config, d.volatileGet())
-	hostName := d.config["host_name"]
+	// Re-attach the host-side veth recorded by Start to its bridge if it has become orphaned.
+	hostName := d.volatileGet()["host_name"]
 
-	if bridgeName != "" && hostName != "" && network.InterfaceExists(bridgeName) && network.InterfaceExists(hostName) {
+	if bridgeName != "" && hostName != "" && util.IsTrueOrEmpty(d.config["attached"]) && network.InterfaceExists(bridgeName) && network.InterfaceExists(hostName) {
+		// Start creates a veth pair for containers and a tap for VMs.
+		hostKind := "veth"
+		if d.inst.Type() == instancetype.VM {
+			hostKind = "tuntap"
+		}
+
+		// Leave alone anything that has since taken over the name or is attached elsewhere.
 		linkInfo, err := ip.LinkByName(hostName)
-		if err == nil && linkInfo.Master != bridgeName {
+		if err == nil && linkInfo.Kind == hostKind && linkInfo.Master == "" {
 			// Re-apply disable_ipv6 before re-attaching to prevent RA processing on the bridge.
 			err = localUtil.SysctlSet(fmt.Sprintf("net/ipv6/conf/%s/disable_ipv6", hostName), "1")
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
