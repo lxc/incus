@@ -7086,6 +7086,16 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 		delete(newConfig, "volatile.idmap.next")
 	}
 
+	// Update the database before notifying the instances, as the storage has already been changed.
+	if len(changedConfig) != 0 || newDesc != curVol.Description {
+		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			return tx.UpdateStoragePoolVolume(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, newConfig)
+		})
+		if err != nil {
+			return err
+		}
+	}
+
 	// Notify instances of disk size changes as needed.
 	newSize, ok := changedConfig["size"]
 	if ok && newSize != "" && contentType == drivers.ContentTypeBlock {
@@ -7177,16 +7187,6 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 			if err != nil {
 				return err
 			}
-		}
-	}
-
-	// Update the database if something changed.
-	if len(changedConfig) != 0 || newDesc != curVol.Description {
-		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return tx.UpdateStoragePoolVolume(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, newConfig)
-		})
-		if err != nil {
-			return err
 		}
 	}
 
