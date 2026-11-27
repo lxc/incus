@@ -120,8 +120,8 @@ func storagePoolVolumeUpdateInstance(s *state.State, projectName string, instNam
 	return inst.Update(args, false)
 }
 
-// storagePoolVolumeUsedByGet returns a list of URL resources that use the volume.
-func storagePoolVolumeUsedByGet(s *state.State, requestProjectName string, poolName string, vol *db.StorageVolume) ([]string, error) {
+// storagePoolVolumeUsedByGet returns a list of URL resources that use the volume (share volumeUsers across a list).
+func storagePoolVolumeUsedByGet(ctx context.Context, s *state.State, requestProjectName string, poolName string, vol *db.StorageVolume, volumeUsers *storagePools.CustomVolumeUsers) ([]string, error) {
 	// Handle instance volumes.
 	if vol.Type == db.StoragePoolVolumeTypeNameContainer || vol.Type == db.StoragePoolVolumeTypeNameVM {
 		volName, snapName, isSnap := api.GetParentAndSnapshotName(vol.Name)
@@ -153,26 +153,20 @@ func storagePoolVolumeUsedByGet(s *state.State, requestProjectName string, poolN
 		return []string{api.NewURL().Path(version.APIVersion).Target(vol.Location).Fragment(frag).String()}, nil
 	}
 
-	// Look for instances using this volume.
-	volumeUsedBy := []string{}
-
-	// Pass false to expandDevices, as we only want to see instances directly using a volume, rather than their
-	// profiles using a volume.
-	err = storagePools.VolumeUsedByInstanceDevices(s, poolName, vol.Project, &vol.StorageVolume, false, func(inst db.InstanceArgs, p api.Project, usedByDevices []string) error {
-		volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).String())
-		return nil
-	})
+	// Look for direct users in the volume's own project (the request project may be empty or a non-storage one).
+	instances, profiles, err := volumeUsers.UsedBy(ctx, poolName, vol.Project, &vol.StorageVolume)
 	if err != nil {
 		return []string{}, err
 	}
 
-	// Match profiles against the volume's own project, the request project may be empty or a non-storage one.
-	err = storagePools.VolumeUsedByProfileDevices(s, poolName, vol.Project, &vol.StorageVolume, func(profileID int64, profile api.Profile, p api.Project, usedByDevices []string) error {
-		volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(p.Name).String())
-		return nil
-	})
-	if err != nil {
-		return []string{}, err
+	volumeUsedBy := make([]string, 0, len(instances)+len(profiles))
+
+	for _, inst := range instances {
+		volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).String())
+	}
+
+	for _, profile := range profiles {
+		volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(profile.Project).String())
 	}
 
 	return volumeUsedBy, nil
