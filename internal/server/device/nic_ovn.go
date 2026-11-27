@@ -338,7 +338,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader) error {
 	}
 
 	// The NIC's network may be a non-default project, so lookup project and get network's project name.
-	networkProjectName, _, err := project.NetworkProject(d.state.DB.Cluster, instConf.Project().Name)
+	networkProjectName, instProject, err := project.NetworkProject(d.state.DB.Cluster, instConf.Project().Name)
 	if err != nil {
 		return fmt.Errorf("Failed loading network project name: %w", err)
 	}
@@ -536,6 +536,20 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader) error {
 		err = d.network.InstanceDevicePortValidateExternalRoutes(instConf.Project(), d.inst, d.name, externalRoutes)
 		if err != nil {
 			return err
+		}
+	}
+
+	// Routes not validated against an uplink are reserved to projects owning the network (and its logical router).
+	if util.IsTrue(instProject.Config["restricted"]) && instProject.Name != networkProjectName {
+		routeKeys := []string{"ipv4.routes", "ipv6.routes"}
+		if d.network.Config()["network"] == "none" {
+			routeKeys = append(routeKeys, "ipv4.routes.external", "ipv6.routes.external")
+		}
+
+		for _, k := range routeKeys {
+			if d.config[k] != "" {
+				return fmt.Errorf("Cannot use %q in a restricted project on a network from another project", k)
+			}
 		}
 	}
 
