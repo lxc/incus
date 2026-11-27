@@ -2,12 +2,12 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/lxc/incus/v7/internal/server/cluster"
 	"github.com/lxc/incus/v7/internal/server/cluster/request"
@@ -208,62 +208,235 @@ func (n *evpn) Create(clientType request.ClientType) error {
 	return n.allocateVLAN()
 }
 
-// runBridge runs a bridge command, ignoring an error that only says the entry is already in the wanted state.
-func runBridge(ignore string, args ...string) error {
+// runBridge runs a bridge command.
+func runBridge(args ...string) error {
 	_, err := subprocess.RunCommand("bridge", args...)
-	if err != nil && (ignore == "" || !strings.Contains(err.Error(), ignore)) {
+
+	return err
+}
+
+// vxlanState is what the kernel has on a VTEP's VXLAN device: the VLANs on the port, the VLAN to VNI mappings
+// and the VNIs.
+type vxlanState struct {
+	vlans    map[int64]bool
+	mappings map[int64]int64
+	vnis     map[int64]bool
+}
+
+// mappedVLAN returns the VLAN mapped to a VNI, or 0.
+func (s vxlanState) mappedVLAN(vni int64) int64 {
+	for vlan, id := range s.mappings {
+		if id == vni {
+			return vlan
+		}
+	}
+
+	return 0
+}
+
+// bridgeJSON runs a bridge command with JSON output for a device and decodes the entry of that device.
+func bridgeJSON(dev string, out any, args ...string) error {
+	stdout, err := subprocess.RunCommand("bridge", append(append([]string{"-j"}, args...), "dev", dev)...)
+	if err != nil {
 		return err
 	}
 
-	return nil
+	return json.Unmarshal([]byte(stdout), out)
 }
 
-// apply adds the VLAN, its VNI mapping and the VNI to the VTEP's VXLAN device.
+// loadVXLANState reads the VLANs, the VLAN to VNI mappings and the VNIs of a VXLAN device. iproute2 prints a run
+// of consecutive entries as one entry with an end.
+func loadVXLANState(dev string) (*vxlanState, error) {
+	ret := &vxlanState{vlans: map[int64]bool{}, mappings: map[int64]int64{}, vnis: map[int64]bool{}}
+
+	var vlans []struct {
+		Vlans []struct {
+			VLAN    int64 `json:"vlan"`
+			VLANEnd int64 `json:"vlanEnd"`
+		} `json:"vlans"`
+	}
+
+	err := bridgeJSON(dev, &vlans, "vlan", "show")
+	if err != nil {
+		return nil, fmt.Errorf("Failed reading the VLANs of %q: %w", dev, err)
+	}
+
+	for _, entry := range vlans {
+		for _, v := range entry.Vlans {
+			for vlan := v.VLAN; vlan <= max(v.VLAN, v.VLANEnd); vlan++ {
+				ret.vlans[vlan] = true
+			}
+		}
+	}
+
+	var tunnels []struct {
+		Tunnels []struct {
+			VLAN     int64 `json:"vlan"`
+			VLANEnd  int64 `json:"vlanEnd"`
+			TunID    int64 `json:"tunid"`
+			TunIDEnd int64 `json:"tunidEnd"`
+		} `json:"tunnels"`
+	}
+
+	err = bridgeJSON(dev, &tunnels, "vlan", "tunnelshow")
+	if err != nil {
+		return nil, fmt.Errorf("Failed reading the VLAN to VNI mappings of %q: %w", dev, err)
+	}
+
+	for _, entry := range tunnels {
+		for _, t := range entry.Tunnels {
+			for i := int64(0); t.VLAN+i <= max(t.VLAN, t.VLANEnd); i++ {
+				ret.mappings[t.VLAN+i] = t.TunID + i
+			}
+		}
+	}
+
+	var vnis []struct {
+		VNIs []struct {
+			VNI    int64 `json:"vni"`
+			VNIEnd int64 `json:"vniEnd"`
+		} `json:"vnis"`
+	}
+
+	err = bridgeJSON(dev, &vnis, "vni", "show")
+	if err != nil {
+		return nil, fmt.Errorf("Failed reading the VNIs of %q: %w", dev, err)
+	}
+
+	for _, entry := range vnis {
+		for _, v := range entry.VNIs {
+			for vni := v.VNI; vni <= max(v.VNI, v.VNIEnd); vni++ {
+				ret.vnis[vni] = true
+			}
+		}
+	}
+
+	return ret, nil
+}
+
+// vlanVNI returns the VLAN and the VNI of a network config as numbers.
+func vlanVNI(config map[string]string) (int64, int64, error) {
+	if config["vxlan.vlan"] == "" {
+		return 0, 0, errors.New("No VLAN allocated yet")
+	}
+
+	vlan, err := strconv.ParseInt(config["vxlan.vlan"], 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("Invalid VLAN %q: %w", config["vxlan.vlan"], err)
+	}
+
+	vni, err := strconv.ParseInt(config["vxlan.vni"], 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("Invalid VNI %q: %w", config["vxlan.vni"], err)
+	}
+
+	return vlan, vni, nil
+}
+
+// apply adds the VNI, the VLAN and its VNI mapping to the VTEP's VXLAN device. A mapping that is already there
+// (after a restart of Incus) is kept. A VLAN or VNI mapped to something else is refused, and on failure what
+// apply added is removed again.
 func (n *evpn) apply(config map[string]string) error {
 	dev := vtepDeviceName(config["network"])
 	if !InterfaceExists(dev) {
 		return fmt.Errorf("VTEP %q isn't started on this member", config["network"])
 	}
 
-	if config["vxlan.vlan"] == "" {
-		return errors.New("No VLAN allocated yet")
+	vlan, vni, err := vlanVNI(config)
+	if err != nil {
+		return err
 	}
 
-	err := runBridge("File exists", "vni", "add", "dev", dev, "vni", config["vxlan.vni"])
+	state, err := loadVXLANState(dev)
 	if err != nil {
-		return fmt.Errorf("Failed adding VNI %s: %w", config["vxlan.vni"], err)
+		return err
 	}
 
-	err = runBridge("", "vlan", "add", "dev", dev, "vid", config["vxlan.vlan"])
-	if err != nil {
-		return fmt.Errorf("Failed adding VLAN %s: %w", config["vxlan.vlan"], err)
+	mapped, ok := state.mappings[vlan]
+	if ok && mapped == vni {
+		return nil
 	}
 
-	// An existing mapping (after a restart of Incus) is reported as "File exists".
-	err = runBridge("File exists", "vlan", "add", "dev", dev, "vid", config["vxlan.vlan"], "tunnel_info", "id", config["vxlan.vni"])
-	if err != nil {
-		return fmt.Errorf("Failed mapping VLAN %s to VNI %s: %w", config["vxlan.vlan"], config["vxlan.vni"], err)
+	if ok {
+		return fmt.Errorf("VLAN %d on %q is already mapped to VNI %d", vlan, dev, mapped)
 	}
+
+	other := state.mappedVLAN(vni)
+	if other != 0 {
+		return fmt.Errorf("VNI %d on %q is already mapped to VLAN %d", vni, dev, other)
+	}
+
+	reverter := revert.New()
+	defer reverter.Fail()
+
+	if !state.vnis[vni] {
+		err = runBridge("vni", "add", "dev", dev, "vni", config["vxlan.vni"])
+		if err != nil {
+			return fmt.Errorf("Failed adding VNI %d: %w", vni, err)
+		}
+
+		reverter.Add(func() { _ = runBridge("vni", "delete", "dev", dev, "vni", config["vxlan.vni"]) })
+	}
+
+	if !state.vlans[vlan] {
+		err = runBridge("vlan", "add", "dev", dev, "vid", config["vxlan.vlan"])
+		if err != nil {
+			return fmt.Errorf("Failed adding VLAN %d: %w", vlan, err)
+		}
+
+		reverter.Add(func() { _ = runBridge("vlan", "del", "dev", dev, "vid", config["vxlan.vlan"]) })
+	}
+
+	err = runBridge("vlan", "add", "dev", dev, "vid", config["vxlan.vlan"], "tunnel_info", "id", config["vxlan.vni"])
+	if err != nil {
+		return fmt.Errorf("Failed mapping VLAN %d to VNI %d: %w", vlan, vni, err)
+	}
+
+	reverter.Success()
 
 	return nil
 }
 
-// remove removes the VLAN and the VNI from the VTEP's VXLAN device.
+// remove removes the network's VLAN and VNI from the VTEP's VXLAN device. It only removes a VLAN mapped to the
+// network's VNI, and the VNI when no other VLAN uses it, so a network whose create failed half way or never
+// reached this member can always be removed, and something else's entries are left alone.
 func (n *evpn) remove(config map[string]string) error {
 	dev := vtepDeviceName(config["network"])
 	if !InterfaceExists(dev) || config["vxlan.vlan"] == "" {
 		return nil
 	}
 
-	err := runBridge("", "vlan", "del", "dev", dev, "vid", config["vxlan.vlan"])
+	vlan, vni, err := vlanVNI(config)
 	if err != nil {
-		return fmt.Errorf("Failed removing VLAN %s: %w", config["vxlan.vlan"], err)
+		return err
 	}
 
-	// "delete" in full: iproute2 before 6.x (Ubuntu 24.04) doesn't take "del" for VNIs.
-	err = runBridge("", "vni", "delete", "dev", dev, "vni", config["vxlan.vni"])
+	state, err := loadVXLANState(dev)
 	if err != nil {
-		return fmt.Errorf("Failed removing VNI %s: %w", config["vxlan.vni"], err)
+		return err
+	}
+
+	mapped, ok := state.mappings[vlan]
+	if ok && mapped != vni {
+		n.logger.Warn("Not removing a VLAN mapped to another VNI", logger.Ctx{"vlan": vlan, "vni": mapped})
+	} else if ok || state.vlans[vlan] {
+		err = runBridge("vlan", "del", "dev", dev, "vid", config["vxlan.vlan"])
+		if err != nil {
+			return fmt.Errorf("Failed removing VLAN %d: %w", vlan, err)
+		}
+
+		delete(state.mappings, vlan)
+	}
+
+	other := state.mappedVLAN(vni)
+	if other != 0 {
+		n.logger.Warn("Not removing a VNI mapped to another VLAN", logger.Ctx{"vni": vni, "vlan": other})
+	} else if state.vnis[vni] {
+		// "delete" in full: iproute2 before 6.x (Ubuntu 24.04) doesn't take "del" for VNIs.
+		err = runBridge("vni", "delete", "dev", dev, "vni", config["vxlan.vni"])
+		if err != nil {
+			return fmt.Errorf("Failed removing VNI %d: %w", vni, err)
+		}
 	}
 
 	return nil
@@ -352,6 +525,8 @@ func (n *evpn) Update(newNetwork api.NetworkPut, targetNode string, clientType r
 		if err != nil {
 			return err
 		}
+
+		reverter.Add(func() { _ = n.apply(oldNetwork.Config) })
 
 		err = n.apply(newNetwork.Config)
 		if err != nil {
