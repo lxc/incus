@@ -16238,6 +16238,9 @@ func (d *qemu) ConnectNBD(diskName string, volSize int64, writable bool) (net.Co
 	return nbdConn, cleanup, nil
 }
 
+// nbdSessionMaxConnections bounds an NBD session (QEMU buffers up to 512MiB of reads per connection).
+const nbdSessionMaxConnections = 16
+
 // nbdSession tracks a running NBD session and its active connections.
 type nbdSession struct {
 	connections int
@@ -16305,6 +16308,11 @@ func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
 		if session == nil {
 			nbdSessionsMu.Unlock()
 			return nil, nil, api.StatusErrorf(http.StatusBadRequest, "No NBD session is currently active")
+		}
+
+		if session.connections >= nbdSessionMaxConnections {
+			nbdSessionsMu.Unlock()
+			return nil, nil, api.StatusErrorf(http.StatusConflict, "Too many connections to the NBD session")
 		}
 
 		conn, err := net.Dial("unix", d.nbdPath())
@@ -16398,7 +16406,8 @@ func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
 		}
 	}
 
-	nbdConn, err := monitor.NBDServerStart(d.nbdPath(), 0)
+	// Have QEMU enforce the connection limit too.
+	nbdConn, err := monitor.NBDServerStart(d.nbdPath(), nbdSessionMaxConnections)
 	if err != nil {
 		return nil, nil, fmt.Errorf("Failed starting NBD server: %w", err)
 	}
