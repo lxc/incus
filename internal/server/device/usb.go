@@ -146,6 +146,8 @@ func (d *usb) Register() error {
 	// Extract variables needed to run the event hook so that the reference to this device
 	// struct is not needed to be kept in memory.
 	devicesPath := d.inst.DevicesPath()
+	projectName := d.inst.Project().Name
+	instanceName := d.inst.Name()
 	devConfig := d.config
 	deviceName := d.name
 	state := d.state
@@ -154,6 +156,14 @@ func (d *usb) Register() error {
 	f := func(e USBEvent) (*deviceConfig.RunConfig, error) {
 		if !usbIsOurDevice(devConfig, &e) || !util.IsTrueOrEmpty(devConfig["attached"]) {
 			return nil, nil
+		}
+
+		// A handler can outlive its device, so check that the instance still has it before adding anything.
+		if e.Action != "remove" {
+			err := instanceCheckDevice(state, projectName, instanceName, deviceName, devConfig["type"])
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		runConf := deviceConfig.RunConfig{}

@@ -1,9 +1,12 @@
 package device
 
 import (
+	"errors"
 	"slices"
 
+	"github.com/lxc/incus/v6/internal/server/instance"
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
+	"github.com/lxc/incus/v6/internal/server/state"
 )
 
 // instanceSupported is a helper function to check instance type is supported for validation.
@@ -15,4 +18,18 @@ func instanceSupported(instType instancetype.Type, supportedTypes ...instancetyp
 	}
 
 	return slices.Contains(supportedTypes, instType)
+}
+
+// instanceCheckDevice checks that the instance currently has a device of that name and type.
+func instanceCheckDevice(s *state.State, projectName string, instanceName string, deviceName string, devType string) error {
+	inst, err := instance.LoadByProjectAndName(s, projectName, instanceName)
+	if err != nil {
+		return err
+	}
+
+	if inst.ExpandedDevices()[deviceName]["type"] != devType {
+		return errors.New("Instance no longer has the device")
+	}
+
+	return nil
 }
