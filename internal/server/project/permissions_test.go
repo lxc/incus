@@ -511,3 +511,54 @@ func TestAllowInstanceUpdate_NameReused(t *testing.T) {
 	err = project.AllowInstanceUpdate(tx, "p1", "v1", ids["c1"], req)
 	assert.True(t, api.StatusErrorCheck(err, http.StatusConflict))
 }
+
+// The space budget takes both the project-wide and the pool-specific disk limits into account.
+func TestGetSpaceBudget_PoolLimits(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	remoteDriverNames := db.StorageRemoteDriverNames
+	db.StorageRemoteDriverNames = func() []string { return nil }
+	defer func() { db.StorageRemoteDriverNames = remoteDriverNames }()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	poolID, err := tx.CreateStoragePool(ctx, "fast", "", "dir", nil)
+	require.NoError(t, err)
+
+	_, err = tx.CreateStoragePool(ctx, "slow", "", "dir", nil)
+	require.NoError(t, err)
+
+	_, err = tx.CreateStoragePoolVolume(ctx, "p1", "v1", "", db.StoragePoolVolumeTypeCustom, poolID, map[string]string{"size": "5B"}, db.StoragePoolVolumeContentTypeFS, time.Now())
+	require.NoError(t, err)
+
+	// Get the budget without a pool and for each of the two pools.
+	budgets := func(config map[string]string) []int64 {
+		err := cluster.UpdateConfig(ctx, tx.Tx(), "projects", "project", int(id), config)
+		require.NoError(t, err)
+
+		result := []int64{}
+		for _, poolName := range []string{"", "fast", "slow"} {
+			budget, err := project.GetSpaceBudget(tx, "p1", poolName)
+			require.NoError(t, err)
+
+			result = append(result, budget)
+		}
+
+		return result
+	}
+
+	assert.Equal(t, []int64{-1, -1, -1}, budgets(map[string]string{"limits.instances": "5"}))
+	assert.Equal(t, []int64{25, 25, 25}, budgets(map[string]string{"limits.disk": "30B"}))
+	assert.Equal(t, []int64{-1, 15, -1}, budgets(map[string]string{"limits.disk.pool.fast": "20B"}))
+	assert.Equal(t, []int64{50, 15, 50}, budgets(map[string]string{"limits.disk.pool.fast": "20B", "limits.disk.pool.slow": "50B"}))
+	assert.Equal(t, []int64{25, 15, 25}, budgets(map[string]string{"limits.disk": "30B", "limits.disk.pool.fast": "20B", "limits.disk.pool.slow": "50B"}))
+	assert.Equal(t, []int64{15, 15, 0}, budgets(map[string]string{"limits.disk.pool.fast": "20B", "limits.disk.pool.slow": "0"}))
+	assert.Equal(t, []int64{15, 15, 0}, budgets(map[string]string{"limits.disk.pool.fast": "20B", "restricted": "true", "restricted.storage-pools.access": "fast"}))
+
+	// A pool that doesn't exist has no budget.
+	_, err = project.GetSpaceBudget(tx, "p1", "missing")
+	assert.True(t, api.StatusErrorCheck(err, http.StatusNotFound))
+}

@@ -50,7 +50,7 @@ func backupQuotaWriter(s *state.State, projectName string, f io.WriteCloser) (io
 	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		var err error
 
-		budget, err = project.GetSpaceBudget(tx, projectName)
+		budget, err = project.GetSpaceBudget(tx, projectName, "")
 
 		return err
 	})
