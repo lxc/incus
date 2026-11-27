@@ -925,6 +925,20 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			return fmt.Errorf("Optimized backup storage driver %q differs from the target storage pool driver %q", bInfo.Backend, pool.Driver().Info().Name)
 		}
 
+		// Check that the instance name isn't already in use before touching storage.
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			_, err := tx.GetInstanceID(ctx, bInfo.Project, bInfo.Name)
+
+			return err
+		})
+		if err != nil && !response.IsNotFoundError(err) {
+			return err
+		}
+
+		if err == nil {
+			return fmt.Errorf("Instance %q already exists", bInfo.Name)
+		}
+
 		// Dump tarball to storage. Because the backup file is unpacked and restored onto the storage
 		// device before the instance is created in the database it is necessary to return two functions;
 		// a post hook that can be run once the instance has been created in the database to run any
