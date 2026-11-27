@@ -376,9 +376,10 @@ func restoreClusterMember(d *Daemon, r *http.Request, skipInstances bool) respon
 			})
 		}
 
-		err = group.Wait()
-		if err != nil {
-			return fmt.Errorf("Failed to restore instances: %w", err)
+		// Instances that can't be restored get reported at the end, they don't keep the member out of service.
+		restoreErr := group.Wait()
+		if restoreErr != nil {
+			restoreErr = fmt.Errorf("Failed to restore instances: %w", restoreErr)
 		}
 
 		// Set node status to CREATED.
@@ -391,7 +392,7 @@ func restoreClusterMember(d *Daemon, r *http.Request, skipInstances bool) respon
 
 		s.Events.SendLifecycle(api.ProjectDefaultName, lifecycle.ClusterMemberRestored.Event(originName, op.Requestor(), nil))
 
-		return nil
+		return restoreErr
 	}
 
 	op, err := operations.OperationCreate(s, "", operations.OperationClassTask, operationtype.ClusterMemberRestore, nil, nil, run, nil, nil, r)

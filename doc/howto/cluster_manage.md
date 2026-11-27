@@ -75,6 +75,8 @@ Instances are shut down cleanly, respecting the `boot.host_shutdown_timeout` con
 
 When the evacuated server is available again, use the [`incus cluster restore`](incus_cluster_restore.md) command to move the server back into a normal running state.
 This command also moves the evacuated instances back from the servers that were temporarily holding them.
+If some instances can't be restored, the command reports them but the server still returns to a normal running state.
+Run the command again once the issue is resolved to move the remaining instances back.
 
 (cluster-automatic-evacuation)=
 ### Cluster healing
