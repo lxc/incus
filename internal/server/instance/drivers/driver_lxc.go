@@ -7280,10 +7280,22 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 					return nil
 				}
 
-				// Open the existing file
-				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
+				// Open the existing file (without blocking on a FIFO).
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC|unix.O_NONBLOCK, 0)
 				if err != nil {
 					return fmt.Errorf("Failed to create template file: %w", err)
+				}
+
+				// Only write to regular files.
+				targetInfo, err := w.Stat()
+				if err != nil {
+					_ = w.Close()
+					return fmt.Errorf("Failed to check template file: %w", err)
+				}
+
+				if !targetInfo.Mode().IsRegular() {
+					_ = w.Close()
+					return fmt.Errorf("Template target %q isn't a regular file", tplPath)
 				}
 			} else {
 				// UID and GID
