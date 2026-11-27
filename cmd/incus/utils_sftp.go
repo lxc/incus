@@ -26,7 +26,8 @@ import (
 )
 
 // sftpSetOwnerMode applies the ownership and mode to a remote path on a best effort basis.
-func sftpSetOwnerMode(sftpConn *sftp.Client, targetPath string, args incus.InstanceFileArgs) error {
+// When the file is open, they are applied to it rather than to whatever the path leads to by then.
+func sftpSetOwnerMode(sftpConn *sftp.Client, file *sftp.File, targetPath string, args incus.InstanceFileArgs) error {
 	// Skip if on Windows.
 	p, err := sftpConn.RealPath("/")
 	if err != nil || p != "/" {
@@ -34,7 +35,13 @@ func sftpSetOwnerMode(sftpConn *sftp.Client, targetPath string, args incus.Insta
 	}
 
 	// Get the current stat information.
-	st, err := sftpConn.Stat(targetPath)
+	var st os.FileInfo
+	if file != nil {
+		st, err = file.Stat()
+	} else {
+		st, err = sftpConn.Stat(targetPath)
+	}
+
 	if err != nil {
 		return err
 	}
@@ -54,7 +61,12 @@ func sftpSetOwnerMode(sftpConn *sftp.Client, targetPath string, args incus.Insta
 			args.GID = int64(fileStat.GID)
 		}
 
-		err = sftpConn.Chown(targetPath, int(args.UID), int(args.GID))
+		if file != nil {
+			err = file.Chown(int(args.UID), int(args.GID))
+		} else {
+			err = sftpConn.Chown(targetPath, int(args.UID), int(args.GID))
+		}
+
 		if err != nil {
 			logger.Infof(i18n.G("Failed to set owner on %s: %v"), targetPath, err)
 		}
@@ -62,7 +74,12 @@ func sftpSetOwnerMode(sftpConn *sftp.Client, targetPath string, args incus.Insta
 
 	// Set mode.
 	if args.Mode >= 0 {
-		err = sftpConn.Chmod(targetPath, fs.FileMode(args.Mode))
+		if file != nil {
+			err = file.Chmod(fs.FileMode(args.Mode))
+		} else {
+			err = sftpConn.Chmod(targetPath, fs.FileMode(args.Mode))
+		}
+
 		if err != nil {
 			logger.Infof(i18n.G("Failed to set mode on %s: %v"), targetPath, err)
 		}
@@ -160,7 +177,17 @@ func sftpPushArgs(args *incus.InstanceFileArgs, fInfo os.FileInfo, archive bool,
 func sftpCreateFile(sftpConn *sftp.Client, targetPath string, args incus.InstanceFileArgs, push bool) error {
 	switch args.Type {
 	case "file":
-		file, err := sftpConn.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+		// Don't create the target of a dangling symlink.
+		flags := os.O_WRONLY | os.O_TRUNC
+
+		fInfo, err := sftpConn.Lstat(targetPath)
+		if err != nil {
+			flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+		}
+
+		symlink := err == nil && fInfo.Mode()&os.ModeSymlink != 0
+
+		file, err := sftpConn.OpenFile(targetPath, flags)
 		if err != nil {
 			return fmt.Errorf(i18n.G("Failed to open target file %q: %w"), targetPath, err)
 		}
@@ -174,7 +201,12 @@ func sftpCreateFile(sftpConn *sftp.Client, targetPath string, args incus.Instanc
 			}
 		}
 
-		err = sftpSetOwnerMode(sftpConn, targetPath, args)
+		// The target of a symlink keeps its ownership and mode.
+		if symlink {
+			return nil
+		}
+
+		err = sftpSetOwnerMode(sftpConn, file, targetPath, args)
 		if err != nil {
 			return err
 		}
@@ -185,7 +217,7 @@ func sftpCreateFile(sftpConn *sftp.Client, targetPath string, args incus.Instanc
 			return err
 		}
 
-		err = sftpSetOwnerMode(sftpConn, targetPath, args)
+		err = sftpSetOwnerMode(sftpConn, nil, targetPath, args)
 		if err != nil {
 			return err
 		}
