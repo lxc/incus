@@ -980,6 +980,12 @@ func (d *common) getStartupSnapNameAndExpiry(inst instance.Instance) (string, *t
 		return "", nil, nil
 	}
 
+	// Skip if the project doesn't allow snapshots (same as the scheduled snapshot task).
+	err := project.AllowSnapshotCreation(&d.project)
+	if err != nil {
+		return "", nil, nil
+	}
+
 	expiry, err := internalInstance.GetExpiry(time.Now(), d.expandedConfig["snapshots.expiry"])
 	if err != nil {
 		return "", nil, err
