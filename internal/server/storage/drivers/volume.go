@@ -27,6 +27,7 @@ import (
 	"github.com/lxc/incus/v7/shared/idmap"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
+	"github.com/lxc/incus/v7/shared/subprocess"
 	"github.com/lxc/incus/v7/shared/units"
 	"github.com/lxc/incus/v7/shared/util"
 )
@@ -856,18 +857,14 @@ func (v Volume) StopForkfile() {
 		unlock()
 	}()
 
-	content, err := os.ReadFile(filepath.Join(v.forkfileRunPath(), "forkfile.pid"))
-	if err != nil {
-		return
-	}
-
-	pid, err := strconv.ParseInt(strings.TrimSpace(string(content)), 10, 64)
+	// Import the process tracking, a bare PID may have been reused.
+	p, err := subprocess.ImportProcess(filepath.Join(v.forkfileRunPath(), "forkfile.yaml"))
 	if err != nil {
 		return
 	}
 
 	// Forcefully kill the running process.
-	_ = unix.Kill(int(pid), unix.SIGKILL)
+	_ = p.Signal(int64(unix.SIGKILL))
 }
 
 // FileSFTPConn returns a connection to the forkfile handler.
@@ -1033,9 +1030,9 @@ func (v Volume) FileSFTPConn(s *state.State) (net.Conn, error) {
 				return fmt.Errorf("Failed to run forkfile: %w: %s", err, strings.TrimSpace(stderr.String()))
 			}
 
-			// Write PID file.
-			pidFile := filepath.Join(v.forkfileRunPath(), "forkfile.pid")
-			err = os.WriteFile(pidFile, fmt.Appendf(nil, "%d\n", forkfile.Process.Pid), 0o600)
+			// Write down our process tracking.
+			pidFile := filepath.Join(v.forkfileRunPath(), "forkfile.yaml")
+			err = subprocess.NewProcessFromPID(forkfile.Path, forkfile.Args[1:], forkfile.Process.Pid).Save(pidFile)
 			if err != nil {
 				_ = forkfile.Process.Kill()
 				_ = forkfile.Wait()
