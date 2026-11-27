@@ -6862,6 +6862,11 @@ func (d *qemu) ensureMetadataImage(rawPath string, devName string, qcow2 bool) (
 			return "", "", fmt.Errorf("Existing metadata image %q is not qcow2", qcow2Path)
 		}
 
+		// A metadata image never has a backing file, refuse one that names any.
+		if imgInfo.BackingFilename != "" {
+			return "", "", fmt.Errorf("Existing metadata image %q has a backing file", qcow2Path)
+		}
+
 		// Get size of disk block device.
 		blockDiskSize, err := rawImageSize(rawPath)
 		if err != nil {
@@ -7591,6 +7596,9 @@ func (d *qemu) addDriveConfig(qemuDev map[string]any, bootIndexes map[string]int
 					}
 
 					blockDev["backing"] = backingBlockDev
+				} else if driveConf.DataFilePath != "" {
+					// Tell QEMU to ignore any backing file named in the metadata image.
+					blockDev["backing"] = nil
 				}
 
 				// If the qcow2 has data-file set, add that file to the FD set and
