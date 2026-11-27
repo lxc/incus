@@ -1153,10 +1153,10 @@ func (d Nftables) buildRemainingRuleParts(rule *ACLRule, ipVersion uint) (string
 
 		if rule.ICMPType != "" {
 			args = append(args, protoName, "type", rule.ICMPType)
+		}
 
-			if rule.ICMPCode != "" {
-				args = append(args, protoName, "code", rule.ICMPCode)
-			}
+		if rule.ICMPCode != "" {
+			args = append(args, protoName, "code", rule.ICMPCode)
 		}
 	}
 
