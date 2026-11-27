@@ -96,12 +96,15 @@ func (s *Server) objectPath(key string) (string, error) {
 		}
 	}
 
-	first, _, _ := strings.Cut(key, "/")
-	if first == uploadsSubdir || strings.HasSuffix(key, metaSuffix) {
+	// Check the name as it ends up on disk (no trailing or repeated slashes).
+	name := filepath.Clean(key)
+
+	first, _, _ := strings.Cut(name, "/")
+	if first == uploadsSubdir || strings.HasSuffix(name, metaSuffix) || strings.HasSuffix(name, metaSuffix+".tmp") {
 		return "", errors.New("Reserved object key")
 	}
 
-	return filepath.Join(s.dataDir(), key), nil
+	return filepath.Join(s.dataDir(), name), nil
 }
 
 func (s *Server) headObject(w http.ResponseWriter, r *http.Request, key string) {
