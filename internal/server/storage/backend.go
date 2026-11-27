@@ -734,72 +734,74 @@ func (b *backend) CreateInstance(inst instance.Instance, op *operations.Operatio
 // that isn't a directory, a regular file or an allowed self-symlink, and returns the removed paths.
 // Removing rather than just reporting neutralizes entries that reach the volume via a path
 // (e.g. snapshot restore) that cannot be cleanly reverted.
+// An entry that can't be handled is reported but doesn't stop the others from being stripped.
 func stripMetadata(instPath string) ([]string, error) {
-	rootfsPath := filepath.Join(instPath, "rootfs")
-
-	var removed []string
-
-	err := filepath.WalkDir(instPath, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// Don't descend into the guest's own root filesystem.
-		if path == rootfsPath && d.IsDir() {
-			return filepath.SkipDir
-		}
-
-		// Remove a top-level "config" or "partial" regular file, which liblxc would load as the
-		// container's configuration. VMs legitimately keep a "config" directory, which is kept below.
-		if d.Type().IsRegular() && (path == filepath.Join(instPath, "config") || path == filepath.Join(instPath, "partial")) {
-			err = os.Remove(path)
-			if err != nil {
-				return err
-			}
-
-			removed = append(removed, path)
-			return nil
-		}
-
-		// Keep directories and regular files.
-		if d.IsDir() || d.Type().IsRegular() {
-			return nil
-		}
-
-		// Keep the self-symlinks Incus itself maintains.
-		if d.Type()&fs.ModeSymlink != 0 {
-			relPath, err := filepath.Rel(instPath, path)
-			if err != nil {
-				return err
-			}
-
-			if relPath == "qemu.nvram" || relPath == "config/lxd-agent" {
-				target, err := os.Readlink(path)
-				if err != nil {
-					return err
-				}
-
-				if !strings.Contains(target, "/") && target != "." && target != ".." {
-					return nil
-				}
-			}
-		}
-
-		// Remove everything else (disallowed symlinks, device nodes, pipes, sockets).
-		err = os.Remove(path)
-		if err != nil {
-			return err
-		}
-
-		removed = append(removed, path)
-
-		return nil
-	})
+	// Access everything relative to the volume so that over-long absolute paths can't get in the way.
+	root, err := os.OpenRoot(instPath)
 	if err != nil {
 		return nil, err
 	}
 
-	return removed, nil
+	defer func() { _ = root.Close() }()
+
+	var removed []string
+	var errs []error
+
+	var strip func(dir string)
+	strip = func(dir string) {
+		f, err := root.Open(dir)
+		if err != nil {
+			errs = append(errs, err)
+			return
+		}
+
+		// Go through whatever could be listed, even on error.
+		entries, err := f.ReadDir(-1)
+		_ = f.Close()
+		if err != nil {
+			errs = append(errs, err)
+		}
+
+		for _, d := range entries {
+			path := filepath.Join(dir, d.Name())
+
+			// Keep directories, but don't descend into the guest's own root filesystem.
+			if d.IsDir() {
+				if path != "rootfs" {
+					strip(path)
+				}
+
+				continue
+			}
+
+			// Keep regular files, except a top-level "config" or "partial" which liblxc would load as
+			// the container's configuration (VMs keep a "config" directory).
+			if d.Type().IsRegular() && path != "config" && path != "partial" {
+				continue
+			}
+
+			// Keep the self-symlinks Incus itself maintains.
+			if d.Type()&fs.ModeSymlink != 0 && (path == "qemu.nvram" || path == "config/lxd-agent") {
+				target, err := root.Readlink(path)
+				if err == nil && !strings.Contains(target, "/") && target != "." && target != ".." {
+					continue
+				}
+			}
+
+			// Remove everything else (disallowed symlinks, device nodes, pipes, sockets).
+			err = root.Remove(path)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+
+			removed = append(removed, filepath.Join(instPath, path))
+		}
+	}
+
+	strip(".")
+
+	return removed, errors.Join(errs...)
 }
 
 // stripInstanceMetadata mounts the instance, strips disallowed metadata entries and errors if any were found.
@@ -1758,6 +1760,9 @@ func (b *backend) RefreshInstance(inst instance.Instance, src instance.Instance,
 			reverter.Add(func() { _ = VolumeDBDelete(b, inst.Project().Name, newSnapshotName, volType) })
 		}
 
+		// A failed refresh can't be reverted, so strip what it left behind.
+		reverter.Add(func() { _ = b.stripInstanceMetadata(inst, op) })
+
 		err = b.driver.RefreshVolume(vol, srcVol, srcSnapVols, allowInconsistent, op)
 		if err != nil {
 			return err
@@ -2295,6 +2300,11 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 				}
 			}
 		}
+	}
+
+	// A failed refresh can't be reverted, so strip what it left behind.
+	if args.Refresh && !isRemoteClusterMove {
+		reverter.Add(func() { _ = b.stripInstanceMetadata(inst, op) })
 	}
 
 	if b.driver.Info().TargetFormat == drivers.BlockVolumeTypeQcow2 && (!b.driver.Info().Remote || args.ClusterMoveSourceName == "" || args.StoragePool != "") {
@@ -3576,13 +3586,6 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 	reverter := revert.New()
 	defer reverter.Fail()
 
-	// Strip unsafe symlinks from restored content on all success paths (a snapshot may hide them and restore can't be reverted).
-	defer func() {
-		if err == nil {
-			err = b.stripInstanceMetadata(inst, op)
-		}
-	}()
-
 	if inst.Type() != src.Type() {
 		return errors.New("Instance types must match")
 	}
@@ -3677,6 +3680,14 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 
 		return nil
 	}
+
+	// Strip unsafe symlinks from restored content, even on failure (a snapshot may hide them and restore can't be reverted).
+	defer func() {
+		stripErr := b.stripInstanceMetadata(inst, op)
+		if err == nil {
+			err = stripErr
+		}
+	}()
 
 	if dbVol.Config["block.type"] == drivers.BlockVolumeTypeQcow2 {
 		snapVol := b.GetVolume(volType, contentType, project.Instance(inst.Project().Name, src.Name()), srcDBVol.Config)
