@@ -307,8 +307,7 @@ func VolumeDBCreate(pool Pool, projectName string, volumeName string, volumeDesc
 			return err
 		}
 
-		// Re-check project limits now that the volume is recorded, so concurrent creations
-		// can't all pass the earlier check.
+		// Re-check project limits and restrictions now that the volume is recorded.
 		if volumeType == drivers.VolumeTypeCustom {
 			return project.CheckLimits(tx, projectName)
 		}

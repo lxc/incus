@@ -9646,7 +9646,7 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 			return err
 		}
 
-		// Re-check the project limits with the new config recorded, concurrent updates each passed on the old one.
+		// Re-check the project limits and restrictions with the new config recorded.
 		return project.CheckLimits(tx, d.project.Name)
 	})
 	if err != nil {
