@@ -116,12 +116,7 @@ func (d *disk) initialCopy(volMountPath string) error {
 	}
 
 	// Record the copy so it never happens again for this volume.
-	poolVolumePut := dbVolume.Writable()
-	poolVolumePut.Config["volatile.initial.copied"] = "true"
-
-	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return tx.UpdateStoragePoolVolume(ctx, storageProjectName, volName, db.StoragePoolVolumeTypeCustom, d.pool.ID(), poolVolumePut.Description, poolVolumePut.Config)
-	})
+	err = d.storagePoolVolumeConfigSet(storageProjectName, volName, db.StoragePoolVolumeTypeCustom, map[string]string{"volatile.initial.copied": "true"})
 	if err != nil {
 		return fmt.Errorf("Failed recording initial copy on volume %q: %w", volName, err)
 	}
