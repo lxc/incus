@@ -1510,6 +1510,7 @@ func (d *btrfs) MigrateVolume(vol Volume, conn io.ReadWriteCloser, volSrcArgs *l
 	}
 
 	if volSrcArgs.Refresh && slices.Contains(volSrcArgs.MigrationType.Features, migration.BTRFSFeatureSubvolumeUUIDs) {
+		offerHeader := migrationHeader
 		migrationHeader = &BTRFSMetaDataHeader{}
 
 		buf, err := io.ReadAll(conn)
@@ -1522,7 +1523,17 @@ func (d *btrfs) MigrateVolume(vol Volume, conn io.ReadWriteCloser, volSrcArgs *l
 			return fmt.Errorf("Failed decoding BTRFS migration header: %w", err)
 		}
 
+		if migrationHeader == nil {
+			return errors.New("Missing BTRFS migration header")
+		}
+
 		err = migrationHeader.validate()
+		if err != nil {
+			return err
+		}
+
+		// The target can only pick from the subvolumes it was offered.
+		err = migrationHeader.validateAgainstOffer(offerHeader)
 		if err != nil {
 			return err
 		}
