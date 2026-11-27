@@ -134,13 +134,13 @@ table {{.family}} {{.namespace}} {
 }
 `))
 
+// nftablesNetACLSetup doesn't flush the acl chain, nftablesNetACLRules replaces its rules atomically.
 var nftablesNetACLSetup = template.Must(template.New("nftablesNetACLSetup").Parse(`
 add table {{.family}} {{.namespace}}
 add chain {{.family}} {{.namespace}} acl{{.chainSeparator}}{{.networkName}}
 add chain {{.family}} {{.namespace}} aclin{{.chainSeparator}}{{.networkName}} {type filter hook input priority filter; policy accept;}
 add chain {{.family}} {{.namespace}} aclout{{.chainSeparator}}{{.networkName}} {type filter hook output priority filter; policy accept;}
 add chain {{.family}} {{.namespace}} aclfwd{{.chainSeparator}}{{.networkName}} {type filter hook forward priority filter; policy accept;}
-flush chain {{.family}} {{.namespace}} acl{{.chainSeparator}}{{.networkName}}
 flush chain {{.family}} {{.namespace}} aclin{{.chainSeparator}}{{.networkName}}
 flush chain {{.family}} {{.namespace}} aclout{{.chainSeparator}}{{.networkName}}
 flush chain {{.family}} {{.namespace}} aclfwd{{.chainSeparator}}{{.networkName}}
