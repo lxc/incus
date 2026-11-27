@@ -16254,19 +16254,23 @@ var (
 // when no connections are left.
 func (d *qemu) releaseNBDSession() {
 	nbdSessionsMu.Lock()
-	defer nbdSessionsMu.Unlock()
 
 	session := nbdSessions[d.id]
 	if session == nil {
+		nbdSessionsMu.Unlock()
 		return
 	}
 
 	session.connections--
 	if session.connections > 0 {
+		nbdSessionsMu.Unlock()
 		return
 	}
 
 	delete(nbdSessions, d.id)
+	nbdSessionsMu.Unlock()
+
+	// Stop without the shared lock as QEMU can be slow to respond.
 	session.stop()
 }
 
