@@ -420,6 +420,9 @@ type FileResponseEntry struct {
 
 	// Optional.
 	Cleanup func()
+
+	// Optional, how long the client gets to retrieve the file (single file responses only).
+	Timeout time.Duration
 }
 
 type fileResponse struct {
@@ -454,6 +457,14 @@ func (r *fileResponse) Render(w http.ResponseWriter) error {
 
 		if r.files[0].Cleanup != nil {
 			defer r.files[0].Cleanup()
+		}
+
+		// Don't let a stalled client hold on to the file.
+		if r.files[0].Timeout > 0 {
+			err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(r.files[0].Timeout))
+			if err != nil {
+				return err
+			}
 		}
 
 		if r.files[0].File != nil {
