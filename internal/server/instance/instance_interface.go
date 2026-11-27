@@ -302,6 +302,7 @@ type MigrateReceiveArgs struct {
 	Refresh               bool
 	RefreshExcludeOlder   bool
 	AllowDependentVolumes bool // Whether the dependent volumes sent by the source may be created.
+	AllowBaseImage        bool // Whether the root volume may be pre-filled from the base image.
 
 	DependentVolumeCreated func(deviceName string) // Called for each dependent volume created.
 }

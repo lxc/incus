@@ -7480,6 +7480,7 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			StoragePool:           args.StoragePool,
 			DependentVolumes:      dependentVolumes,
 			AllowDependentVolumes: args.AllowDependentVolumes,
+			AllowBaseImage:        args.AllowBaseImage,
 
 			DependentVolumeCreated: args.DependentVolumeCreated,
 		}
