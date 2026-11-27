@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -75,6 +76,11 @@ func (c *cmdDaemon) Run(cmd *cobra.Command, args []string) error {
 
 	// Keep track of the socket path we used to successfully connect to the server
 	serverUnixPath := cinfo.SocketPath
+
+	// Without a daemon socket, the lookup returns our own socket.
+	if filepath.Base(serverUnixPath) == "unix.socket.user" {
+		return errors.New("Unable to connect to the daemon: Daemon socket not found")
+	}
 
 	// Validate the configuration.
 	ok, err := serverIsConfigured(client)
