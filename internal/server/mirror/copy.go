@@ -16,6 +16,11 @@ import (
 // CopyFile copies src to dst atomically, leaving holes where src contains zeros.
 // The parent directories are trusted but the file names themselves are never followed.
 func CopyFile(src string, dst string) error {
+	return SeedFile(src, dst, -1)
+}
+
+// SeedFile copies src to dst like CopyFile, refusing a src larger than maxSize (no limit if negative).
+func SeedFile(src string, dst string, maxSize int64) error {
 	srcRoot, err := os.OpenRoot(filepath.Dir(src))
 	if err != nil {
 		return err
@@ -30,37 +35,44 @@ func CopyFile(src string, dst string) error {
 
 	defer func() { _ = dstRoot.Close() }()
 
-	return copyFile(srcRoot, filepath.Base(src), dstRoot, filepath.Base(dst))
+	_, err = copyFile(srcRoot, filepath.Base(src), dstRoot, filepath.Base(dst), maxSize)
+
+	return err
 }
 
 // copyFile copies srcName in srcRoot to dstName in dstRoot atomically, refusing symlinks and special files.
-func copyFile(srcRoot *os.Root, srcName string, dstRoot *os.Root, dstName string) error {
+// It returns the size of the file, refusing one larger than maxSize (no limit if negative).
+func copyFile(srcRoot *os.Root, srcName string, dstRoot *os.Root, dstName string, maxSize int64) (int64, error) {
 	in, err := srcRoot.OpenFile(srcName, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	defer func() { _ = in.Close() }()
 
 	fi, err := in.Stat()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%q is not a regular file", srcName)
+		return 0, fmt.Errorf("%q is not a regular file", srcName)
+	}
+
+	if maxSize >= 0 && fi.Size() > maxSize {
+		return 0, fmt.Errorf("%q exceeds the size limit", srcName)
 	}
 
 	// Never write through a pre-existing entry, whatever it may be.
 	tmp := fmt.Sprintf(".%s.mirror", dstName)
 	err = dstRoot.Remove(tmp)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return 0, err
 	}
 
 	out, err := dstRoot.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	defer func() {
@@ -70,25 +82,30 @@ func copyFile(srcRoot *os.Root, srcName string, dstRoot *os.Root, dstName string
 
 	err = copySparse(in, out, fi.Size())
 	if err != nil {
-		return fmt.Errorf("Failed copying %q: %w", srcName, err)
+		return 0, fmt.Errorf("Failed copying %q: %w", srcName, err)
 	}
 
 	err = out.Truncate(fi.Size())
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	err = out.Sync()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	err = out.Close()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	return dstRoot.Rename(tmp, dstName)
+	err = dstRoot.Rename(tmp, dstName)
+	if err != nil {
+		return 0, err
+	}
+
+	return fi.Size(), nil
 }
 
 // copySparse writes the data regions of in to out, skipping holes and zero-filled blocks.
@@ -155,8 +172,8 @@ func listRegular(root *os.Root, filter func(name string) bool) ([]string, error)
 	return names, nil
 }
 
-// Seed copies the regular files of src accepted by filter into dst.
-func Seed(src string, dst string, filter func(name string) bool) error {
+// Seed copies the regular files of src accepted by filter into dst, refusing more than maxFiles or maxSize bytes.
+func Seed(src string, dst string, filter func(name string) bool, maxFiles int, maxSize int64) error {
 	srcRoot, err := os.OpenRoot(src)
 	if err != nil {
 		return err
@@ -176,11 +193,17 @@ func Seed(src string, dst string, filter func(name string) bool) error {
 		return err
 	}
 
+	if len(names) > maxFiles {
+		return fmt.Errorf("Too many files in %q", src)
+	}
+
 	for _, name := range names {
-		err := copyFile(srcRoot, name, dstRoot, name)
+		size, err := copyFile(srcRoot, name, dstRoot, name, maxSize)
 		if err != nil {
 			return err
 		}
+
+		maxSize -= size
 	}
 
 	return nil

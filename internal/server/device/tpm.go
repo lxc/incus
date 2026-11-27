@@ -50,6 +50,12 @@ func tpmStateFile(name string) bool {
 	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "TMP")
 }
 
+// Limits on the state loaded into the run path (usually a tmpfs), well above what swtpm writes.
+const (
+	tpmStateMaxFiles = 64
+	tpmStateMaxSize  = 4 * 1024 * 1024
+)
+
 type tpm struct {
 	deviceCommon
 }
@@ -567,7 +573,7 @@ func (d *tpm) startVM() (*deviceConfig.RunConfig, error) {
 
 	reverter.Add(func() { _ = os.RemoveAll(runPath) })
 
-	err = mirror.Seed(tpmDevPath, runPath, tpmStateFile)
+	err = mirror.Seed(tpmDevPath, runPath, tpmStateFile, tpmStateMaxFiles, tpmStateMaxSize)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to load TPM state for device %q: %w", d.name, err)
 	}
