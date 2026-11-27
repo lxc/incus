@@ -249,7 +249,7 @@ func (d *unixHotplug) postStop() error {
 	return nil
 }
 
-// loadUnixDevice scans the host machine for unix devices with matching product/vendor ids
+// loadUnixDevice scans the host machine for unix devices with matching product/vendor ids and PCI address
 // and returns the first matching device with the subsystem type char or block.
 func (d *unixHotplug) loadUnixDevice() *udev.Device {
 	// Find device if exists
@@ -267,13 +267,6 @@ func (d *unixHotplug) loadUnixDevice() *udev.Device {
 		err := e.AddMatchProperty("ID_MODEL_ID", d.config["productid"])
 		if err != nil {
 			logger.Warn("Failed to add property to device", logger.Ctx{"property_name": "ID_MODEL_ID", "property_value": d.config["productid"], "err": err})
-		}
-	}
-
-	if d.config["pci"] != "" {
-		err := e.AddMatchProperty("ID_PCI_ID", d.config["pci"])
-		if err != nil {
-			logger.Warn("Failed to add property to device", logger.Ctx{"property_name": "ID_PCI_ID", "property_value": d.config["pci"], "err": err})
 		}
 	}
 
@@ -300,7 +293,18 @@ func (d *unixHotplug) loadUnixDevice() *udev.Device {
 			continue
 		}
 
-		if !strings.HasPrefix(device.Subsystem(), "usb") {
+		if strings.HasPrefix(device.Subsystem(), "usb") {
+			continue
+		}
+
+		// The enumerator returns devices matching any one property, so check all the filters here.
+		event := UnixHotplugEvent{
+			Vendor:  device.PropertyValue("ID_VENDOR_ID"),
+			Product: device.PropertyValue("ID_MODEL_ID"),
+			PCI:     UnixHotplugPCIAddress(device.Devpath()),
+		}
+
+		if unixHotplugIsOurDevice(d.config, &event) {
 			return device
 		}
 	}
