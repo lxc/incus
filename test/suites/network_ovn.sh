@@ -2194,6 +2194,13 @@ test_network_ovn_acl() {
     incus network acl rule add ingress-ping ingress action=allow protocol=icmp4
     incus network acl rule add ingress-ping ingress action=allow protocol=icmp6
 
+    # Allow egress ping within the network and check c1's default ingress rule still blocks it.
+    incus network acl rule add incusbr0-ping egress action=allow protocol=icmp4 destination=10.10.11.0/24
+    incus network acl rule add incusbr0-ping egress action=allow protocol=icmp6 destination=fd42:4242:4242:1011::/64
+    sleep 2
+    ! incus exec c2 -- ping -c1 -w5 -4 10.10.11.2 || false
+    ! incus exec c2 -- ping -c1 -w5 -6 fd42:4242:4242:1011::2 || false
+
     # Expect 7 Incus related port group to exist as new ACL not assigned to anything yet.
     ovn-nbctl --bare --column=name --format=csv find port_group | grep -c incus | grep 7
 
@@ -2290,21 +2297,22 @@ test_network_ovn_acl() {
     incus exec c1 -- ping -c1 -w5 -4 10.10.10.1
     ! incus exec c1 -- ping -c1 -w5 -4 c2.incus || false
 
-    # Allow egress internal pings and test works (using deprecated subject).
-    incus network acl rule add icmp egress destination='#internal' action=allow protocol=icmp4
-    incus exec c1 -- ping -c1 -w5 -4 c2.incus
-    incus network acl rule remove icmp egress destination='#internal' action=allow protocol=icmp4
-
-    # Allow egress internal pings and test works (using current subject).
+    # Allow egress internal pings and test still blocked by c2's default ingress rule.
     incus network acl rule add icmp egress destination='@internal' action=allow protocol=icmp4
-    incus exec c1 -- ping -c1 -w5 -4 c2.incus
-
-    incus network acl rule remove icmp egress destination='@internal' action=allow protocol=icmp4
     ! incus exec c1 -- ping -c1 -w5 -4 c2.incus || false
 
-    # Allow ingress internal pings and test works.
+    # Allow ingress internal pings too and test works.
     incus network acl rule add icmp ingress source='@internal' action=allow protocol=icmp4
-    incus exec c1 -- ping -c1 -w5 -4 c2.incus
+    network_ovn_wait_ping c1 -- ping -c1 -w5 -4 c2.incus
+
+    # Test ingress rule alone is blocked by c1's default egress rule.
+    incus network acl rule remove icmp egress destination='@internal' action=allow protocol=icmp4
+    network_ovn_wait_no_ping c1 -- ping -c1 -w5 -4 c2.incus
+
+    # Allow egress internal pings and test works (using deprecated subject).
+    incus network acl rule add icmp egress destination='#internal' action=allow protocol=icmp4
+    network_ovn_wait_ping c1 -- ping -c1 -w5 -4 c2.incus
+    incus network acl rule remove icmp egress destination='#internal' action=allow protocol=icmp4
 
     # Create new network with ingress ACL and check network port grpup and per-ACL-per-network are created.
     incus network create ovn1 --type=ovn \
