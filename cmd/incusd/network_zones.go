@@ -237,6 +237,7 @@ func networkZonesGet(d *Daemon, r *http.Request) response.Response {
 
 			netzoneInfo := netzone.Info()
 			netzoneInfo.UsedBy, _ = netzone.UsedBy() // Ignore errors in UsedBy, will return nil.
+			netzoneInfo.UsedBy = project.FilterUsedBy(s.Authorizer, r, netzoneInfo.UsedBy)
 			netzoneInfo.Project = projectName
 
 			if !userCanEdit(auth.ObjectNetworkZone(projectName, zoneName)) {
@@ -468,6 +469,8 @@ func networkZoneGet(d *Daemon, r *http.Request) response.Response {
 	if err != nil {
 		return response.SmartError(err)
 	}
+
+	info.UsedBy = project.FilterUsedBy(s.Authorizer, r, info.UsedBy)
 
 	// Only editors get to see the peer keys.
 	err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectNetworkZone(projectName, zoneName), auth.EntitlementCanEdit)
