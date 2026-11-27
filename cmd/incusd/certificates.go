@@ -1241,6 +1241,13 @@ func doCertificateUpdate(d *Daemon, dbInfo api.Certificate, req api.CertificateP
 			if err != nil {
 				return response.BadRequest(err)
 			}
+
+			if !userCanEditCertificate {
+				err = certificateValidateUnproven(d, cert)
+				if err != nil {
+					return response.SmartError(err)
+				}
+			}
 		}
 
 		// Update the database record.
@@ -1401,6 +1408,24 @@ func certificateDelete(d *Daemon, r *http.Request) response.Response {
 	s.Events.SendLifecycle(api.ProjectDefaultName, lifecycle.CertificateDeleted.Event(fingerprint, request.CreateRequestor(r), nil))
 
 	return response.EmptySyncResponse
+}
+
+// certificateValidateUnproven checks a certificate whose key the restricted requestor didn't prove to hold.
+func certificateValidateUnproven(d *Daemon, cert *x509.Certificate) error {
+	s := d.State()
+
+	// A CA certificate isn't a client certificate.
+	if cert.BasicConstraintsValid && cert.IsCA {
+		return api.StatusErrorf(http.StatusForbidden, "CA certificates can only be added by an administrator")
+	}
+
+	// An entry for a certificate trusted through the CA would apply to its holder.
+	trusted, _ := localUtil.CheckTrustState(*cert, nil, s.Endpoints.NetworkCert(), s.GlobalConfig.TrustCACertificates())
+	if trusted {
+		return api.StatusErrorf(http.StatusForbidden, "Certificates issued by a trusted CA can only be added by an administrator")
+	}
+
+	return nil
 }
 
 func certificateValidate(cert *x509.Certificate) error {
