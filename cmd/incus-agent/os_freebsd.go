@@ -5,7 +5,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 
 	"github.com/lxc/incus/v7/internal/server/metrics"
 	"github.com/lxc/incus/v7/shared/subprocess"
-	"github.com/lxc/incus/v7/shared/util"
 )
 
 var (
@@ -33,13 +31,12 @@ func osMountShared(src string, dst string, fstype string, opts []string) error {
 	}
 
 	// Check mount path.
-	if !util.PathExists(dst) {
-		// Create the mount path.
-		err := os.MkdirAll(dst, 0o755)
-		if err != nil {
-			return fmt.Errorf("Failed to create mount target %q", dst)
-		}
-	} else if isMountPoint(dst) {
+	err := prepareMountTarget(dst)
+	if err != nil {
+		return err
+	}
+
+	if isMountPoint(dst) {
 		// Already mounted.
 		return nil
 	}
@@ -49,7 +46,7 @@ func osMountShared(src string, dst string, fstype string, opts []string) error {
 		args = append(args, "-o", opt)
 	}
 
-	_, err := subprocess.RunCommand("mount", args...)
+	_, err = subprocess.RunCommand("mount", args...)
 	return err
 }
 
