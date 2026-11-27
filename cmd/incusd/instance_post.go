@@ -226,6 +226,14 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 	// Pool and project changes are always migrations.
 	if req.Pool != "" || req.Project != "" {
 		req.Migration = true
+
+		// Those are done by copying the instance, along with its dependent volumes.
+		if inst.HasDependentDisk() {
+			err = checkDependentVolumesAccess(s, r, instProject)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
 	}
 
 	// Handle simple instance renaming.

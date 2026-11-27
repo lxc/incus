@@ -1441,15 +1441,16 @@ func (b *backend) CreateInstanceFromCopy(inst instance.Instance, src instance.In
 
 		g.Go(func() error {
 			return b.CreateInstanceFromMigration(inst, bEnd, localMigration.VolumeTargetArgs{
-				IndexHeaderVersion: localMigration.IndexHeaderVersion,
-				Name:               inst.Name(),
-				Snapshots:          migrationSnapshots,
-				MigrationType:      migrationTypes[0],
-				VolumeSize:         srcVolumeSize, // Block size setting override.
-				TrackProgress:      false,         // Do not use a progress tracker on receiver.
-				VolumeOnly:         !snapshots,
-				StoragePool:        srcPool.Name(),
-				DependentVolumes:   dstDependentVolumes,
+				IndexHeaderVersion:    localMigration.IndexHeaderVersion,
+				Name:                  inst.Name(),
+				Snapshots:             migrationSnapshots,
+				MigrationType:         migrationTypes[0],
+				VolumeSize:            srcVolumeSize, // Block size setting override.
+				TrackProgress:         false,         // Do not use a progress tracker on receiver.
+				VolumeOnly:            !snapshots,
+				StoragePool:           srcPool.Name(),
+				DependentVolumes:      dstDependentVolumes,
+				AllowDependentVolumes: true, // Access was checked by the API handler.
 			}, op)
 		})
 
@@ -2057,16 +2058,17 @@ func (b *backend) RefreshInstance(inst instance.Instance, src instance.Instance,
 
 		g.Go(func() error {
 			return b.CreateInstanceFromMigration(inst, bEnd, localMigration.VolumeTargetArgs{
-				IndexHeaderVersion: localMigration.IndexHeaderVersion,
-				Name:               inst.Name(),
-				Snapshots:          migrationSnapshots,
-				MigrationType:      migrationTypes[0],
-				Refresh:            true, // Indicate to receiver volume should exist.
-				VolumeSize:         srcVolumeSize,
-				TrackProgress:      false, // Do not use a progress tracker on receiver.
-				VolumeOnly:         !snapshots,
-				StoragePool:        srcPool.Name(),
-				DependentVolumes:   dstDependentVolumes,
+				IndexHeaderVersion:    localMigration.IndexHeaderVersion,
+				Name:                  inst.Name(),
+				Snapshots:             migrationSnapshots,
+				MigrationType:         migrationTypes[0],
+				Refresh:               true, // Indicate to receiver volume should exist.
+				VolumeSize:            srcVolumeSize,
+				TrackProgress:         false, // Do not use a progress tracker on receiver.
+				VolumeOnly:            !snapshots,
+				StoragePool:           srcPool.Name(),
+				DependentVolumes:      dstDependentVolumes,
+				AllowDependentVolumes: true, // Access was checked by the API handler.
 			}, op)
 		})
 
@@ -11381,6 +11383,11 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 	storageProjectName, err := project.StorageVolumeProject(b.state.DB.Cluster, inst.Project().Name, db.StoragePoolVolumeTypeCustom)
 	if err != nil {
 		return nil, err
+	}
+
+	// Refuse if the requestor isn't allowed to create volumes in that project.
+	if !args.AllowDependentVolumes {
+		return nil, api.StatusErrorf(http.StatusForbidden, "Not allowed to create dependent volumes in project %q", storageProjectName)
 	}
 
 	reverter := revert.New()

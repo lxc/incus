@@ -97,6 +97,7 @@ type VolumeTargetArgs struct {
 	ClusterMoveSourceName string
 	StoragePool           string
 	DependentVolumes      []DependentVolumeArgs
+	AllowDependentVolumes bool // Whether the dependent volumes of an instance may be created.
 
 	DependentVolumeCreated func(deviceName string) // Called for each dependent volume created.
 }
