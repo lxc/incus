@@ -2144,14 +2144,30 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 		return "", nil, err
 	}
 
-	err = os.MkdirAll(d.DevicesPath(), 0o711)
-	if err != nil {
-		return "", nil, err
+	// Only root in the container needs to traverse those (through its group so it can't alter them).
+	rootGID := int64(0)
+	if nextIdmap != nil {
+		_, rootGID = nextIdmap.ShiftIntoNS(0, 0)
+		if rootGID < 0 {
+			rootGID = 0
+		}
 	}
 
-	err = os.MkdirAll(d.ShmountsPath(), 0o711)
-	if err != nil {
-		return "", nil, err
+	for _, dirPath := range []string{d.DevicesPath(), d.ShmountsPath()} {
+		err = os.MkdirAll(dirPath, 0o710)
+		if err != nil {
+			return "", nil, err
+		}
+
+		err = os.Chown(dirPath, 0, int(rootGID))
+		if err != nil {
+			return "", nil, err
+		}
+
+		err = os.Chmod(dirPath, 0o710)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 
 	volatileSet := make(map[string]string)

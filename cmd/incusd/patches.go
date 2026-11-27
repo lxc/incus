@@ -95,6 +95,7 @@ var patches = []patch{
 	{name: "network_ovn_directional_port_groups", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNPortGroups)},
 	{name: "auth_openfga_volume_files", stage: patchPostNetworks, run: patchGenericAuthorization},
 	{name: "clustering_server_cert_name", stage: patchPostDaemonStorage, run: patchClusteringServerCertName},
+	{name: "instance_devices_permissions", stage: patchPostDaemonStorage, run: patchInstanceDevicesPermissions},
 }
 
 type patchRun func(name string, d *Daemon) error
@@ -1665,6 +1666,65 @@ func patchNetworkOVNPortGroups(_ string, d *Daemon) error {
 	}
 
 	reverter.Success()
+	return nil
+}
+
+// patchInstanceDevicesPermissions restricts the devices and shared mounts directories of existing instances.
+func patchInstanceDevicesPermissions(_ string, d *Daemon) error {
+	s := d.State()
+
+	instances, err := instance.LoadNodeAll(s, instancetype.Any)
+	if err != nil {
+		return fmt.Errorf("Failed loading local instances: %w", err)
+	}
+
+	for _, inst := range instances {
+		if inst.Type() == instancetype.VM {
+			err := os.Chmod(inst.DevicesPath(), 0o700)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("Failed to set directory mode %q: %w", inst.DevicesPath(), err)
+			}
+
+			continue
+		}
+
+		c, ok := inst.(instance.Container)
+		if !ok {
+			continue
+		}
+
+		idmapset, err := c.CurrentIdmap()
+		if err != nil {
+			logger.Warn("Failed getting instance ID map", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "err": err})
+			continue
+		}
+
+		// Only root in the container needs to traverse those.
+		rootGID := int64(0)
+		if idmapset != nil {
+			_, rootGID = idmapset.ShiftIntoNS(0, 0)
+			if rootGID < 0 {
+				rootGID = 0
+			}
+		}
+
+		for _, path := range []string{inst.DevicesPath(), c.ShmountsPath()} {
+			if !util.PathExists(path) {
+				continue
+			}
+
+			err = os.Chown(path, 0, int(rootGID))
+			if err != nil {
+				return fmt.Errorf("Failed to set directory ownership %q: %w", path, err)
+			}
+
+			err = os.Chmod(path, 0o710)
+			if err != nil {
+				return fmt.Errorf("Failed to set directory mode %q: %w", path, err)
+			}
+		}
+	}
+
 	return nil
 }
 
