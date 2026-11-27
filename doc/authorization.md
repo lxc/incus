@@ -106,7 +106,7 @@ The scriptlet is only run for clients whose class is routed to it with an
 
 To use scriptlet authorization, you can write a scriptlet in the `authorization.scriptlet` server configuration option implementing a function `authorize`, which takes three arguments:
 
-- `details`, an object with the following attributes:
+- `details`, a read-only object with the following attributes:
    - `Username`: the user name or certificate fingerprint
    - `Protocol`: the authentication protocol
    - `IsAllProjectsRequest`: whether the request is made on all projects
