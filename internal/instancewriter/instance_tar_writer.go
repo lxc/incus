@@ -26,6 +26,9 @@ const linkMapMaxSize = 64 * 1024 * 1024
 // linkMapEntrySize is the estimated overhead of a link map entry beyond its name.
 const linkMapEntrySize = 64
 
+// maxXattrSize matches the archive/tar limit for the PAX header holding the extended attributes.
+const maxXattrSize = 1024 * 1024
+
 // InstanceTarWriter provides an InstanceWriter implementation that handles ID shifting and hardlink tracking.
 type InstanceTarWriter struct {
 	tarWriter   *tar.Writer
@@ -154,7 +157,7 @@ func (ctw *InstanceTarWriter) WriteFile(name string, srcPath string, fi os.FileI
 
 	// Handle xattrs (for real files only).
 	if link == "" {
-		xattrs, err := linux.GetAllXattrFromFd(pathFd)
+		xattrs, err := linux.GetAllXattrFromFd(pathFd, maxXattrSize)
 		if err != nil {
 			return fmt.Errorf("Failed to read xattr for %q: %w", srcPath, err)
 		}
