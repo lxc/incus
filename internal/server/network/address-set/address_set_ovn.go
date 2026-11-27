@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
+	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/network/ovn"
 	"github.com/lxc/incus/v7/internal/server/state"
+	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
 )
@@ -27,26 +30,18 @@ func OVNEnsureAddressSetsViaACLs(s *state.State, l logger.Logger, client *ovn.NB
 	return OVNEnsureAddressSets(s, l, client, projectName, setsNames)
 }
 
-// OVNDeleteAddressSetsViaACLs remove address sets used by network ACLS.
-func OVNDeleteAddressSetsViaACLs(s *state.State, l logger.Logger, client *ovn.NB, projectName string, ACLNames []string) error {
+// OVNDeleteAddressSetsViaACLs removes the address sets of the given ACLs from OVN if no longer in use (see OVNAddressSetDeleteIfUnused).
+func OVNDeleteAddressSetsViaACLs(s *state.State, l logger.Logger, client *ovn.NB, projectName string, ACLNames []string, ignoreUsageType any, ignoreUsageNicName string, keepACLs ...string) error {
 	setsNames, err := GetAddressSetsForACLs(s, projectName, ACLNames)
 	if err != nil {
 		return err
 	}
 
-	if len(setsNames) != 0 {
-		for _, setName := range setsNames {
-			addrSet, err := LoadByName(s, projectName, setName)
-			if err != nil {
-				return fmt.Errorf("Failed loading address set %q: %w", setName, err)
-			}
-
-			err = client.DeleteAddressSet(context.TODO(), ovn.OVNAddressSet(fmt.Sprintf("incus_set%d", addrSet.ID())))
-			if err != nil {
-				return fmt.Errorf("Failed removing address set %q from OVN: %w", setName, err)
-			}
-
-			l.Debug("Removed unused address set from OVN", logger.Ctx{"project": projectName, "addressSet": setName})
+	// The address sets may still be in use through other networks or NICs.
+	for _, setName := range setsNames {
+		err = OVNAddressSetDeleteIfUnused(s, l, client, projectName, setName, ignoreUsageType, ignoreUsageNicName, keepACLs...)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -230,31 +225,81 @@ func OVNEnsureAddressSets(s *state.State, l logger.Logger, client *ovn.NB, proje
 }
 
 // OVNAddressSetDeleteIfUnused checks if the specified address set is unused and if so, removes it from OVN.
-func OVNAddressSetDeleteIfUnused(s *state.State, l logger.Logger, client *ovn.NB, projectName string, setName string) error {
+// Like acl.OVNPortGroupDeleteIfUnused, it can ignore an instance NIC or network and consider keepACLs as in use.
+func OVNAddressSetDeleteIfUnused(s *state.State, l logger.Logger, client *ovn.NB, projectName string, setName string, ignoreUsageType any, ignoreUsageNicName string, keepACLs ...string) error {
 	addrSet, err := LoadByName(s, projectName, setName)
 	if err != nil {
 		// If not found, it's either already deleted or doesn't exist, so nothing to do.
 		return nil
 	}
 
-	// Get a list of networks that indirectly reference this address set via ACLs.
-	asNets := map[string]AddressSetUsage{}
-	err = AddressSetNetworkUsage(s, projectName, setName, addrSet.Info().Addresses, asNets)
+	// Get ACLs referencing this address set.
+	aclNames := []string{}
+	err = AddressSetUsedBy(s, projectName, func(aclName string) error {
+		aclNames = append(aclNames, aclName)
+		return nil
+	}, setName)
+	if err != nil {
+		return fmt.Errorf("Failed getting address set ACL usage: %w", err)
+	}
+
+	// Check if any of those ACLs is explicitly kept or is applied to an OVN network or to a NIC connected to one.
+	inUse := slices.ContainsFunc(aclNames, func(aclName string) bool {
+		return slices.Contains(keepACLs, aclName)
+	})
+
+	err = ACLUsedBy(s, projectName, func(ctx context.Context, tx *db.ClusterTx, matchedACLNames []string, usageType any, nicName string, nicConfig map[string]string) error {
+		var networkName string
+
+		switch u := usageType.(type) {
+		case db.InstanceArgs:
+			ignoreInst, isIgnoreInst := ignoreUsageType.(instance.Instance)
+
+			// Skip the device that the ACLs were just removed from.
+			if isIgnoreInst && ignoreInst.Name() == u.Name && ignoreInst.Project().Name == u.Project && ignoreUsageNicName == nicName {
+				return nil
+			}
+
+			networkName = nicConfig["network"]
+		case dbCluster.Profile:
+			networkName = nicConfig["network"]
+		case *api.Network:
+			ignoreNet, isIgnoreNet := ignoreUsageType.(*api.Network)
+
+			// Skip the network that the ACLs were just removed from.
+			if isIgnoreNet && ignoreNet.Name == u.Name {
+				return nil
+			}
+
+			networkName = u.Name
+		case *api.NetworkACL:
+			return nil // Nothing to do for ACL rules referencing us.
+		default:
+			return fmt.Errorf("Unrecognised usage type %T", u)
+		}
+
+		// NICs that aren't linked to a managed network can't be using an OVN network.
+		if networkName == "" {
+			return nil
+		}
+
+		_, network, _, err := tx.GetNetworkInAnyState(ctx, projectName, networkName)
+		if err != nil {
+			return fmt.Errorf("Failed to load network %q: %w", networkName, err)
+		}
+
+		if network.Type == "ovn" {
+			inUse = true
+		}
+
+		return nil
+	}, aclNames...)
 	if err != nil {
 		return fmt.Errorf("Failed getting address set network usage: %w", err)
 	}
 
-	// Separate out OVN networks from non-OVN networks for different handling.
-	asOVNNets := map[string]AddressSetUsage{}
-	for k, v := range asNets {
-		if v.Type == "ovn" {
-			delete(asNets, k)
-			asOVNNets[k] = v
-		}
-	}
-
-	if len(asOVNNets) > 0 {
-		l.Debug("Address set still in use, skipping removal", logger.Ctx{"project": projectName, "addressSet": setName, "usedByCount": len(asOVNNets)})
+	if inUse {
+		l.Debug("Address set still in use, skipping removal", logger.Ctx{"project": projectName, "addressSet": setName})
 		return nil
 	}
 
@@ -294,7 +339,7 @@ func OVNAddressSetsDeleteIfUnused(s *state.State, l logger.Logger, client *ovn.N
 		}
 
 		l.Debug("Trying to remove: ", logger.Ctx{"set": set})
-		err = OVNAddressSetDeleteIfUnused(s, l, client, projectName, set.Name)
+		err = OVNAddressSetDeleteIfUnused(s, l, client, projectName, set.Name, nil, "")
 		if err != nil {
 			return err
 		}
