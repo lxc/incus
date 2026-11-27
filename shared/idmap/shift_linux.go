@@ -568,12 +568,15 @@ func SupportsVFS3FSCaps(prefix string) bool {
 	defer logger.WarnOnError(tmpfile.Close, "Failed to close temporary file")
 	defer logger.WarnOnError(func() error { return os.Remove(tmpfile.Name()) }, "Failed to remove temporary file")
 
-	err = os.Chmod(tmpfile.Name(), 0o001)
+	err = tmpfile.Chmod(0o001)
 	if err != nil {
 		return false
 	}
 
-	cpath := C.CString(tmpfile.Name())
+	// Go through the file descriptor as the file may get replaced in a tree that's in use.
+	fdPath := fmt.Sprintf("/proc/self/fd/%d", tmpfile.Fd())
+
+	cpath := C.CString(fdPath)
 	defer C.free(unsafe.Pointer(cpath))
 
 	r := C.spoof_fs_ns_caps(cpath)
@@ -581,7 +584,7 @@ func SupportsVFS3FSCaps(prefix string) bool {
 		return false
 	}
 
-	cmd := exec.Command(tmpfile.Name())
+	cmd := exec.Command(fdPath)
 	err = cmd.Run()
 	if err != nil {
 		isErrno, errno := getErrno(err)
