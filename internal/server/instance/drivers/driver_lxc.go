@@ -593,37 +593,18 @@ func (d *lxc) findIdmap() (*idmap.Set, int64, error) {
 
 	sort.Sort(mapentries)
 
-	for i := range mapentries.Entries {
-		if i == 0 {
-			if mapentries.Entries[0].HostID < offset+size {
-				offset = mapentries.Entries[0].HostID + mapentries.Entries[0].MapRange
-				continue
-			}
-
-			set, err := mkIdmap(offset, size)
-			if err != nil && errors.Is(err, idmap.ErrHostIDIsSubID) {
-				return nil, 0, err
-			}
-
-			return set, offset, nil
-		}
-
-		if mapentries.Entries[i-1].HostID+mapentries.Entries[i-1].MapRange > offset {
-			offset = mapentries.Entries[i-1].HostID + mapentries.Entries[i-1].MapRange
+	// Find the first gap that fits, only ever moving the offset up.
+	for _, entry := range mapentries.Entries {
+		// Skip ranges ending below the offset (non-isolated containers record a base of 0).
+		if entry.HostID+entry.MapRange <= offset {
 			continue
 		}
 
-		offset = mapentries.Entries[i-1].HostID + mapentries.Entries[i-1].MapRange
-		if offset+size < mapentries.Entries[i].HostID {
-			set, err := mkIdmap(offset, size)
-			if err != nil && errors.Is(err, idmap.ErrHostIDIsSubID) {
-				return nil, 0, err
-			}
-
-			return set, offset, nil
+		if offset+size <= entry.HostID {
+			break
 		}
 
-		offset = mapentries.Entries[i].HostID + mapentries.Entries[i].MapRange
+		offset = entry.HostID + entry.MapRange
 	}
 
 	if offset+size <= d.state.OS.IdmapSet.Entries[0].HostID+d.state.OS.IdmapSet.Entries[0].MapRange {
