@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
@@ -1302,9 +1303,13 @@ func doCertificateUpdate(d *Daemon, dbInfo api.Certificate, req api.CertificateP
 			certProjects = dbInfo.Projects
 
 			if req.Certificate != "" && dbInfo.Certificate != req.Certificate {
-				// A certificate trusted through the CA would stay trusted and only lose its restrictions.
-				trustedByCA, _ := localUtil.CheckTrustState(*oldCert, nil, s.Endpoints.NetworkCert(), s.GlobalConfig.TrustCACertificates())
-				if trustedByCA {
+				// A certificate trusted through a CA would stay trusted and only lose its restrictions.
+				staysTrusted, err := certificateStaysTrusted(d, oldCert)
+				if err != nil {
+					return response.InternalError(err)
+				}
+
+				if staysTrusted {
 					return response.Forbidden(errors.New("Certificate cannot be changed"))
 				}
 			}
@@ -1434,9 +1439,13 @@ func certificateDelete(d *Daemon, r *http.Request) response.Response {
 				return response.InternalError(err)
 			}
 
-			// A certificate trusted through the CA would stay trusted and only lose its restrictions.
-			trustedByCA, _ := localUtil.CheckTrustState(*cert, nil, s.Endpoints.NetworkCert(), s.GlobalConfig.TrustCACertificates())
-			if trustedByCA {
+			// A certificate trusted through a CA would stay trusted and only lose its restrictions.
+			staysTrusted, err := certificateStaysTrusted(d, cert)
+			if err != nil {
+				return response.InternalError(err)
+			}
+
+			if staysTrusted {
 				return response.Forbidden(errors.New("Certificate cannot be deleted"))
 			}
 
@@ -1500,6 +1509,38 @@ func certificateDelete(d *Daemon, r *http.Request) response.Response {
 	s.Events.SendLifecycle(api.ProjectDefaultName, lifecycle.CertificateDeleted.Event(fingerprint, request.CreateRequestor(r), nil))
 
 	return response.EmptySyncResponse
+}
+
+// certificateStaysTrusted checks whether the certificate could remain trusted without its trust store entry.
+func certificateStaysTrusted(d *Daemon, cert *x509.Certificate) (bool, error) {
+	s := d.State()
+
+	// Check for a certificate issued by the server CA.
+	trusted, _ := localUtil.CheckTrustState(*cert, nil, s.Endpoints.NetworkCert(), s.GlobalConfig.TrustCACertificates())
+	if trusted {
+		return true, nil
+	}
+
+	// A self-signed certificate has no other issuer.
+	if bytes.Equal(cert.RawIssuer, cert.RawSubject) && cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature) == nil {
+		return false, nil
+	}
+
+	trustedCerts, err := d.getTrustedCertificates()
+	if err != nil {
+		return false, err
+	}
+
+	// Any other CA entry may vouch for it, the chain isn't verified as the client picks the intermediates.
+	for _, certType := range []certificate.Type{certificate.TypeClient, certificate.TypeMetrics} {
+		for _, v := range trustedCerts[certType] {
+			if v.BasicConstraintsValid && v.IsCA && !bytes.Equal(cert.Raw, v.Raw) {
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
 }
 
 func certificateValidate(cert *x509.Certificate) error {
