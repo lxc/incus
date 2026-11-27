@@ -49,46 +49,24 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 		return fmt.Errorf("Failed to query instances associated with profile %q: %w", profileName, err)
 	}
 
-	// Check if the root disk device's pool would be changed or removed and prevent that if there are instances
-	// using that root disk device.
-	oldProfileRootDiskDeviceKey, oldProfileRootDiskDevice, _ := internalInstance.GetRootDiskDevice(profile.Devices)
-	_, newProfileRootDiskDevice, _ := internalInstance.GetRootDiskDevice(req.Devices)
-	if len(insts) > 0 && oldProfileRootDiskDevice["pool"] != "" && newProfileRootDiskDevice["pool"] == "" || (oldProfileRootDiskDevice["pool"] != newProfileRootDiskDevice["pool"]) {
-		// Check for instances using the device.
-		for _, inst := range insts {
-			// Check if the device is locally overridden.
-			k, v, _ := internalInstance.GetRootDiskDevice(inst.Devices.CloneNative())
-			if k != "" && v["pool"] != "" {
-				continue
+	// Check that the update doesn't change or remove the root disk device's pool of an instance using the profile.
+	for _, inst := range insts {
+		_, oldRootDiskDevice, err := internalInstance.GetRootDiskDevice(db.ExpandInstanceDevices(inst.Devices, inst.Profiles).CloneNative())
+		if err != nil {
+			continue
+		}
+
+		// Expand the instance devices with the new profile devices.
+		newProfiles := slices.Clone(inst.Profiles)
+		for i := range newProfiles {
+			if newProfiles[i].Name == profileName {
+				newProfiles[i].Devices = req.Devices
 			}
+		}
 
-			err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
-				// Check what profile the device comes from by working backwards along the profiles list.
-				for _, v := range slices.Backward(inst.Profiles) {
-					_, profile, err := tx.GetProfile(ctx, p.Name, v.Name)
-					if err != nil {
-						return err
-					}
-
-					// Check if we find a match for the device.
-					_, ok := profile.Devices[oldProfileRootDiskDeviceKey]
-					if ok {
-						// Found the profile.
-						if v.Name == profileName {
-							// If it's the current profile, then we can't modify that root device.
-							return errors.New("At least one instance relies on this profile's root disk device")
-						}
-
-						// If it's not, then move on to the next instance.
-						break
-					}
-				}
-
-				return nil
-			})
-			if err != nil {
-				return err
-			}
+		_, newRootDiskDevice, err := internalInstance.GetRootDiskDevice(db.ExpandInstanceDevices(inst.Devices, newProfiles).CloneNative())
+		if errors.Is(err, internalInstance.ErrNoRootDisk) || (err == nil && oldRootDiskDevice["pool"] != newRootDiskDevice["pool"]) {
+			return errors.New("At least one instance relies on this profile's root disk device")
 		}
 	}
 
