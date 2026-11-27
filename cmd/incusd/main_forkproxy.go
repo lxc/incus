@@ -1264,12 +1264,31 @@ func tryListenUDP(protocol string, addr string) (*os.File, error) {
 	return file, err
 }
 
-func getListenerFile(protocol string, addr string) (*os.File, error) {
-	if protocol == "udp" {
-		return tryListenUDP("udp", addr)
+// listenNetwork returns the IPv4-only network for the IPv4 wildcard address, as Go listens on IPv6 too otherwise.
+func listenNetwork(protocol string, addr string) string {
+	if protocol != "tcp" && protocol != "udp" {
+		return protocol
 	}
 
-	listener, err := tryListen(protocol, addr)
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return protocol
+	}
+
+	ip := net.ParseIP(host)
+	if ip == nil || ip.To4() == nil || !ip.IsUnspecified() {
+		return protocol
+	}
+
+	return protocol + "4"
+}
+
+func getListenerFile(protocol string, addr string) (*os.File, error) {
+	if protocol == "udp" {
+		return tryListenUDP(listenNetwork(protocol, addr), addr)
+	}
+
+	listener, err := tryListen(listenNetwork(protocol, addr), addr)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to listen on %s: %w", addr, err)
 	}
