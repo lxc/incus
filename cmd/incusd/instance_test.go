@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -366,8 +368,21 @@ func (suite *containerTestSuite) TestContainer_Rename() {
 	op.Done(nil)
 	defer func() { _ = c.Delete(true) }()
 
+	// Leave logs behind under the new name, as a deleted instance does.
+	oldLogPath := c.LogPath()
+	newLogPath := internalUtil.LogPath("testFoo2")
+	suite.Req.NoError(os.MkdirAll(oldLogPath, 0o700))
+	suite.Req.NoError(os.MkdirAll(newLogPath, 0o700))
+	suite.Req.NoError(os.WriteFile(filepath.Join(oldLogPath, "console.log"), []byte("own"), 0o600))
+	suite.Req.NoError(os.WriteFile(filepath.Join(newLogPath, "console.log"), []byte("leftover"), 0o600))
+
 	suite.Req.Nil(c.Rename("testFoo2", true), "Failed to rename the container.")
 	suite.Req.Equal(internalUtil.VarPath("containers", "testFoo2"), c.Path())
+
+	content, err := os.ReadFile(c.ConsoleBufferLogPath())
+	suite.Req.NoError(err)
+	suite.Req.Equal("own", string(content))
+	suite.Req.NoDirExists(oldLogPath)
 }
 
 func (suite *containerTestSuite) TestContainer_findIdmap_isolated() {
