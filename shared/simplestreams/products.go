@@ -62,6 +62,25 @@ type ProductVersionItem struct {
 	DeltaBase                 string `json:"delta_base,omitempty"`
 }
 
+// hasDuplicateFiles checks whether an image file type is listed more than once in the version.
+func (v *ProductVersion) hasDuplicateFiles() bool {
+	seen := map[string]bool{}
+
+	for _, item := range v.Items {
+		if !slices.Contains([]string{"incus_combined.tar.gz", "incus.tar.xz", "disk1.img", "disk-kvm.img", "uefi1.img", "root.tar.xz", "squashfs"}, item.FileType) {
+			continue
+		}
+
+		if seen[item.FileType] {
+			return true
+		}
+
+		seen[item.FileType] = true
+	}
+
+	return false
+}
+
 // ToAPI converts the products data into a list of API images and associated downloadable files.
 func (s *Products) ToAPI() ([]api.Image, map[string][][]string) {
 	downloads := map[string][][]string{}
@@ -82,6 +101,18 @@ func (s *Products) ToAPI() ([]api.Image, map[string][][]string) {
 			continue
 		}
 
+		// Parse the aliases (shared by all images of the product)
+		var aliases []api.ImageAlias
+		if product.Aliases != "" {
+			aliases = []api.ImageAlias{}
+			for entry := range strings.SplitSeq(product.Aliases, ",") {
+				aliases = append(aliases, api.ImageAlias{Name: entry})
+			}
+
+			// The slice is shared, have any append copy it.
+			aliases = slices.Clip(aliases)
+		}
+
 		for name, version := range product.Versions {
 			// Short of anything better, use the name as date (see format above)
 			if len(name) < 8 {
@@ -90,6 +121,11 @@ func (s *Products) ToAPI() ([]api.Image, map[string][][]string) {
 
 			creationDate, err := time.Parse(nameLayout, name[0:8])
 			if err != nil {
+				continue
+			}
+
+			// Skip versions with more than one file of a given type
+			if version.hasDuplicateFiles() {
 				continue
 			}
 
@@ -203,12 +239,7 @@ func (s *Products) ToAPI() ([]api.Image, map[string][][]string) {
 				}
 
 				// Add the provided aliases
-				if product.Aliases != "" {
-					image.Aliases = []api.ImageAlias{}
-					for _, entry := range strings.Split(product.Aliases, ",") {
-						image.Aliases = append(image.Aliases, api.ImageAlias{Name: entry})
-					}
-				}
+				image.Aliases = aliases
 
 				// Attempt to parse the EOL
 				image.ExpiresAt = time.Unix(0, 0).UTC()
