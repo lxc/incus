@@ -701,6 +701,50 @@ func (d *nicOVN) checkAddressConflict() error {
 	})
 }
 
+// ipv4AddressUsedByOtherNIC checks if another NIC connected to the same network uses this NIC's static IPv4 address.
+// Unlike checkAddressConflict, this ignores MAC address and DNS name conflicts.
+func (d *nicOVN) ipv4AddressUsedByOtherNIC() (bool, error) {
+	ourNICIP := net.ParseIP(d.config["ipv4.address"])
+	if ourNICIP == nil {
+		return false, nil
+	}
+
+	used := false
+	err := network.UsedByInstanceDevices(d.state, d.network.Project(), d.network.Name(), d.network.Type(), func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
+		// Skip our own device.
+		sameLogicalInstance := instance.IsSameLogicalInstance(d.inst, &inst)
+		if sameLogicalInstance && d.Name() == nicName {
+			return nil
+		}
+
+		// Parse IPs to avoid being tripped up by presentation differences.
+		if !ourNICIP.Equal(net.ParseIP(nicConfig["ipv4.address"])) {
+			return nil
+		}
+
+		// NICs of our instance removed by the same operation are still in the database, so check for their port.
+		if sameLogicalInstance {
+			portIPs, err := d.network.InstanceDevicePortIPs(d.inst.LocalConfig()["volatile.uuid"], nicName)
+			if err != nil && !errors.Is(err, ovn.ErrNotFound) {
+				return err
+			}
+
+			if !network.IPInSlice(ourNICIP, portIPs) {
+				return nil
+			}
+		}
+
+		used = true
+
+		return db.ErrInstanceListStop
+	})
+	if err != nil && !errors.Is(err, db.ErrInstanceListStop) {
+		return false, err
+	}
+
+	return used, nil
+}
+
 // Add is run when a device is added to a non-snapshot instance whether or not the instance is running.
 func (d *nicOVN) Add() error {
 	return d.network.InstanceDevicePortAdd(d.inst.LocalConfig()["volatile.uuid"], d.name, d.config)
@@ -1397,7 +1441,13 @@ func (d *nicOVN) Remove() error {
 		}
 	}
 
-	return d.network.InstanceDevicePortRemove(d.inst.LocalConfig()["volatile.uuid"], d.name, d.config, d.checkAddressConflict() != nil)
+	// The DHCPv4 reservation is only to be kept if another NIC uses the same static IPv4 address.
+	hasDuplicate, err := d.ipv4AddressUsedByOtherNIC()
+	if err != nil {
+		return err
+	}
+
+	return d.network.InstanceDevicePortRemove(d.inst.LocalConfig()["volatile.uuid"], d.name, d.config, hasDuplicate)
 }
 
 // State gets the state of an OVN NIC by querying the OVN Northbound logical switch port record.
