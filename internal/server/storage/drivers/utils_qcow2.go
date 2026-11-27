@@ -28,7 +28,8 @@ const Qcow2ConfigVolumeBase = "instance"
 
 // Bitmap represents a dirty bitmap.
 type Bitmap struct {
-	Name string `json:"name"`
+	Name        string `json:"name"`
+	Granularity int64  `json:"granularity"`
 }
 
 // FormatData contains format specific data.

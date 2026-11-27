@@ -401,5 +401,7 @@ func syncFile(local *os.Root, persistent *os.Root, name string) error {
 		return nil
 	}
 
-	return copyFile(local, name, persistent, name)
+	_, err = copyFile(local, name, persistent, name, -1)
+
+	return err
 }

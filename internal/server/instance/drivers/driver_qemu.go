@@ -128,6 +128,12 @@ const qemuBitmapMaxPerDisk = 16
 // qemuBitmapMinGranularity is the smallest dirty bitmap granularity in bytes, also the smallest QEMU picks by default.
 const qemuBitmapMinGranularity = 4096
 
+// qemuMetadataImageClusterSize is the qcow2 cluster size of the metadata images, qemu-img's default.
+const qemuMetadataImageClusterSize = 65536
+
+// qemuMetadataImageMinMaxSize is the smallest size limit applied to a metadata image.
+const qemuMetadataImageMinMaxSize = 8 * 1024 * 1024
+
 // qemuMountTagMaxLength defines the maximum number of characters allowed for the mount tag added to the QEMU configuration.
 const qemuMountTagMaxLength = 30
 
@@ -5033,6 +5039,30 @@ func (d *qemu) removeNvramRunCopies() error {
 	return nil
 }
 
+// nvramMaxSize returns the size of the largest UEFI variables template, which no copy of them exceeds.
+func (d *qemu) nvramMaxSize() (int64, error) {
+	firmwares, err := edk2.GetArchitectureFirmwarePairs(d.architecture)
+	if err != nil {
+		return 0, err
+	}
+
+	var maxSize int64
+	for _, firmware := range firmwares {
+		if firmware.Vars == "" {
+			continue
+		}
+
+		fi, err := os.Stat(firmware.Vars)
+		if err != nil {
+			continue
+		}
+
+		maxSize = max(maxSize, fi.Size())
+	}
+
+	return maxSize, nil
+}
+
 // startNvramMirror mirrors the local copy of the UEFI variables back to the instance volume.
 func (d *qemu) startNvramMirror(seed bool) error {
 	_, err := os.Lstat(d.nvramPath())
@@ -5052,8 +5082,14 @@ func (d *qemu) startNvramMirror(seed bool) error {
 	runPath := filepath.Join(d.RunPath(), name)
 
 	if seed {
+		// The instance volume may hold anything and the run path is usually a tmpfs.
+		maxSize, err := d.nvramMaxSize()
+		if err != nil {
+			return err
+		}
+
 		// Copy the file itself rather than going through the qemu.nvram symlink.
-		err = mirror.CopyFile(filepath.Join(d.Path(), name), runPath)
+		err = mirror.SeedFile(filepath.Join(d.Path(), name), runPath, maxSize)
 		if err != nil {
 			return fmt.Errorf("Failed copying NVRAM file: %w", err)
 		}
@@ -6839,8 +6875,25 @@ func (d *qemu) ensureMetadataImage(rawPath string, devName string, qcow2 bool) (
 	qcow2Path := d.imageMetadataPath(devName)
 	savedPath := d.savedImageMetadataPath(devName)
 
+	// Get size of disk block device.
+	blockDiskSize, err := rawImageSize(rawPath)
+	if err != nil {
+		return "", "", fmt.Errorf("Error getting block device size %q: %w", rawPath, err)
+	}
+
 	// A copy saved by a clean stop is the only one that still matches the disk.
 	if util.PathExists(savedPath) {
+		// Bitmaps created by older releases can take more than the host is willing to copy and load.
+		savedSize, err := fileDataSize(savedPath)
+		if err != nil {
+			return "", "", fmt.Errorf("Failed getting the size of metadata image %q: %w", savedPath, err)
+		}
+
+		maxSize := qemuMetadataImageMaxSize(blockDiskSize)
+		if savedSize > maxSize {
+			return "", "", fmt.Errorf("Saved metadata image %q is larger than expected (%s, maximum %s), the dirty bitmaps can be discarded with the %q repair action", savedPath, units.GetByteSizeStringIEC(savedSize, 2), units.GetByteSizeStringIEC(maxSize, 2), "discard-bitmaps")
+		}
+
 		err = mirror.CopyFile(savedPath, qcow2Path)
 		if err != nil {
 			return "", "", fmt.Errorf("Failed loading metadata image %q: %w", savedPath, err)
@@ -6873,10 +6926,10 @@ func (d *qemu) ensureMetadataImage(rawPath string, devName string, qcow2 bool) (
 			return "", "", fmt.Errorf("Existing metadata image %q has a backing file", qcow2Path)
 		}
 
-		// Get size of disk block device.
-		blockDiskSize, err := rawImageSize(rawPath)
+		// QEMU loads every bitmap in memory, refuse more or finer ones than it would have been asked for.
+		err = qemuBitmapCheckExisting(imgInfo.FormatSpecific.Data.Bitmaps)
 		if err != nil {
-			return "", "", fmt.Errorf("Error getting block device size %q: %w", rawPath, err)
+			return "", "", fmt.Errorf("Existing metadata image %q can't be used (the %q repair action discards it): %w", qcow2Path, "discard-bitmaps", err)
 		}
 
 		// Keep the metadata image in sync with the disk size as the volume
@@ -6898,12 +6951,6 @@ func (d *qemu) ensureMetadataImage(rawPath string, devName string, qcow2 bool) (
 	// calculate it's size and create an empty temporary raw image with the same size
 	// and use it.
 
-	// Get size of disk block device.
-	blockDiskSize, err := rawImageSize(rawPath)
-	if err != nil {
-		return "", "", fmt.Errorf("Error getting block device size %q: %w", rawPath, err)
-	}
-
 	rawSize := fmt.Sprintf("%d", blockDiskSize)
 	tmpPath := filepath.Join(qcow2Dir, fmt.Sprintf("%s.raw.tmp", devName))
 	defer func() {
@@ -6915,7 +6962,7 @@ func (d *qemu) ensureMetadataImage(rawPath string, devName string, qcow2 bool) (
 		return "", "", fmt.Errorf("Failed creating temporary raw data-file: %w", err)
 	}
 
-	_, err = subprocess.RunCommand("qemu-img", "create", "-f", "qcow2", "-o", fmt.Sprintf("data_file=%s,data_file_raw=on,preallocation=metadata", tmpPath), qcow2Path, rawSize)
+	_, err = subprocess.RunCommand("qemu-img", "create", "-f", "qcow2", "-o", fmt.Sprintf("cluster_size=%d,data_file=%s,data_file_raw=on,preallocation=metadata", qemuMetadataImageClusterSize, tmpPath), qcow2Path, rawSize)
 	if err != nil {
 		return "", "", fmt.Errorf("Failed creating qcow2 metadata image %q: %w", qcow2Path, err)
 	}
@@ -16461,6 +16508,41 @@ func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
 	return nbdConn, d.releaseNBDSession, nil
 }
 
+// qemuMetadataImageMaxSize returns the largest metadata image expected for a disk of the given size.
+// It covers the qcow2 structures of a disk carrying the maximum number of bitmaps at the smallest
+// granularity, each counted twice as QEMU writes the new copy of a bitmap before freeing the old one.
+func qemuMetadataImageMaxSize(diskSize int64) int64 {
+	const clusterSize = int64(qemuMetadataImageClusterSize)
+
+	clusters := func(length int64) int64 {
+		return max(1, (length+clusterSize-1)/clusterSize)
+	}
+
+	// L2 tables hold 8 byte entries each mapping one cluster, the L1 table 8 bytes per L2 table.
+	l2 := clusters(clusters(diskSize) * 8)
+	l1 := clusters(l2 * 8)
+
+	// A bitmap takes one bit per granule, plus a table of 8 bytes per data cluster.
+	bitmapData := clusters(((diskSize+qemuBitmapMinGranularity-1)/qemuBitmapMinGranularity + 7) / 8)
+	bitmaps := 2 * qemuBitmapMaxPerDisk * (bitmapData + clusters(bitmapData*8))
+
+	// A bitmap directory entry is 24 bytes followed by a name of up to 1023 bytes, padded to 8 bytes.
+	directory := 2 * clusters(qemuBitmapMaxPerDisk*1048)
+
+	// Header, tables, bitmaps and bitmap directories.
+	total := 1 + l1 + l2 + bitmaps + directory
+
+	// Refcount blocks hold a 2 byte entry per cluster (themselves included), the refcount table 8 bytes per block.
+	refcountBlocks := clusters(total*2) + 1
+	total += refcountBlocks + clusters(refcountBlocks*8)
+
+	// Leave a 25% margin for clusters QEMU allocates in a different order than assumed here.
+	size := total * clusterSize
+	size += size / 4
+
+	return max(size, qemuMetadataImageMinMaxSize)
+}
+
 // qemuBitmapCheckLimits checks that a new dirty bitmap keeps a disk within the memory QEMU may spend on bitmaps.
 func qemuBitmapCheckLimits(devName string, granularity int, existing int) error {
 	if granularity > 0 && granularity < qemuBitmapMinGranularity {
@@ -16469,6 +16551,21 @@ func qemuBitmapCheckLimits(devName string, granularity int, existing int) error 
 
 	if existing >= qemuBitmapMaxPerDisk {
 		return api.StatusErrorf(http.StatusBadRequest, "Too many bitmaps on disk %q (limit is %d)", devName, qemuBitmapMaxPerDisk)
+	}
+
+	return nil
+}
+
+// qemuBitmapCheckExisting checks the dirty bitmaps of an existing image against the limits.
+func qemuBitmapCheckExisting(bitmaps []storageDrivers.Bitmap) error {
+	if len(bitmaps) > qemuBitmapMaxPerDisk {
+		return fmt.Errorf("Too many bitmaps (%d, limit is %d)", len(bitmaps), qemuBitmapMaxPerDisk)
+	}
+
+	for _, bitmap := range bitmaps {
+		if bitmap.Granularity < qemuBitmapMinGranularity {
+			return fmt.Errorf("Bitmap %q has a granularity below %d bytes", bitmap.Name, qemuBitmapMinGranularity)
+		}
 	}
 
 	return nil
