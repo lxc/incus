@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -107,7 +108,10 @@ func (d *disk) initialCopy(volMountPath string) error {
 			return err
 		}
 
-		err = d.copyRootfsPath(c, dstRoot, mapID)
+		// The content comes from the instance, so hold it to the size of the volume.
+		err = withQuotaEnforced(func() error {
+			return d.copyRootfsPath(c, dstRoot, mapID)
+		})
 		if err != nil {
 			return err
 		}
@@ -122,6 +126,46 @@ func (d *disk) initialCopy(volMountPath string) error {
 	}
 
 	return nil
+}
+
+// withQuotaEnforced runs f without CAP_SYS_RESOURCE as its holder isn't subject to filesystem quotas.
+func withQuotaEnforced(f func() error) error {
+	errCh := make(chan error, 1)
+
+	go func() {
+		// Capabilities are per thread, so stay on this one.
+		runtime.LockOSThread()
+
+		hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+		caps := [2]unix.CapUserData{}
+
+		err := unix.Capget(&hdr, &caps[0])
+		if err != nil {
+			errCh <- fmt.Errorf("Failed getting capabilities: %w", err)
+			return
+		}
+
+		dropped := caps
+		dropped[unix.CAP_SYS_RESOURCE/32].Effective &^= 1 << (unix.CAP_SYS_RESOURCE % 32)
+
+		err = unix.Capset(&hdr, &dropped[0])
+		if err != nil {
+			errCh <- fmt.Errorf("Failed dropping CAP_SYS_RESOURCE: %w", err)
+			return
+		}
+
+		err = f()
+
+		// A thread that's still locked gets terminated with its goroutine, so only release it once restored.
+		errRestore := unix.Capset(&hdr, &caps[0])
+		if errRestore == nil {
+			runtime.UnlockOSThread()
+		}
+
+		errCh <- err
+	}()
+
+	return <-errCh
 }
 
 // initialCopyIDMapper returns the ownership translation from the rootfs on-disk IDs to the volume on-disk IDs.
@@ -334,7 +378,7 @@ func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, 
 
 	defer logger.WarnOnError(dstFile.Close, "Failed to close destination file")
 
-	_, err = io.Copy(dstFile, srcFile)
+	err = copyFileData(srcFile, dstFile)
 	if err != nil {
 		return err
 	}
@@ -345,6 +389,53 @@ func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, 
 	}
 
 	return nil
+}
+
+// copyFileData copies the content of src into the empty dst, leaving holes where src has them.
+func copyFileData(src *os.File, dst *os.File) error {
+	size, err := src.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+
+	var offset int64
+	for offset < size {
+		// Find the next data region (the rest of the file when holes aren't reported).
+		data, err := src.Seek(offset, unix.SEEK_DATA)
+		if err != nil {
+			// Nothing but a hole is left.
+			if errors.Is(err, unix.ENXIO) {
+				break
+			}
+
+			return err
+		}
+
+		hole, err := src.Seek(data, unix.SEEK_HOLE)
+		if err != nil {
+			return err
+		}
+
+		_, err = src.Seek(data, io.SeekStart)
+		if err != nil {
+			return err
+		}
+
+		_, err = dst.Seek(data, io.SeekStart)
+		if err != nil {
+			return err
+		}
+
+		_, err = io.CopyN(dst, src, hole-data)
+		if err != nil {
+			return err
+		}
+
+		offset = hole
+	}
+
+	// Cover a trailing hole.
+	return dst.Truncate(size)
 }
 
 // copyMetadata applies ownership, mode, xattrs and times from src onto the open dst file.
