@@ -897,5 +897,27 @@ func (d *btrfs) receiveSubVolume(r io.Reader, receivePath string, tracker *iopro
 
 	subVolPath := filepath.Join(receivePath, filename)
 
+	// The stream is only confined to receivePath, what it left there may not be a subvolume.
+	err = d.checkReceivedSubvolume(subVolPath)
+	if err != nil {
+		return "", err
+	}
+
 	return subVolPath, nil
+}
+
+// checkReceivedSubvolume ensures that path is a subvolume of the pool reached without following any symlink.
+func (d *btrfs) checkReceivedSubvolume(path string) error {
+	poolMountPath := GetPoolMountPath(d.name)
+
+	rel, err := filepath.Rel(poolMountPath, path)
+	if err != nil {
+		return err
+	}
+
+	if !d.isSubvolumeBeneath(poolMountPath, rel) {
+		return fmt.Errorf("Invalid received subvolume %q", path)
+	}
+
+	return nil
 }
