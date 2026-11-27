@@ -3403,6 +3403,49 @@ func doImageGet(ctx context.Context, tx *db.ClusterTx, project, fingerprint stri
 	return imgInfo, nil
 }
 
+// imageGetForRequest gets an image for the public endpoints, leaving private images out of a failed lookup for those who can't view the project.
+func imageGetForRequest(d *Daemon, r *http.Request, projectName string, fingerprint string) (*api.Image, error) {
+	s := d.State()
+
+	var info *api.Image
+
+	getImage := func(public bool) error {
+		return s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+			var err error
+
+			info, err = doImageGet(ctx, tx, projectName, fingerprint, public)
+
+			return err
+		})
+	}
+
+	// Access to the image that gets selected is checked by the caller.
+	err := getImage(false)
+	if err == nil || response.IsNotFoundError(err) {
+		return info, err
+	}
+
+	var userCanViewProject bool
+	authorizationErr := s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(projectName), auth.EntitlementCanView)
+	if authorizationErr == nil {
+		userCanViewProject = true
+	} else if !api.StatusErrorCheck(authorizationErr, http.StatusForbidden) {
+		return nil, authorizationErr
+	}
+
+	if d.checkTrustedClient(r) == nil && userCanViewProject {
+		return nil, err
+	}
+
+	// Everyone else only gets to hear about the public images.
+	err = getImage(true)
+	if err != nil {
+		return nil, err
+	}
+
+	return info, nil
+}
+
 // imageValidSecret searches for a token operation of the given type running on any member in the default project that has an
 // images resource matching the specified fingerprint and the metadata secret field matches the specified secret.
 // If an operation is found it is returned and the operation is cancelled. Otherwise nil is returned if not found.
@@ -3566,15 +3609,7 @@ func imageGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Get the image (expand partial fingerprints).
-	var info *api.Image
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		info, err = doImageGet(ctx, tx, projectName, fingerprint, false)
-		if err != nil {
-			return err
-		}
-
-		return nil
-	})
+	info, err := imageGetForRequest(d, r, projectName, fingerprint)
 	if err != nil {
 		// As this is a publicly available function, override any 404 to a standard reply.
 		// This avoids leaking information about the image or project existence.
@@ -4718,14 +4753,8 @@ func imageExport(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	var imgInfo *api.Image
-
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		// Get the image (expand the fingerprint).
-		_, imgInfo, err = tx.GetImage(ctx, fingerprint, dbCluster.ImageFilter{Project: &projectName})
-
-		return err
-	})
+	// Get the image (expand the fingerprint).
+	imgInfo, err := imageGetForRequest(d, r, projectName, fingerprint)
 	if err != nil {
 		// As this is a publicly available function, override any 404 to a standard reply.
 		// This avoids leaking information about the image or project existence.
@@ -4786,6 +4815,10 @@ func imageExport(d *Daemon, r *http.Request) response.Response {
 		if err != nil {
 			return response.SmartError(err)
 		}
+
+		// Forward the selected fingerprint, the other node would expand a partial one among all images.
+		r.URL.Path = api.NewURL().Path(version.APIVersion, "images", imgInfo.Fingerprint, "export").String()
+		r.URL.RawPath = ""
 
 		return response.ForwardedResponse(client, r)
 	}
