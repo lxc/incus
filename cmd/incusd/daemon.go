@@ -1029,6 +1029,9 @@ func (d *Daemon) createCmd(restAPI *http.ServeMux, apiVersion string, c APIEndpo
 			ctx := context.WithValue(r.Context(), request.CtxUsername, username)
 			ctx = context.WithValue(ctx, request.CtxProtocol, protocol)
 
+			// Parse the query string once rather than on every permission check.
+			ctx = request.WithQuery(ctx, r.URL.RawQuery)
+
 			if claims != nil {
 				ctx = context.WithValue(ctx, request.CtxClaims, claims)
 			}
