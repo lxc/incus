@@ -1233,21 +1233,24 @@ func (d *disk) startContainer() (*deviceConfig.RunConfig, error) {
 	isReadOnly := util.IsTrue(d.config["readonly"])
 
 	// Apply cgroups only after all the mounts have been processed.
-	runConf.PostHooks = append(runConf.PostHooks, func() error {
-		runConf := deviceConfig.RunConfig{}
+	// Limits cover all disks, so at startup only the root disk (always first) applies them.
+	if internalInstance.IsRootDiskDevice(d.config) || d.inst.IsRunning() {
+		runConf.PostHooks = append(runConf.PostHooks, func() error {
+			runConf := deviceConfig.RunConfig{}
 
-		err := d.generateLimits(&runConf)
-		if err != nil {
-			return err
-		}
+			err := d.generateLimits(&runConf)
+			if err != nil {
+				return err
+			}
 
-		err = d.inst.DeviceEventHandler(&runConf)
-		if err != nil {
-			return err
-		}
+			err = d.inst.DeviceEventHandler(&runConf)
+			if err != nil {
+				return err
+			}
 
-		return nil
-	})
+			return nil
+		})
+	}
 
 	reverter := revert.New()
 	defer reverter.Fail()
@@ -3053,6 +3056,12 @@ func (d *disk) getDiskLimits() (map[string]diskBlockLimit, error) {
 		}
 	}
 
+	// Read the mount table once for all disks.
+	mounts, err := diskMounts()
+	if err != nil {
+		return nil, err
+	}
+
 	// Process all the limits
 	blockLimits := map[string][]diskBlockLimit{}
 	for devName, dev := range d.inst.ExpandedDevices() {
@@ -3082,7 +3091,7 @@ func (d *disk) getDiskLimits() (map[string]diskBlockLimit, error) {
 		}
 
 		// Get the backing block devices (major:minor)
-		blocks, err := d.getParentBlocks(source)
+		blocks, err := d.getParentBlocks(source, mounts)
 		if err != nil {
 			if limits.readBps == 0 && limits.readIops == 0 && limits.writeBps == 0 && limits.writeIops == 0 {
 				// If the device doesn't exist, there is no limit to clear so ignore the failure
@@ -3363,7 +3372,38 @@ func diskParseLimits(dev deviceConfig.Device) (*diskBlockLimit, error) {
 	return limits, nil
 }
 
-func (d *disk) getParentBlocks(path string) ([]string, error) {
+// diskMount holds the mountinfo fields used to find backing block devices.
+type diskMount struct {
+	dev    string
+	path   string
+	source string
+}
+
+// diskMounts returns the entries of the mount table.
+func diskMounts() ([]diskMount, error) {
+	file, err := os.Open("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+
+	defer logger.WarnOnError(file.Close, "Failed to close file")
+
+	mounts := []diskMount{}
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		rows := strings.Fields(line)
+
+		// Go backward to avoid problems with optional fields
+		mounts = append(mounts, diskMount{dev: rows[2], path: rows[4], source: rows[len(rows)-2]})
+	}
+
+	return mounts, nil
+}
+
+// getParentBlocks returns the backing block devices (major:minor) of a path.
+func (d *disk) getParentBlocks(path string, mounts []diskMount) ([]string, error) {
 	var devices []string
 	var dev []string
 
@@ -3379,31 +3419,18 @@ func (d *disk) getParentBlocks(path string) ([]string, error) {
 	}
 
 	// Find the source mount of the path
-	file, err := os.Open("/proc/self/mountinfo")
-	if err != nil {
-		return nil, err
-	}
-
-	defer logger.WarnOnError(file.Close, "Failed to close file")
-
-	scanner := bufio.NewScanner(file)
 	match := ""
-	for scanner.Scan() {
-		line := scanner.Text()
-		rows := strings.Fields(line)
-
-		if len(rows[4]) <= len(match) {
+	for _, mount := range mounts {
+		if len(mount.path) <= len(match) {
 			continue
 		}
 
-		if expPath != rows[4] && !strings.HasPrefix(expPath, rows[4]) {
+		if expPath != mount.path && !strings.HasPrefix(expPath, mount.path) {
 			continue
 		}
 
-		match = rows[4]
-
-		// Go backward to avoid problems with optional fields
-		dev = []string{rows[2], rows[len(rows)-2]}
+		match = mount.path
+		dev = []string{mount.dev, mount.source}
 	}
 
 	if dev == nil {
@@ -3452,7 +3479,7 @@ func (d *disk) getParentBlocks(path string) ([]string, error) {
 			if linux.IsBlockdevPath(fields[0]) {
 				path = fields[0]
 			} else {
-				subDevices, err := d.getParentBlocks(fields[0])
+				subDevices, err := d.getParentBlocks(fields[0], mounts)
 				if err != nil {
 					return nil, err
 				}
