@@ -126,8 +126,8 @@ func templatesApply(path string) ([]string, error) {
 					fileMode = os.FileMode(mode) & os.ModePerm
 				}
 
-				// Create the file itself.
-				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+				// Create the file itself, private until its ownership and mode are set.
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 				if err != nil {
 					return err
 				}
