@@ -88,6 +88,13 @@ func instancePut(d *Daemon, r *http.Request) response.Response {
 		return resp
 	}
 
+	// Parse the request before locking and loading the instance, so it can't be applied to an outdated copy.
+	configRaw := api.InstancePut{}
+	err = json.NewDecoder(r.Body).Decode(&configRaw)
+	if err != nil {
+		return response.BadRequest(err)
+	}
+
 	reverter := revert.New()
 	defer reverter.Fail()
 
@@ -109,12 +116,6 @@ func instancePut(d *Daemon, r *http.Request) response.Response {
 	err = localUtil.EtagCheck(r, inst.ETag())
 	if err != nil {
 		return response.PreconditionFailed(err)
-	}
-
-	configRaw := api.InstancePut{}
-	err = json.NewDecoder(r.Body).Decode(&configRaw)
-	if err != nil {
-		return response.BadRequest(err)
 	}
 
 	architecture, err := osarch.ArchitectureID(configRaw.Architecture)
@@ -162,7 +163,7 @@ func instancePut(d *Daemon, r *http.Request) response.Response {
 				apiProfiles = append(apiProfiles, *apiProfile)
 			}
 
-			return projecthelpers.AllowInstanceUpdate(tx, projectName, name, configRaw, inst.LocalConfig())
+			return projecthelpers.AllowInstanceUpdate(tx, projectName, name, configRaw)
 		})
 		if err != nil {
 			return response.SmartError(err)
@@ -261,7 +262,7 @@ func instanceSnapRestore(s *state.State, projectName string, name string, snap s
 			Config:   source.LocalConfig(),
 			Devices:  source.LocalDevices().CloneNative(),
 			Profiles: profiles,
-		}, inst.LocalConfig())
+		})
 	})
 	if err != nil {
 		return err

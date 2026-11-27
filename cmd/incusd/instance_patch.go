@@ -84,24 +84,7 @@ func instancePatch(d *Daemon, r *http.Request) response.Response {
 		return resp
 	}
 
-	unlock, err := instanceOperationLock(s.ShutdownCtx, projectName, name)
-	if err != nil {
-		return response.SmartError(err)
-	}
-
-	defer unlock()
-
-	c, err := instance.LoadByProjectAndName(s, projectName, name)
-	if err != nil {
-		return response.SmartError(err)
-	}
-
-	// Validate the ETag
-	err = localUtil.EtagCheck(r, c.ETag())
-	if err != nil {
-		return response.PreconditionFailed(err)
-	}
-
+	// Parse the request before locking and loading the instance, so it can't be applied to an outdated copy.
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return response.InternalError(err)
@@ -124,6 +107,24 @@ func instancePatch(d *Daemon, r *http.Request) response.Response {
 
 	if req.Restore != "" {
 		return response.BadRequest(errors.New("Can't call PATCH in restore mode"))
+	}
+
+	unlock, err := instanceOperationLock(s.ShutdownCtx, projectName, name)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
+	c, err := instance.LoadByProjectAndName(s, projectName, name)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	// Validate the ETag
+	err = localUtil.EtagCheck(r, c.ETag())
+	if err != nil {
+		return response.PreconditionFailed(err)
 	}
 
 	// Check if architecture was passed
@@ -216,7 +217,7 @@ func instancePatch(d *Daemon, r *http.Request) response.Response {
 			apiProfiles = append(apiProfiles, *apiProfile)
 		}
 
-		return projecthelpers.AllowInstanceUpdate(tx, projectName, name, req, c.LocalConfig())
+		return projecthelpers.AllowInstanceUpdate(tx, projectName, name, req)
 	})
 	if err != nil {
 		return response.SmartError(err)
