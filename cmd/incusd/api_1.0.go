@@ -1081,36 +1081,6 @@ func doAPI10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 			return err
 		}
 	}
-	if oidcChanged {
-		oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim := clusterConf.OIDCServer()
-
-		if oidcIssuer == "" || oidcClientID == "" {
-			d.oidcVerifier = nil
-		} else {
-			var err error
-			d.oidcVerifier, err = oidc.NewVerifier(oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim)
-			if err != nil {
-				return fmt.Errorf("Failed creating verifier: %w", err)
-			}
-		}
-	}
-
-	if authorizationChanged {
-		// Reload only the optional drivers whose config changed.
-		var reload []string
-		if openfgaChanged {
-			reload = append(reload, auth.DriverOpenFGA)
-		}
-
-		if authorizationScriptletChanged {
-			reload = append(reload, auth.DriverScriptlet)
-		}
-
-		err := d.setupAuthorization(reload...)
-		if err != nil {
-			return err
-		}
-	}
 
 	if ovnChanged {
 		err := d.setupOVN()
@@ -1160,6 +1130,42 @@ func doAPI10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 		if err != nil {
 			return fmt.Errorf("Failed saving instance placement scriptlet: %w", err)
 		}
+	}
+
+	// Apply authentication and authorization last as triggers aren't undone on failure.
+	var oidcVerifier *oidc.Verifier
+	if oidcChanged {
+		oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim := clusterConf.OIDCServer()
+
+		if oidcIssuer != "" && oidcClientID != "" {
+			var err error
+			oidcVerifier, err = oidc.NewVerifier(oidcIssuer, oidcClientID, oidcScope, oidcAudience, oidcClaim)
+			if err != nil {
+				return fmt.Errorf("Failed creating verifier: %w", err)
+			}
+		}
+	}
+
+	if authorizationChanged {
+		// Reload only the optional drivers whose config changed.
+		var reload []string
+		if openfgaChanged {
+			reload = append(reload, auth.DriverOpenFGA)
+		}
+
+		if authorizationScriptletChanged {
+			reload = append(reload, auth.DriverScriptlet)
+		}
+
+		err := d.setupAuthorization(reload...)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Only accept OIDC clients once their authorization is in place.
+	if oidcChanged {
+		d.oidcVerifier = oidcVerifier
 	}
 
 	return nil
