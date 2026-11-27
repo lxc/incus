@@ -1051,7 +1051,8 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 	if ok {
 		props, ok := properties.(map[string]string)
 		if ok {
-			info.Properties = props
+			// Copy as the map is shared with the token operation.
+			info.Properties = maps.Clone(props)
 		}
 	} else {
 		info.Properties = imageMeta.Properties
