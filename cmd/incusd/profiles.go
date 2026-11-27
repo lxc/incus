@@ -380,6 +380,14 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(fmt.Errorf("Invalid profile name: %w", err))
 	}
 
+	// Check project restrictions and limits (before validating the values).
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return project.AllowProfileCreation(tx, p.Name, req)
+	})
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	err = instance.ValidConfig(d.os, req.Config, false, instancetype.Any)
 	if err != nil {
 		return response.BadRequest(err)
@@ -389,14 +397,6 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 	err = instance.ValidDevices(s, *p, instancetype.Any, deviceConfig.NewDevices(req.Devices), nil)
 	if err != nil {
 		return response.BadRequest(err)
-	}
-
-	// Check project restrictions and limits.
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowProfileCreation(tx, p.Name, req)
-	})
-	if err != nil {
-		return response.SmartError(err)
 	}
 
 	// Update DB entry.
