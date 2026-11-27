@@ -137,7 +137,12 @@ func instanceMetadataGet(d *Daemon, r *http.Request) response.Response {
 
 	// Parse into the API struct
 	metadata := api.ImageMetadata{}
-	err = yaml.Unmarshal(data, &metadata)
+	// Refuse aliases as those get expanded in full.
+	err = localUtil.YAMLCheckNoAliases(data)
+	if err == nil {
+		err = yaml.Unmarshal(data, &metadata)
+	}
+
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -247,7 +252,12 @@ func instanceMetadataPatch(d *Daemon, r *http.Request) response.Response {
 		}
 
 		// Parse into the API struct
-		err = yaml.Unmarshal(data, &metadata)
+		// Refuse aliases as those get expanded in full.
+		err = localUtil.YAMLCheckNoAliases(data)
+		if err == nil {
+			err = yaml.Unmarshal(data, &metadata)
+		}
+
 		if err != nil {
 			return response.SmartError(err)
 		}

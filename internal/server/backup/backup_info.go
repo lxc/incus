@@ -86,7 +86,17 @@ func GetInfo(r io.ReadSeeker, sysOS *sys.OS, outputPath string, maxSize int64) (
 		}
 
 		if hdr.Name == backupIndexPath {
-			err = yaml.NewDecoder(localUtil.MaxBytesReader(tr, 1024*1024)).Decode(&result)
+			data, err := io.ReadAll(localUtil.MaxBytesReader(tr, 1024*1024))
+			if err != nil {
+				return nil, err
+			}
+
+			// Refuse aliases as those get expanded in full.
+			err = localUtil.YAMLCheckNoAliases(data)
+			if err == nil {
+				err = yaml.Unmarshal(data, &result)
+			}
+
 			if err != nil {
 				return nil, err
 			}
@@ -114,7 +124,17 @@ func GetInfo(r io.ReadSeeker, sysOS *sys.OS, outputPath string, maxSize int64) (
 
 		// Load old backup data.
 		if result.Config == nil && hdr.Name == "backup/container/backup.yaml" {
-			err = yaml.NewDecoder(localUtil.MaxBytesReader(tr, 1024*1024)).Decode(&result.Config)
+			data, err := io.ReadAll(localUtil.MaxBytesReader(tr, 1024*1024))
+			if err != nil {
+				return nil, err
+			}
+
+			// Refuse aliases as those get expanded in full.
+			err = localUtil.YAMLCheckNoAliases(data)
+			if err == nil {
+				err = yaml.Unmarshal(data, &result.Config)
+			}
+
 			if err != nil {
 				return nil, err
 			}

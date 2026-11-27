@@ -16,6 +16,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v6/internal/server/state"
+	localUtil "github.com/lxc/incus/v6/internal/server/util"
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/osarch"
 )
@@ -91,7 +92,12 @@ func ParseConfigYamlFile(path string) (*config.Config, error) {
 	}
 
 	backupConf := config.Config{}
-	err = yaml.Unmarshal(data, &backupConf)
+	// Refuse aliases as those get expanded in full.
+	err = localUtil.YAMLCheckNoAliases(data)
+	if err == nil {
+		err = yaml.Unmarshal(data, &backupConf)
+	}
+
 	if err != nil {
 		return nil, err
 	}

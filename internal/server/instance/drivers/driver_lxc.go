@@ -5511,7 +5511,12 @@ func (d *lxc) Export(metaWriter io.Writer, rootfsWriter io.Writer, properties ma
 			return nil, err
 		}
 
-		err = yaml.Unmarshal(content, &meta)
+		// Refuse aliases as those get expanded in full.
+		err = localUtil.YAMLCheckNoAliases(content)
+		if err == nil {
+			err = yaml.Unmarshal(content, &meta)
+		}
+
 		if err != nil {
 			_ = metaTarWriter.Close()
 			if rootfsTarWriter != nil {

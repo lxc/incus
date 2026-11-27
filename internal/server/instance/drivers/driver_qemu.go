@@ -7583,7 +7583,12 @@ func (d *qemu) Export(metaWriter io.Writer, rootfsWriter io.Writer, properties m
 			return nil, err
 		}
 
-		err = yaml.Unmarshal(content, &meta)
+		// Refuse aliases as those get expanded in full.
+		err = localUtil.YAMLCheckNoAliases(content)
+		if err == nil {
+			err = yaml.Unmarshal(content, &meta)
+		}
+
 		if err != nil {
 			_ = metaTarWriter.Close()
 			d.logger.Error("Failed exporting instance", ctxMap)

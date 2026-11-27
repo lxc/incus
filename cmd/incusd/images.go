@@ -1646,7 +1646,17 @@ func getImageMetadata(fname string) (*api.ImageMetadata, string, error) {
 		}
 
 		if hdr.Name == "metadata.yaml" || hdr.Name == "./metadata.yaml" {
-			err = yaml.NewDecoder(localUtil.MaxBytesReader(tr, 1024*1024)).Decode(&result)
+			data, err := io.ReadAll(localUtil.MaxBytesReader(tr, 1024*1024))
+			if err != nil {
+				return nil, "unknown", err
+			}
+
+			// Refuse aliases as those get expanded in full.
+			err = localUtil.YAMLCheckNoAliases(data)
+			if err == nil {
+				err = yaml.Unmarshal(data, &result)
+			}
+
 			if err != nil {
 				return nil, "unknown", err
 			}
