@@ -3,7 +3,6 @@ package drivers
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
@@ -89,12 +88,13 @@ func validDevices(s *state.State, p api.Project, instanceType instancetype.Type,
 		project:         p,
 	}
 
-	var checkedDevices []string
+	checkedDevices := map[string]struct{}{}
 
 	checkDevices := func(devices deviceConfig.Devices, expanded bool) error {
 		// Check each device individually using the device package.
 		for deviceName, devConf := range devices {
-			if expanded && slices.Contains(checkedDevices, deviceName) {
+			_, checked := checkedDevices[deviceName]
+			if expanded && checked {
 				continue // Don't check the device twice if present in both local and expanded.
 			}
 
@@ -116,7 +116,7 @@ func validDevices(s *state.State, p api.Project, instanceType instancetype.Type,
 				return fmt.Errorf("Device validation failed for %q: %w", deviceName, err)
 			}
 
-			checkedDevices = append(checkedDevices, deviceName)
+			checkedDevices[deviceName] = struct{}{}
 		}
 
 		return nil
@@ -145,18 +145,24 @@ func validDevices(s *state.State, p api.Project, instanceType instancetype.Type,
 	}
 
 	// Reject device names that would take over the volatile keys of another device.
-	names := []string{}
+	names := map[string]struct{}{}
 	for _, devices := range []deviceConfig.Devices{localDevices, expandedDevices} {
 		for name := range devices {
-			if !slices.Contains(names, name) {
-				names = append(names, name)
-			}
+			names[name] = struct{}{}
 		}
 	}
 
-	for _, name := range names {
-		for _, other := range names {
-			if internalInstance.DeviceVolatileKeyConflict(name, other) {
+	for name := range names {
+		// Only a device named like the part before a dot can be affected.
+		for i, char := range name {
+			if char != '.' {
+				continue
+			}
+
+			other := name[:i]
+
+			_, ok := names[other]
+			if ok && internalInstance.DeviceVolatileKeyConflict(name, other) {
 				return fmt.Errorf("Device name %q conflicts with the volatile keys of device %q", name, other)
 			}
 		}
