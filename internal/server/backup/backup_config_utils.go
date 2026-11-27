@@ -154,6 +154,18 @@ func UpdateInstanceConfig(c *db.Cluster, b Info, mountPath string) error {
 		}
 	}
 
+	// Only keep the sections used by the import, the rest is generated again once the instance exists.
+	backup = &config.Config{
+		Container: backup.Container,
+		Snapshots: backup.Snapshots,
+		Volume:    backup.Volume,
+	}
+
+	// Empty entries get written back as full records, so only accept the snapshots of the backup.
+	if len(backup.Snapshots) != len(b.Snapshots) {
+		return fmt.Errorf("Snapshot count in backup config (%d) and backup index (%d) are different", len(backup.Snapshots), len(b.Snapshots))
+	}
+
 	// Update instance information in the backup.yaml.
 	if backup.Container != nil {
 		backup.Container.Name = b.Name
