@@ -1270,12 +1270,13 @@ func doNetworkGet(s *state.State, r *http.Request, allNodes bool, projectName st
 
 	// Check for a host interface through sysfs rather than a netlink dump.
 	osExists := network.InterfaceExists(networkName)
-	linkType, _ := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/type", networkName))
 
 	// Quick check.
 	if !osExists && netInfo == nil {
 		return api.Network{}, api.StatusErrorf(http.StatusNotFound, "Network not found")
 	}
+
+	linkType, _ := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/type", networkName))
 
 	// Prepare the response.
 	apiNet := api.Network{}
