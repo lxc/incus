@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -97,6 +98,7 @@ var patches = []patch{
 	{name: "clustering_server_cert_name", stage: patchPostDaemonStorage, run: patchClusteringServerCertName},
 	{name: "instance_devices_permissions", stage: patchPostDaemonStorage, run: patchInstanceDevicesPermissions},
 	{name: "network_ovn_router_policy_uplink_spoofing", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNRouterPolicy)},
+	{name: "network_ovn_acl_rules", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLRules)},
 }
 
 type patchRun func(name string, d *Daemon) error
@@ -1812,6 +1814,157 @@ func patchNetworkOVNRouterPolicy(_ string, d *Daemon) error {
 				return fmt.Errorf("Failed applying router policy for network %q in project %q: %w", netInfo.Name, projectName, err)
 			}
 		}
+	}
+
+	return nil
+}
+
+// patchNetworkOVNACLRules re-applies the OVN baseline and ACL rules.
+func patchNetworkOVNACLRules(_ string, d *Daemon) error {
+	s := d.State()
+
+	// Only apply patch on leader.
+	var err error
+	var localConfig *node.Config
+	isLeader := false
+
+	err = d.db.Node.Transaction(s.ShutdownCtx, func(ctx context.Context, tx *db.NodeTx) error {
+		localConfig, err = node.ConfigLoad(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	leaderAddress, err := s.Cluster.LeaderAddress()
+	if err != nil {
+		// If we're not clustered, we're the leader.
+		if !errors.Is(err, cluster.ErrNodeIsNotClustered) {
+			return err
+		}
+
+		isLeader = true
+	} else if localConfig.ClusterAddress() == leaderAddress {
+		isLeader = true
+	}
+
+	if !isLeader {
+		return nil
+	}
+
+	// Get all networks and the ACLs of all projects.
+	var networks map[string]map[int64]api.Network
+	projectACLs := make(map[string][]dbCluster.NetworkACL)
+
+	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		networks, err = tx.GetCreatedNetworks(ctx)
+		if err != nil {
+			return err
+		}
+
+		projects, err := dbCluster.GetProjects(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading projects: %w", err)
+		}
+
+		for _, project := range projects {
+			networkACLs, err := dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &project.Name})
+			if err != nil {
+				return err
+			}
+
+			projectACLs[project.Name] = networkACLs
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// Skip if there are no OVN networks.
+	hasOVN := false
+	for _, projectNetworks := range networks {
+		for _, netInfo := range projectNetworks {
+			if netInfo.Type == "ovn" {
+				hasOVN = true
+				break
+			}
+		}
+	}
+
+	if !hasOVN {
+		return nil
+	}
+
+	// Check that OVN is available.
+	ovnnb, _, err := s.OVN()
+	if err != nil {
+		logger.Errorf("Failed to connect to OVN: %v", err)
+		return errRetryNextTime
+	}
+
+	// Update the baseline rules of the existing networks.
+	for _, projectNetworks := range networks {
+		for netID, netInfo := range projectNetworks {
+			if netInfo.Type != "ovn" {
+				continue
+			}
+
+			intRouterIPs := []net.IP{}
+			for _, key := range []string{"ipv4.address", "ipv6.address"} {
+				intRouterIP, _, err := net.ParseCIDR(netInfo.Config[key])
+				if err == nil {
+					intRouterIPs = append(intRouterIPs, intRouterIP)
+				}
+			}
+
+			err = acl.OVNUpgradeNetworkBaselineRules(ovnnb, acl.OVNIntSwitchName(netID), acl.OVNIntSwitchRouterPortName(netID), intRouterIPs)
+			if err != nil && !errors.Is(err, ovn.ErrNotFound) {
+				logger.Error("Failed updating OVN baseline ACL rules", logger.Ctx{"network": netInfo.Name, "err": err})
+
+				return errRetryNextTime
+			}
+		}
+	}
+
+	// Re-apply the ACL rules on all ACL port groups.
+	failed := false
+	for projectName, networkACLs := range projectACLs {
+		aclNameIDs := make(map[string]int64, len(networkACLs))
+		for _, networkACL := range networkACLs {
+			aclNameIDs[networkACL.Name] = int64(networkACL.ID)
+		}
+
+		for _, networkACL := range networkACLs {
+			// Get a list of networks that are using this ACL (either directly or indirectly via a NIC).
+			aclNets := map[string]acl.NetworkACLUsage{}
+			err = acl.NetworkUsage(s, projectName, []string{networkACL.Name}, aclNets)
+			if err != nil {
+				return fmt.Errorf("Failed getting ACL network usage: %w", err)
+			}
+
+			aclOVNNets := map[string]acl.NetworkACLUsage{}
+			for k, v := range aclNets {
+				if v.Type == "ovn" {
+					aclOVNNets[k] = v
+				}
+			}
+
+			if len(aclOVNNets) < 1 {
+				continue
+			}
+
+			_, err = acl.OVNEnsureACLs(s, logger.AddContext(logger.Ctx{}), ovnnb, projectName, aclNameIDs, aclOVNNets, []string{networkACL.Name}, true)
+			if err != nil {
+				logger.Error("Failed re-applying OVN ACL rules", logger.Ctx{"project": projectName, "acl": networkACL.Name, "err": err})
+				failed = true
+			}
+		}
+	}
+
+	if failed {
+		return errRetryNextTime
 	}
 
 	return nil
