@@ -5056,13 +5056,32 @@ func (b *backend) GetBucketURL(bucketName string) *url.URL {
 }
 
 // bucketServerCert returns the certificate to pin for the local storage buckets
-// endpoint. It returns nil for remote drivers whose certificate isn't known.
-func (b *backend) bucketServerCert() (*x509.Certificate, error) {
+// endpoint or, for remote drivers, the CAs to verify their endpoint against.
+func (b *backend) bucketServerCert() (*x509.Certificate, *x509.CertPool, error) {
 	if b.Driver().Info().Remote {
-		return nil, nil
+		certFilePath := b.driver.Config()["cephobject.radosgw.endpoint_cert_file"]
+		if certFilePath == "" {
+			return nil, nil, nil
+		}
+
+		certs, err := os.ReadFile(certFilePath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("Failed reading %q: %w", certFilePath, err)
+		}
+
+		rootCAs := x509.NewCertPool()
+
+		ok := rootCAs.AppendCertsFromPEM(certs)
+		if !ok {
+			return nil, nil, errors.New("Failed adding S3 endpoint certificates")
+		}
+
+		return nil, rootCAs, nil
 	}
 
-	return b.state.Endpoints.NetworkCert().PublicKeyX509()
+	serverCert, err := b.state.Endpoints.NetworkCert().PublicKeyX509()
+
+	return serverCert, nil, err
 }
 
 // lockCustomVolume takes the operation lock held while a custom volume's content is put in place,
@@ -8099,12 +8118,12 @@ func (b *backend) BackupBucket(projectName string, bucketName string, tarWriter 
 		return errors.New("The server is lacking a storage buckets listener address")
 	}
 
-	serverCert, err := b.bucketServerCert()
+	serverCert, rootCAs, err := b.bucketServerCert()
 	if err != nil {
 		return err
 	}
 
-	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert)
+	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert, rootCAs)
 
 	err = transferManager.DownloadAllFiles(bucket.Name, tarWriter)
 	if err != nil {
@@ -8177,12 +8196,12 @@ func (b *backend) CreateBucketFromBackup(srcBackup backup.Info, srcData io.ReadS
 		return errors.New("The server is lacking a storage buckets listener address")
 	}
 
-	serverCert, err := b.bucketServerCert()
+	serverCert, rootCAs, err := b.bucketServerCert()
 	if err != nil {
 		return err
 	}
 
-	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert)
+	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert, rootCAs)
 	err = transferManager.UploadAllFiles(srcBackup.Name, srcData)
 	if err != nil {
 		return err
