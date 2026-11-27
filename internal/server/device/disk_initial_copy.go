@@ -595,6 +595,11 @@ func copyXattrs(srcFd int, dstFd int, mapID idMapper) error {
 			return err
 		}
 
+		// An empty buffer gets the new size rather than ERANGE.
+		if valueSize > len(value) {
+			return fmt.Errorf("Failed getting xattr %q: %w", name, unix.ERANGE)
+		}
+
 		value, err = mapXattr(name, value[:valueSize], &st, mapID)
 		if err != nil {
 			return fmt.Errorf("Failed mapping xattr %q: %w", name, err)
