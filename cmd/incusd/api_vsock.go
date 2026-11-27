@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/lxc/incus/v7/internal/server/db"
 	"github.com/lxc/incus/v7/internal/server/db/cluster"
@@ -12,6 +14,36 @@ import (
 	"github.com/lxc/incus/v7/internal/server/state"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 )
+
+// agentAuthMax is the number of requests a VM can have going through authentication at once.
+const agentAuthMax = 64
+
+var (
+	agentAuths   = map[int]int{}
+	agentAuthsMu sync.Mutex
+)
+
+// agentAuthStart registers an authentication attempt and returns a function to call once it's over.
+func agentAuthStart(vsockID int) (func(), error) {
+	agentAuthsMu.Lock()
+	defer agentAuthsMu.Unlock()
+
+	if agentAuths[vsockID] >= agentAuthMax {
+		return nil, errors.New("Too many concurrent requests")
+	}
+
+	agentAuths[vsockID]++
+
+	return func() {
+		agentAuthsMu.Lock()
+		defer agentAuthsMu.Unlock()
+
+		agentAuths[vsockID]--
+		if agentAuths[vsockID] <= 0 {
+			delete(agentAuths, vsockID)
+		}
+	}, nil
+}
 
 func authenticateAgentCert(s *state.State, r *http.Request) (bool, instance.Instance, error) {
 	var vsockID int
@@ -21,9 +53,22 @@ func authenticateAgentCert(s *state.State, r *http.Request) (bool, instance.Inst
 		return false, nil, err
 	}
 
+	// Don't look anything up without a client certificate.
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return false, nil, nil
+	}
+
+	// Bound the database load of a guest that isn't trusted yet.
+	authDone, err := agentAuthStart(vsockID)
+	if err != nil {
+		return false, nil, err
+	}
+
+	defer authDone()
+
 	var clusterInsts []cluster.Instance
 
-	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		var err error
 
 		clusterInsts, err = tx.GetLocalInstancesWithVsockID(ctx, vsockID)
@@ -35,10 +80,6 @@ func authenticateAgentCert(s *state.State, r *http.Request) (bool, instance.Inst
 	})
 	if err != nil {
 		return false, nil, err
-	}
-
-	if len(r.TLS.PeerCertificates) == 0 {
-		return false, nil, nil
 	}
 
 	for _, clusterInst := range clusterInsts {
