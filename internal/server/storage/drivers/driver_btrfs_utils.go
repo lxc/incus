@@ -894,6 +894,28 @@ func (d *btrfs) receiveSubVolume(r io.Reader, receivePath string, tracker *iopro
 	return subVolPath, nil
 }
 
+// protectReceivedRoot resets the owner and mode of a received instance subvolume to those of a new instance.
+func (d *btrfs) protectReceivedRoot(path string) error {
+	f, err := os.OpenFile(path, unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("Failed opening received subvolume %q: %w", path, err)
+	}
+
+	defer logger.WarnOnError(f.Close, "Failed to close received subvolume")
+
+	err = f.Chown(0, 0)
+	if err != nil {
+		return fmt.Errorf("Failed to chown received subvolume %q: %w", path, err)
+	}
+
+	err = f.Chmod(0o100)
+	if err != nil {
+		return fmt.Errorf("Failed to chmod received subvolume %q: %w", path, err)
+	}
+
+	return nil
+}
+
 // checkReceivedSubvolume ensures that path is a subvolume of the pool reached without following any symlink.
 func (d *btrfs) checkReceivedSubvolume(path string) error {
 	poolMountPath := GetPoolMountPath(d.name)
