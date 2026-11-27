@@ -1489,6 +1489,25 @@ func projectDelete(d *Daemon, r *http.Request) response.Response {
 	}
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Check again as entries may have been added since the project was last looked at.
+		project, err := cluster.GetProject(ctx, tx.Tx(), name)
+		if err != nil {
+			return fmt.Errorf("Fetch project %q: %w", name, err)
+		}
+
+		empty, err := projectIsEmpty(ctx, project, tx)
+		if err != nil {
+			return err
+		}
+
+		if !empty {
+			if force {
+				return api.StatusErrorf(http.StatusBadRequest, "Project couldn't be automatically emptied")
+			}
+
+			return errors.New("Only empty projects can be removed.")
+		}
+
 		return cluster.DeleteProject(ctx, tx.Tx(), name)
 	})
 	if err != nil {
