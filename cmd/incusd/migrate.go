@@ -18,6 +18,7 @@ import (
 	"github.com/lxc/incus/v7/internal/jmap"
 	"github.com/lxc/incus/v7/internal/migration"
 	"github.com/lxc/incus/v7/internal/server/instance"
+	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/shared/api"
@@ -173,6 +174,7 @@ type migrationSourceWs struct {
 	devices               api.DevicesMap
 	skipDependentVolumes  []string
 	keepPaused            bool
+	instOp                *operationlock.InstanceOperation
 
 	pushCertificate  string
 	pushOperationURL string

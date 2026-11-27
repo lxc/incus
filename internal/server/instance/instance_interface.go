@@ -290,7 +290,8 @@ type MigrateSendArgs struct {
 	AllowInconsistent    bool
 	Devices              api.DevicesMap
 	SkipDependentVolumes []string
-	KeepPaused           bool // Leave the instance paused once the live migration completes.
+	KeepPaused           bool                             // Leave the instance paused once the live migration completes.
+	InstanceOperation    *operationlock.InstanceOperation // Lock already held (and released) by the caller, if any.
 }
 
 // MigrateReceiveArgs represent arguments for instance migration receive.
