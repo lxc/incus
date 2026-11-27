@@ -362,11 +362,13 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 		ovnAddReferencedACLs(aclStatus.aclInfo, referencedACLs)
 	}
 
-	if reapplyRules {
-		// Also add referenced ACLs in existing ACL rulesets if reapplying rules, as they may have changed.
-		for _, aclStatus := range existingACLPortGroups {
-			ovnAddReferencedACLs(aclStatus.aclInfo, referencedACLs)
+	// Also add referenced ACLs in existing ACL rulesets that are about to have their rules applied.
+	for _, aclStatus := range existingACLPortGroups {
+		if aclStatus.aclInfo == nil {
+			continue
 		}
+
+		ovnAddReferencedACLs(aclStatus.aclInfo, referencedACLs)
 	}
 
 	// Remove any references for our creation ACLs as we don't want to try and create them twice.
