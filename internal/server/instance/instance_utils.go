@@ -1069,8 +1069,8 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 
 	reverter.Add(cleanup)
 
-	// Wipe any existing log for this instance name.
-	if clearLogDir {
+	// Wipe any existing log for this instance name (snapshot paths are inside of the parent's).
+	if clearLogDir && !inst.IsSnapshot() {
 		_ = os.RemoveAll(inst.LogPath())
 		_ = os.RemoveAll(inst.RunPath())
 	}
