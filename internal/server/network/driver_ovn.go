@@ -6544,10 +6544,10 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 		return "", nil, fmt.Errorf("Failed setting port security: %w", err)
 	}
 
-	// Remove SNAT rules for external addresses no longer used by the NIC.
+	// Remove the NIC's own SNAT rules for external addresses it no longer uses.
 	for _, extIP := range opts.RemovedExternalAddresses {
 		for _, natType := range []string{"snat", "dnat_and_snat"} {
-			err := n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), natType, false, extIP)
+			err := n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), natType, extIP, dnsIPs...)
 			if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 				return "", nil, err
 			}
@@ -6590,7 +6590,7 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 		}
 
 		reverter.Add(func() {
-			_ = n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), "snat", false, extIP)
+			_ = n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), "snat", extIP, intIP)
 		})
 	}
 
@@ -7200,6 +7200,12 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 		return err
 	}
 
+	// Get the port's addresses (needed to identify its own NAT rules).
+	portIPs, err := n.ovnnb.GetLogicalSwitchPortIPs(context.TODO(), instancePortName)
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed getting instance switch port IPs: %w", err)
+	}
+
 	// Disable the logical switch port.
 	err = n.ovnnb.UpdateLogicalSwitchPortEnabled(context.TODO(), instancePortName, false)
 	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
@@ -7299,9 +7305,9 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 			return fmt.Errorf("Invalid external address %q", value)
 		}
 
-		// Remove the NAT entry for the external address.
+		// Remove the port's own NAT entry for the external address (other NICs may share it).
 		for _, natType := range []string{"snat", "dnat_and_snat"} {
-			err := n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), natType, false, extIP)
+			err := n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), natType, extIP, portIPs...)
 			if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 				return err
 			}

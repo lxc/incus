@@ -521,6 +521,28 @@ func (o *NB) DeleteLogicalRouterNAT(ctx context.Context, routerName OVNRouter, n
 	})
 }
 
+// DeleteLogicalRouterNATByIPs deletes NAT rules of the given type between the external IP and any of the supplied internal IPs.
+func (o *NB) DeleteLogicalRouterNATByIPs(ctx context.Context, routerName OVNRouter, natType string, extIP net.IP, intIPs ...net.IP) error {
+	if len(intIPs) == 0 {
+		return nil
+	}
+
+	// The logical IP of a single address rule is recorded with (snat) or without (dnat_and_snat) its mask.
+	logicalIPs := make([]string, 0, len(intIPs)*2)
+	for _, intIP := range intIPs {
+		bits := 32
+		if intIP.To4() == nil {
+			bits = 128
+		}
+
+		logicalIPs = append(logicalIPs, intIP.String(), fmt.Sprintf("%s/%d", intIP.String(), bits))
+	}
+
+	return o.deleteLogicalRouterNAT(ctx, routerName, natType, func(natRule ovnNB.NAT) bool {
+		return natRule.ExternalIP == extIP.String() && slices.Contains(logicalIPs, natRule.LogicalIP)
+	})
+}
+
 // DeleteLogicalRouterNATByLogicalIP deletes NAT rules of the given type whose logical IP matches the supplied networks.
 func (o *NB) DeleteLogicalRouterNATByLogicalIP(ctx context.Context, routerName OVNRouter, natType string, logicalIPs ...*net.IPNet) error {
 	if len(logicalIPs) == 0 {
