@@ -660,9 +660,16 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 		}
 	}
 
-	// Check Security ACLs exist.
+	// Check Security ACLs exist and can be applied to the network.
 	if d.config["security.acls"] != "" {
-		err = acl.Exists(d.state, networkProjectName, util.SplitNTrimSpace(d.config["security.acls"], ",", -1, true)...)
+		aclNames := util.SplitNTrimSpace(d.config["security.acls"], ",", -1, true)
+
+		err = acl.Exists(d.state, networkProjectName, aclNames...)
+		if err != nil {
+			return err
+		}
+
+		err = acl.OVNValidateACLPeers(d.state, networkProjectName, d.config["network"], aclNames...)
 		if err != nil {
 			return err
 		}
