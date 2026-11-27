@@ -482,16 +482,19 @@ func (n *common) configChanged(newNetwork api.NetworkPut) (bool, []string, api.N
 
 // rename the network directory, update database record and update internal variables.
 func (n *common) rename(newName string) error {
-	// Clear new directory if exists.
-	if util.PathExists(internalUtil.VarPath("networks", newName)) {
-		_ = os.RemoveAll(internalUtil.VarPath("networks", newName))
-	}
+	// The directory isn't project specific, only default project networks own one.
+	if n.project == api.ProjectDefaultName {
+		// Clear new directory if exists.
+		if util.PathExists(internalUtil.VarPath("networks", newName)) {
+			_ = os.RemoveAll(internalUtil.VarPath("networks", newName))
+		}
 
-	// Rename directory to new name.
-	if util.PathExists(internalUtil.VarPath("networks", n.name)) {
-		err := os.Rename(internalUtil.VarPath("networks", n.name), internalUtil.VarPath("networks", newName))
-		if err != nil {
-			return err
+		// Rename directory to new name.
+		if util.PathExists(internalUtil.VarPath("networks", n.name)) {
+			err := os.Rename(internalUtil.VarPath("networks", n.name), internalUtil.VarPath("networks", newName))
+			if err != nil {
+				return err
+			}
 		}
 	}
 
@@ -529,8 +532,8 @@ func (n *common) delete(clientType request.ClientType) error {
 		return err
 	}
 
-	// Cleanup storage.
-	if util.PathExists(internalUtil.VarPath("networks", n.name)) {
+	// Cleanup storage (only default project networks own a directory).
+	if n.project == api.ProjectDefaultName && util.PathExists(internalUtil.VarPath("networks", n.name)) {
 		_ = os.RemoveAll(internalUtil.VarPath("networks", n.name))
 	}
 
