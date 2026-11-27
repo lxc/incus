@@ -6625,6 +6625,12 @@ func (b *backend) CreateCustomVolumeFromMigration(projectName string, conn io.Re
 
 	defer volOpUnlock()
 
+	// Don't let the source send snapshots for content types that don't support them.
+	contentType := drivers.ContentType(args.ContentType)
+	if len(args.Snapshots) > 0 && contentType != drivers.ContentTypeFS && contentType != drivers.ContentTypeBlock {
+		return fmt.Errorf("Volume of content type %q does not support snapshots", contentType)
+	}
+
 	var volumeConfig map[string]string
 
 	// Check if the volume exists in database.
@@ -6647,7 +6653,7 @@ func (b *backend) CreateCustomVolumeFromMigration(projectName string, conn io.Re
 
 	// Check if the volume exists on storage.
 	volStorageName := project.StorageVolume(projectName, args.Name)
-	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(args.ContentType), volStorageName, volumeConfig)
+	vol := b.GetVolume(drivers.VolumeTypeCustom, contentType, volStorageName, volumeConfig)
 	volExists, err := b.driver.HasVolume(vol)
 	if err != nil {
 		return err
