@@ -711,6 +711,33 @@ func projectPatch(d *Daemon, r *http.Request) response.Response {
 	return projectChange(r.Context(), s, project, req)
 }
 
+// projectCheckFeatureChanges checks that the features can be changed on a project used by those entities.
+func projectCheckFeatureChanges(project *api.Project, usedBy []string, featuresChanged []string) error {
+	// Consider the project empty if it is only used by the default profile.
+	usedByLen := len(usedBy)
+	projectInUse := usedByLen > 1 || (usedByLen == 1 && !strings.Contains(usedBy[0], "/profiles/default"))
+	if !projectInUse {
+		return nil
+	}
+
+	// Check if feature is allowed to be changed.
+	for _, featureChanged := range featuresChanged {
+		// If feature is currently enabled, and it is being changed in the request, it
+		// must be being disabled. So prevent it on non-empty projects.
+		if util.IsTrue(project.Config[featureChanged]) {
+			return api.StatusErrorf(http.StatusBadRequest, "Project feature %q cannot be disabled on non-empty projects", featureChanged)
+		}
+
+		// If feature is currently disabled, and it is being changed in the request, it
+		// must be being enabled. So check if feature can be enabled on non-empty projects.
+		if util.IsFalse(project.Config[featureChanged]) && !cluster.ProjectFeatures[featureChanged].CanEnableNonEmpty {
+			return api.StatusErrorf(http.StatusBadRequest, "Project feature %q cannot be enabled on non-empty projects", featureChanged)
+		}
+	}
+
+	return nil
+}
+
 // Common logic between PUT and PATCH.
 func projectChange(ctx context.Context, s *state.State, project *api.Project, req api.ProjectPut) response.Response {
 	// Make a list of config keys that have changed.
@@ -743,24 +770,9 @@ func projectChange(ctx context.Context, s *state.State, project *api.Project, re
 			return response.BadRequest(errors.New("You can't change the features of the default project"))
 		}
 
-		// Consider the project empty if it is only used by the default profile.
-		usedByLen := len(project.UsedBy)
-		projectInUse := usedByLen > 1 || (usedByLen == 1 && !strings.Contains(project.UsedBy[0], "/profiles/default"))
-		if projectInUse {
-			// Check if feature is allowed to be changed.
-			for _, featureChanged := range featuresChanged {
-				// If feature is currently enabled, and it is being changed in the request, it
-				// must be being disabled. So prevent it on non-empty projects.
-				if util.IsTrue(project.Config[featureChanged]) {
-					return response.BadRequest(fmt.Errorf("Project feature %q cannot be disabled on non-empty projects", featureChanged))
-				}
-
-				// If feature is currently disabled, and it is being changed in the request, it
-				// must be being enabled. So check if feature can be enabled on non-empty projects.
-				if util.IsFalse(project.Config[featureChanged]) && !cluster.ProjectFeatures[featureChanged].CanEnableNonEmpty {
-					return response.BadRequest(fmt.Errorf("Project feature %q cannot be enabled on non-empty projects", featureChanged))
-				}
-			}
+		err := projectCheckFeatureChanges(project, project.UsedBy, featuresChanged)
+		if err != nil {
+			return response.SmartError(err)
 		}
 	}
 
@@ -772,6 +784,24 @@ func projectChange(ctx context.Context, s *state.State, project *api.Project, re
 
 	// Update the database entry.
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the feature changes now, the project may have been used since it was loaded.
+		if len(featuresChanged) > 0 {
+			dbProject, err := cluster.GetProject(ctx, tx.Tx(), project.Name)
+			if err != nil {
+				return err
+			}
+
+			usedBy, err := projectUsedBy(ctx, tx, dbProject)
+			if err != nil {
+				return err
+			}
+
+			err = projectCheckFeatureChanges(project, usedBy, featuresChanged)
+			if err != nil {
+				return err
+			}
+		}
+
 		err := projecthelpers.AllowProjectUpdate(tx, project.Name, req.Config, configChanged)
 		if err != nil {
 			return err
@@ -1072,6 +1102,24 @@ func projectDelete(d *Daemon, r *http.Request) response.Response {
 			}
 
 			count++
+		}
+
+		// Entries of a disabled feature can't be reached, requests for them go to the default project.
+		entryFeatures := map[string]string{
+			"images":               "features.images",
+			"profiles":             "features.profiles",
+			"networks":             "features.networks",
+			"network-acls":         "features.networks",
+			"network-address-sets": "features.networks",
+			"network-zones":        "features.networks.zones",
+			"storage-volumes":      "features.storage.volumes",
+			"storage-buckets":      "features.storage.buckets",
+		}
+
+		for entry, feature := range entryFeatures {
+			if len(entries[entry]) > 0 && util.IsFalseOrEmpty(projectConfig[feature]) {
+				return response.BadRequest(fmt.Errorf("Project couldn't be automatically emptied, it has %s but %q is disabled", entry, feature))
+			}
 		}
 
 		// Connect to the local server.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -303,8 +304,23 @@ func VolumeDBCreate(pool Pool, projectName string, volumeName string, volumeDesc
 			return err
 		}
 
-		// Re-check project limits and restrictions now that the volume is recorded.
 		if volumeType == drivers.VolumeTypeCustom {
+			// Re-check the project's features, they may have changed since the request was authorized.
+			dbProject, err := cluster.GetProject(ctx, tx.Tx(), projectName)
+			if err != nil {
+				return err
+			}
+
+			apiProject, err := dbProject.ToAPI(ctx, tx.Tx())
+			if err != nil {
+				return err
+			}
+
+			if project.StorageVolumeProjectFromRecord(apiProject, volDBType) != projectName {
+				return api.StatusErrorf(http.StatusBadRequest, "Project %q doesn't have its own custom volumes", projectName)
+			}
+
+			// Re-check project limits and restrictions now that the volume is recorded.
 			return project.CheckLimits(tx, projectName)
 		}
 
