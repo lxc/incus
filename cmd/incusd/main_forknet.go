@@ -1379,33 +1379,29 @@ func (c *cmdForknet) disableIPv6Gateway(iface string) error {
 }
 
 func (c *cmdForknet) installDefaultRouteV4(iface string, gw net.IP) error {
-	// List all IPv4 routes in the main table; we'll filter default routes (Dst == nil) locally.
-	routes, err := (&ip.Route{
-		Family: ip.FamilyV4,
-		Table:  "main",
-	}).List()
-	if err != nil {
-		return err
-	}
-
 	var currentOwnerIf string
 	var currentOwnerGw net.IP
 
-	for _, r := range routes {
-		// Only consider default routes (no destination)
-		if r.Route != nil {
-			continue
-		}
-
+	// Only go through the IPv4 default routes in the main table, the instance controls how many routes there are.
+	err := (&ip.Route{
+		Family: ip.FamilyV4,
+		Table:  "main",
+		Route:  &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)},
+	}).ListIter(func(r ip.Route) bool {
 		// r.DevName may be empty if not resolvable; skip such entries
 		if r.DevName == "" {
-			continue
+			return true
 		}
 
 		if currentOwnerIf == "" || r.DevName < currentOwnerIf {
 			currentOwnerIf = r.DevName
 			currentOwnerGw = r.Via
 		}
+
+		return true
+	})
+	if err != nil {
+		return err
 	}
 
 	// Decide based on lexical order.
