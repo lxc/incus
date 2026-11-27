@@ -148,6 +148,86 @@ func networkRemoveInterfaceIfNeeded(s *state.State, nic string, current instance
 	return network.InterfaceRemove(nic)
 }
 
+// networkNeighProxyDeleteIfNeeded deletes the neighbor proxy entries that no other started NIC uses.
+// The caller must hold networkCreateSharedDeviceLock.
+func networkNeighProxyDeleteIfNeeded(s *state.State, current instance.Instance, currentDevName string, entries ...ip.NeighProxy) error {
+	instances, err := instance.LoadNodeAll(s, instancetype.Any)
+	if err != nil {
+		return err
+	}
+
+	inUse := func(entry ip.NeighProxy) bool {
+		for _, inst := range instances {
+			isCurrent := inst.Name() == current.Name() && inst.Project().Name == current.Project().Name
+
+			for devName, dev := range inst.ExpandedDevices() {
+				if dev["type"] != "nic" || dev["parent"] == "" || (isCurrent && devName == currentDevName) {
+					continue
+				}
+
+				// Skip NICs that aren't started.
+				hostName := inst.ExpandedConfig()[fmt.Sprintf("volatile.%s.host_name", devName)]
+				if hostName == "" {
+					continue
+				}
+
+				// Only routed and ipvlan (l3s mode) NICs have neighbor proxy entries.
+				switch dev["nictype"] {
+				case "routed":
+					// A failed start leaves the volatile key behind, so check the interface too.
+					if !network.InterfaceExists(hostName) {
+						continue
+					}
+
+				case "ipvlan":
+					if dev["mode"] == ipvlanModeL2 {
+						continue
+					}
+
+				default:
+					continue
+				}
+
+				for _, key := range []string{"ipv4.address", "ipv6.address"} {
+					for _, addr := range util.SplitNTrimSpace(dev[key], ",", -1, true) {
+						address := net.ParseIP(addr)
+						if address == nil || !address.Equal(entry.Addr) {
+							continue
+						}
+
+						// Check if its entry for the address is on the same interface.
+						proxyDevName := network.GetHostDevice(dev["parent"], dev["vlan"])
+						if dev["nictype"] == "routed" {
+							proxyDevName = nicRoutedNeighProxyDevice(proxyDevName, address)
+						}
+
+						if proxyDevName == entry.DevName {
+							return true
+						}
+					}
+				}
+			}
+		}
+
+		return false
+	}
+
+	errs := []error{}
+
+	for _, entry := range entries {
+		if inUse(entry) {
+			continue
+		}
+
+		err := entry.Delete()
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
 // networkCreateVlanDeviceIfNeeded creates a VLAN device if doesn't already exist.
 func networkCreateVlanDeviceIfNeeded(s *state.State, parent string, vlanDevice string, vlanID string, gvrp bool) (string, error) {
 	if vlanID != "" {
