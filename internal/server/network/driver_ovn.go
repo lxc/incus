@@ -9828,12 +9828,25 @@ func (n *ovn) remotePeerCreate(peer api.NetworkPeersPost) error {
 		pattern = "ts-incus-{{ integrationName }}-{{ projectName }}-{{ networkName }}"
 	}
 
-	tsNameRendered, err := internalUtil.RenderTemplate(pattern, pongo2.Context{
+	tsValues := map[string]string{
 		"projectName":     n.project,
 		"networkName":     n.name,
 		"integrationName": integration.Name,
 		"peerName":        peer.Name,
-	})
+	}
+
+	// Different values can render to the same name, so keep track of those the pattern uses.
+	tsContext := pongo2.Context{}
+	tsOrigin := map[string]string{}
+	for k, v := range tsValues {
+		tsContext[k] = v
+
+		if strings.Contains(pattern, k) {
+			tsOrigin[k] = v
+		}
+	}
+
+	tsNameRendered, err := internalUtil.RenderTemplate(pattern, tsContext)
 	if err != nil {
 		return err
 	}
@@ -9867,7 +9880,7 @@ func (n *ovn) remotePeerCreate(peer api.NetworkPeersPost) error {
 	}
 
 	// Create the transit switch if it doesn't exist already.
-	err = icnb.CreateTransitSwitch(ctx, string(tsName), true)
+	err = icnb.CreateTransitSwitch(ctx, string(tsName), tsOrigin, true)
 	if err != nil {
 		return err
 	}
