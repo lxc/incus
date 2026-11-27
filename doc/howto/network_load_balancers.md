@@ -101,6 +101,9 @@ incus network load-balancer port add <network_name> <listen_address> <protocol> 
 You can specify a single listen port or a set of ports.
 The backend(s) specified must have target port(s) settings compatible with the port's listen port(s) setting.
 
+Every listen port is load balanced to every backend of its port specification.
+A network load balancer is limited to a total of 1048576 such combinations of listen port and backend.
+
 ### Port properties
 
 Network load balancer ports have the following properties:
