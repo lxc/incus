@@ -91,6 +91,9 @@ type Daemon struct {
 	bgp         *bgp.Server
 	dns         *dns.Server
 
+	// Serialize refreshes of clientCerts from the database.
+	clientCertsMutex sync.Mutex
+
 	// Event servers
 	devIncusEvents   *events.DevIncusServer
 	events           *events.Server
