@@ -1030,15 +1030,13 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 			return fmt.Errorf("Unexpected instance database ID %d: %w", dbInst.ID, err)
 		}
 
-		newArgs, err := tx.InstancesToInstanceArgs(ctx, false, dbInst)
+		// Reload the profiles as the caller's copy may be stale.
+		newArgs, err := tx.InstancesToInstanceArgs(ctx, true, dbInst)
 		if err != nil {
 			return err
 		}
 
-		// Populate profile info that was already loaded.
-		newInstArgs := newArgs[dbInst.ID]
-		newInstArgs.Profiles = args.Profiles
-		args = newInstArgs
+		args = newArgs[dbInst.ID]
 
 		return nil
 	})
