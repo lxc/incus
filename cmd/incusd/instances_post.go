@@ -414,6 +414,12 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		instOp.Done(nil) // Complete operation that was created earlier, to release lock.
 
 		if migrationArgs.StoragePool != "" {
+			// Reload the instance as its devices may have changed during the transfer.
+			inst, err = instance.LoadByProjectAndName(s, projectName, req.Name)
+			if err != nil {
+				return fmt.Errorf("Failed loading instance: %w", err)
+			}
+
 			// Update root device for the instance if needed.
 			updateNeeded := false
 
@@ -456,6 +462,21 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 					id, err := dbCluster.GetInstanceID(ctx, tx.Tx(), inst.Project().Name, inst.Name())
 					if err != nil {
 						return fmt.Errorf("Failed to get ID of moved instance: %w", err)
+					}
+
+					// Check the project restrictions and limits.
+					profileNames := make([]string, 0, len(inst.Profiles()))
+					for _, profile := range inst.Profiles() {
+						profileNames = append(profileNames, profile.Name)
+					}
+
+					err = project.AllowInstanceUpdate(tx, inst.Project().Name, inst.Name(), inst.ID(), api.InstancePut{
+						Config:   inst.LocalConfig(),
+						Devices:  devs,
+						Profiles: profileNames,
+					})
+					if err != nil {
+						return err
 					}
 
 					err = dbCluster.UpdateInstanceDevices(ctx, tx.Tx(), int64(id), devices)
