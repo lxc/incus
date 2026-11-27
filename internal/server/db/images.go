@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -147,6 +148,15 @@ func (c *ClusterTx) imageFill(ctx context.Context, id int, image *api.Image, cre
 
 	_, source, err := c.GetImageSource(ctx, id)
 	if err == nil {
+		// Don't expose the source server credentials through the API.
+		u, err := url.Parse(source.Server)
+		if err != nil {
+			source.Server = ""
+		} else if u.User != nil {
+			u.User = nil
+			source.Server = u.String()
+		}
+
 		image.UpdateSource = &source
 	}
 
