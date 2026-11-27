@@ -486,7 +486,11 @@ func storagePoolVolumeTypeCustomBackupsPost(d *Daemon, r *http.Request) response
 		fullName = volumeName + internalInstance.SnapshotDelimiter + req.Name
 	}
 
+	backupCtx, backupCancel := context.WithCancel(context.Background())
+
 	backup := func(op *operations.Operation) error {
+		defer backupCancel()
+
 		args := db.StoragePoolVolumeBackup{
 			Name:                 fullName,
 			VolumeID:             dbVolume.ID,
@@ -510,7 +514,7 @@ func storagePoolVolumeTypeCustomBackupsPost(d *Daemon, r *http.Request) response
 		}
 
 		// Create the backup.
-		err := volumeBackupCreate(s, args, projectName, poolName, volumeName, writer)
+		err := volumeBackupCreate(backupCtx, s, args, projectName, poolName, volumeName, writer)
 		if err != nil {
 			// If we receive a pipe closed error, we first check for an explicit error returned by the
 			// reader.
@@ -543,7 +547,19 @@ func storagePoolVolumeTypeCustomBackupsPost(d *Daemon, r *http.Request) response
 		resources["backups"] = []api.URL{*api.NewURL().Path(version.APIVersion, "storage-pools", poolName, "volumes", volumeTypeName, volumeName, "backups", req.Name)}
 	}
 
-	op, err := operations.OperationCreate(s, request.ProjectParam(r), operations.OperationClassTask, operationtype.CustomVolumeBackupCreate, resources, nil, backup, nil, nil, r)
+	// Creating a backup can take arbitrarily long, so allow cancelling it.
+	cancel := func(op *operations.Operation) error {
+		// Make the consumer of a piped backup fail rather than see a clean end.
+		if reader != nil {
+			_ = reader.Close()
+		}
+
+		backupCancel()
+
+		return nil
+	}
+
+	op, err := operations.OperationCreate(s, request.ProjectParam(r), operations.OperationClassTask, operationtype.CustomVolumeBackupCreate, resources, nil, backup, cancel, nil, r)
 	if err != nil {
 		return response.InternalError(err)
 	}

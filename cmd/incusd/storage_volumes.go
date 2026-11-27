@@ -1193,7 +1193,7 @@ func doVolumeMigration(s *state.State, r *http.Request, requestProjectName strin
 			return response.InternalError(err)
 		}
 	} else {
-		op, err = operations.OperationCreate(s, requestProjectName, operations.OperationClassTask, operationtype.VolumeCopy, resources, nil, run, nil, nil, r)
+		op, err = operations.OperationCreate(s, requestProjectName, operations.OperationClassTask, operationtype.VolumeCopy, resources, nil, run, sink.Cancel, nil, r)
 		if err != nil {
 			return response.InternalError(err)
 		}
@@ -1795,7 +1795,7 @@ func storagePoolVolumeTypePostMigration(state *state.State, r *http.Request, req
 
 	if req.Target != nil {
 		// Push mode.
-		op, err := operations.OperationCreate(state, requestProjectName, operations.OperationClassTask, operationtype.VolumeMigrate, resources, nil, run, nil, nil, r)
+		op, err := operations.OperationCreate(state, requestProjectName, operations.OperationClassTask, operationtype.VolumeMigrate, resources, nil, run, ws.Cancel, nil, r)
 		if err != nil {
 			return response.InternalError(err)
 		}

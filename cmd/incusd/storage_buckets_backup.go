@@ -422,7 +422,11 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 		fullName = bucketName + internalInstance.SnapshotDelimiter + req.Name
 	}
 
+	backupCtx, backupCancel := context.WithCancel(context.Background())
+
 	do := func(op *operations.Operation) error {
+		defer backupCancel()
+
 		args := db.StoragePoolBucketBackup{
 			Name:         fullName,
 			BucketID:     bucket.ID,
@@ -434,7 +438,7 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 		}
 
 		// Create the backup.
-		err := bucketBackupCreate(s, args, projectName, poolName, bucketName, writer)
+		err := bucketBackupCreate(backupCtx, s, args, projectName, poolName, bucketName, writer)
 		if err != nil {
 			// In order to actually fail piped exports, we use a dirty trick where we close the reader.
 			// This doesn't provide a clean error message in the case of direct backups, but it is a
@@ -457,7 +461,19 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 		resources["backups"] = []api.URL{*api.NewURL().Path(version.APIVersion, "storage-pools", poolName, "buckets", bucketName, "backups", req.Name)}
 	}
 
-	op, err := operations.OperationCreate(s, request.ProjectParam(r), operations.OperationClassTask, operationtype.BucketBackupCreate, resources, nil, do, nil, nil, r)
+	// Creating a backup can take arbitrarily long, so allow cancelling it.
+	cancel := func(op *operations.Operation) error {
+		// Make the consumer of a piped backup fail rather than see a clean end.
+		if reader != nil {
+			_ = reader.Close()
+		}
+
+		backupCancel()
+
+		return nil
+	}
+
+	op, err := operations.OperationCreate(s, request.ProjectParam(r), operations.OperationClassTask, operationtype.BucketBackupCreate, resources, nil, do, cancel, nil, r)
 	if err != nil {
 		return response.InternalError(err)
 	}

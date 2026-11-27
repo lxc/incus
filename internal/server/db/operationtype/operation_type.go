@@ -298,13 +298,13 @@ func (t Type) Permission() (auth.ObjectType, auth.Entitlement) {
 		return auth.ObjectTypeStorageVolume, auth.EntitlementCanEdit
 
 	case BucketBackupCreate:
-		return auth.ObjectTypeStorageVolume, auth.EntitlementCanManageBackups
+		return auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit
 	case BucketBackupRemove:
-		return auth.ObjectTypeStorageVolume, auth.EntitlementCanManageBackups
+		return auth.ObjectTypeStorageBucket, auth.EntitlementCanManageBackups
 	case BucketBackupRename:
-		return auth.ObjectTypeStorageVolume, auth.EntitlementCanManageBackups
+		return auth.ObjectTypeStorageBucket, auth.EntitlementCanManageBackups
 	case BucketBackupRestore:
-		return auth.ObjectTypeStorageVolume, auth.EntitlementCanEdit
+		return auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit
 
 	default:
 		return "", ""

@@ -359,7 +359,11 @@ func instanceBackupsPost(d *Daemon, r *http.Request) response.Response {
 		fullName = name + internalInstance.SnapshotDelimiter + req.Name
 	}
 
+	backupCtx, backupCancel := context.WithCancel(context.Background())
+
 	backup := func(op *operations.Operation) error {
+		defer backupCancel()
+
 		args := db.InstanceBackup{
 			Name:                 fullName,
 			InstanceID:           inst.ID(),
@@ -383,7 +387,7 @@ func instanceBackupsPost(d *Daemon, r *http.Request) response.Response {
 		}
 
 		// Create the backup.
-		err := backupCreate(s, args, inst, op, writer)
+		err := backupCreate(backupCtx, s, args, inst, op, writer)
 		if err != nil {
 			// If we receive a pipe closed error, we first check for an explicit error returned by the
 			// reader.
@@ -414,8 +418,20 @@ func instanceBackupsPost(d *Daemon, r *http.Request) response.Response {
 		resources["backups"] = []api.URL{*api.NewURL().Path(version.APIVersion, "instances", name, "backups", req.Name)}
 	}
 
+	// Creating a backup can take arbitrarily long, so allow cancelling it.
+	cancel := func(op *operations.Operation) error {
+		// Make the consumer of a piped backup fail rather than see a clean end.
+		if reader != nil {
+			_ = reader.Close()
+		}
+
+		backupCancel()
+
+		return nil
+	}
+
 	op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask,
-		operationtype.BackupCreate, resources, nil, backup, nil, nil, r)
+		operationtype.BackupCreate, resources, nil, backup, cancel, nil, r)
 	if err != nil {
 		return response.InternalError(err)
 	}

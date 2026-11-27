@@ -20,9 +20,11 @@ import (
 	"github.com/lxc/incus/v6/internal/server/db/operationtype"
 	"github.com/lxc/incus/v6/internal/server/lifecycle"
 	"github.com/lxc/incus/v6/internal/server/operations"
+	"github.com/lxc/incus/v6/internal/server/project"
 	"github.com/lxc/incus/v6/internal/server/request"
 	"github.com/lxc/incus/v6/internal/server/response"
 	"github.com/lxc/incus/v6/internal/server/state"
+	storagePools "github.com/lxc/incus/v6/internal/server/storage"
 	"github.com/lxc/incus/v6/internal/server/task"
 	localUtil "github.com/lxc/incus/v6/internal/server/util"
 	"github.com/lxc/incus/v6/shared/api"
@@ -169,14 +171,52 @@ func operationCheckPermission(s *state.State, r *http.Request, op *operations.Op
 			if objectType != auth.ObjectTypeProject {
 				var err error
 
-				_, _, _, pathArgs, err = dbCluster.URLToEntityType(u.String())
+				rawURL := u.String()
+
+				// Bucket backups have no entity type, check them through their bucket.
+				if objectType == auth.ObjectTypeStorageBucket {
+					rawURL, _, _ = strings.Cut(rawURL, "/backups/")
+				}
+
+				_, _, _, pathArgs, err = dbCluster.URLToEntityType(rawURL)
 				if err != nil {
 					return fmt.Errorf("Unable to parse operation resource URL: %w", err)
 				}
 			}
 
+			objectProject := projectName
+
+			// Check backups and snapshots through the object they belong to.
+			switch objectType {
+			case auth.ObjectTypeInstance:
+				pathArgs = pathArgs[:min(len(pathArgs), 1)]
+			case auth.ObjectTypeStorageVolume:
+				pathArgs = pathArgs[:min(len(pathArgs), 3)]
+
+				// Volumes are known by their effective project and location.
+				if len(pathArgs) == 3 {
+					var err error
+
+					objectProject, pathArgs, err = operationExpandVolume(r.Context(), s, projectName, pathArgs)
+					if err != nil {
+						return err
+					}
+				}
+
+			case auth.ObjectTypeStorageBucket:
+				// Buckets are known by their effective project and location.
+				if len(pathArgs) == 2 {
+					var err error
+
+					objectProject, pathArgs, err = operationExpandBucket(r.Context(), s, projectName, pathArgs)
+					if err != nil {
+						return err
+					}
+				}
+			}
+
 			// Check that the access is allowed.
-			object, err := auth.NewObject(objectType, projectName, pathArgs...)
+			object, err := auth.NewObject(objectType, objectProject, pathArgs...)
 			if err != nil {
 				return fmt.Errorf("Unable to create authorization object for operation: %w", err)
 			}
@@ -189,6 +229,73 @@ func operationCheckPermission(s *state.State, r *http.Request, op *operations.Op
 	}
 
 	return nil
+}
+
+// operationExpandVolume returns the effective project and path arguments (with location) of a volume.
+func operationExpandVolume(ctx context.Context, s *state.State, projectName string, pathArgs []string) (string, []string, error) {
+	volumeType, err := storagePools.VolumeTypeNameToDBType(pathArgs[1])
+	if err != nil {
+		return "", nil, err
+	}
+
+	projectName, err = project.StorageVolumeProject(s.DB.Cluster, projectName, volumeType)
+	if err != nil {
+		return "", nil, err
+	}
+
+	// The location field is only relevant in clusters.
+	if !s.ServerClustered {
+		return projectName, pathArgs, nil
+	}
+
+	var nodes []db.NodeInfo
+
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		poolID, err := tx.GetStoragePoolID(ctx, pathArgs[0])
+		if err != nil {
+			return err
+		}
+
+		nodes, err = tx.GetStorageVolumeNodes(ctx, poolID, projectName, pathArgs[2], volumeType)
+
+		return err
+	})
+	if err != nil || len(nodes) != 1 {
+		return projectName, pathArgs, nil
+	}
+
+	return projectName, append(pathArgs, nodes[0].Name), nil
+}
+
+// operationExpandBucket returns the effective project and path arguments (with location) of a bucket.
+func operationExpandBucket(ctx context.Context, s *state.State, projectName string, pathArgs []string) (string, []string, error) {
+	projectName, err := project.StorageBucketProject(ctx, s.DB.Cluster, projectName)
+	if err != nil {
+		return "", nil, err
+	}
+
+	// The location field is only relevant in clusters.
+	if !s.ServerClustered {
+		return projectName, pathArgs, nil
+	}
+
+	var bucket *db.StorageBucket
+
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		poolID, err := tx.GetStoragePoolID(ctx, pathArgs[0])
+		if err != nil {
+			return err
+		}
+
+		bucket, err = tx.GetStoragePoolBucket(ctx, poolID, projectName, false, pathArgs[1])
+
+		return err
+	})
+	if err != nil || bucket.Location == "" {
+		return projectName, pathArgs, nil
+	}
+
+	return projectName, append(pathArgs, bucket.Location), nil
 }
 
 // operationCheckCancelAccess checks whether the requestor may cancel the operation.
