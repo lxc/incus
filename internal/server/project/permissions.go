@@ -941,6 +941,10 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 					}
 				}
 
+				if device["vrf"] != "" && !NetworkAllowed(project.Config, device["vrf"], false) {
+					return errors.New("VRF not allowed in project")
+				}
+
 				return nil
 			}
 

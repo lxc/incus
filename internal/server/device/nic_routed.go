@@ -343,6 +343,23 @@ func (d *nicRouted) validateEnvironment() error {
 		return errors.New("Requires name property to start")
 	}
 
+	if d.config["vrf"] != "" {
+		// Check if the vrf interface exists.
+		if !network.InterfaceExists(d.config["vrf"]) {
+			return fmt.Errorf("VRF %q doesn't exist", d.config["vrf"])
+		}
+
+		// Any other kind of master would make the host interface a port of it.
+		vrf, err := ip.LinkByName(d.config["vrf"])
+		if err != nil {
+			return fmt.Errorf("Failed getting VRF %q: %w", d.config["vrf"], err)
+		}
+
+		if vrf.Kind != "vrf" {
+			return fmt.Errorf("Interface %q is not a VRF", d.config["vrf"])
+		}
+	}
+
 	if d.config["parent"] != "" {
 		// Check parent interface exists (don't use d.effectiveParentName here as we want to check the
 		// parent of any VLAN interface exists too). The VLAN interface will be created later if needed.
@@ -424,13 +441,6 @@ func (d *nicRouted) validateEnvironment() error {
 				// Replace . in parent name with / for sysctl formatting.
 				return fmt.Errorf("Routed mode requires sysctl net.ipv6.conf.%s.proxy_ndp=1", strings.ReplaceAll(d.effectiveParentName, ".", "/"))
 			}
-		}
-	}
-
-	if d.config["vrf"] != "" {
-		// Check if the vrf interface exists.
-		if !network.InterfaceExists(d.config["vrf"]) {
-			return fmt.Errorf("VRF %q doesn't exist", d.config["vrf"])
 		}
 	}
 
