@@ -104,6 +104,11 @@ func instancePut(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(err)
 	}
 
+	// The project checks may add keys back.
+	if configRaw.Config == nil {
+		configRaw.Config = map[string]string{}
+	}
+
 	reverter := revert.New()
 	defer reverter.Fail()
 
