@@ -303,6 +303,8 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv4.host_tables)
 		//
+		// The `local` routing table (255) cannot be used.
+		//
 		// ---
 		//  type: string
 		//  default: 254
@@ -310,6 +312,8 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 		"ipv4.host_tables",
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv6.host_tables)
+		//
+		// The `local` routing table (255) cannot be used.
 		//
 		// ---
 		//  type: string
@@ -517,8 +521,8 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 	//  shortdesc: Whether to probe the parent network for IP address availability
 	rules["ipv6.neighbor_probe"] = validate.Optional(validate.IsBool)
 
-	rules["ipv4.host_tables"] = validate.Optional(validate.IsListOf(validate.IsInRange(0, 255)))
-	rules["ipv6.host_tables"] = validate.Optional(validate.IsListOf(validate.IsInRange(0, 255)))
+	rules["ipv4.host_tables"] = validate.Optional(validate.IsListOf(validate.And(validate.IsInRange(0, 255), nicValidHostTable)))
+	rules["ipv6.host_tables"] = validate.Optional(validate.IsListOf(validate.And(validate.IsInRange(0, 255), nicValidHostTable)))
 	rules["gvrp"] = validate.Optional(validate.IsBool)
 	rules["vrf"] = validate.Optional(validate.IsAny)
 	// Also checks generated MAC addresses, as network.hwaddr_pattern can produce the host-side one.
