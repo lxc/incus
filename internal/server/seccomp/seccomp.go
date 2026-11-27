@@ -2217,14 +2217,6 @@ func (srv *Server) HandleMountSyscall(c Instance, siov *Iovec) int {
 	args.fstype = C.GoString(&mntFs[0])
 	ctx["fstype"] = args.fstype
 
-	// idmap shift
-	fullSrcPath := filepath.Join(fmt.Sprintf("/proc/%d/root/", args.pid), args.source)
-	if util.PathExists(fullSrcPath) {
-		args.idmapType = srv.MountSyscallShift(c, fullSrcPath, args.fstype)
-	} else {
-		args.idmapType = srv.MountSyscallShift(c, args.source, args.fstype)
-	}
-
 	// unsigned long mountflags
 	args.flags = int(siov.req.data.args[3])
 
@@ -2254,6 +2246,12 @@ func (srv *Server) HandleMountSyscall(c Instance, siov *Iovec) int {
 		ctx["syscall_continue"] = "true"
 		C.seccomp_notify_update_response(siov.resp, 0, C.uint32_t(seccompUserNotifFlagContinue))
 		return 0
+	}
+
+	// idmap shift (the check mounts the source, so only run it for a mount that's allowed)
+	args.idmapType = idmap.StorageTypeNone
+	if fuseBinary == "" {
+		args.idmapType = srv.MountSyscallShift(c, &args)
 	}
 
 	idmapset, err := c.CurrentIdmap()
@@ -2551,8 +2549,30 @@ func (srv *Server) MountSyscallValid(c Instance, args *MountArgs) (bool, string)
 	return false, ""
 }
 
+// mountSyscallSource opens the source of a mount syscall within the root of its caller.
+func mountSyscallSource(root string, source string) (*os.File, error) {
+	// Open file handle to the root for use with openat2 later.
+	rootDir, err := os.OpenFile(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	defer logger.WarnOnError(rootDir.Close, "Failed to close root directory")
+
+	// Use openat2 to prevent resolving to a path outside of the root.
+	fd, err := unix.Openat2(int(rootDir.Fd()), source, &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_IN_ROOT | unix.RESOLVE_NO_MAGICLINKS,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return os.NewFile(uintptr(fd), source), nil
+}
+
 // MountSyscallShift checks whether this mount syscall needs shifting.
-func (srv *Server) MountSyscallShift(c Instance, path string, fsType string) idmap.StorageType {
+func (srv *Server) MountSyscallShift(c Instance, args *MountArgs) idmap.StorageType {
 	if util.IsTrue(c.ExpandedConfig()["security.syscalls.intercept.mount.shift"]) {
 		diskIdmap, err := c.DiskIdmap()
 		if err != nil {
@@ -2560,7 +2580,15 @@ func (srv *Server) MountSyscallShift(c Instance, path string, fsType string) idm
 		}
 
 		if diskIdmap == nil {
-			return c.IdmappedStorage(path, fsType)
+			// Only ever check a source that exists in the instance, never a path of the host.
+			source, err := mountSyscallSource(fmt.Sprintf("/proc/%d/root", args.pid), args.source)
+			if err != nil {
+				return idmap.StorageTypeNone
+			}
+
+			defer logger.WarnOnError(source.Close, "Failed to close mount source")
+
+			return c.IdmappedStorage(fmt.Sprintf("/proc/self/fd/%d", source.Fd()), args.fstype)
 		}
 	}
 
