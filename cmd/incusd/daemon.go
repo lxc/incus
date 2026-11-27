@@ -457,10 +457,11 @@ func allowPermission(objectType auth.ObjectType, entitlement auth.Entitlement, m
 			return response.SmartError(err)
 		}
 
-		// Objects inherited from another project are served with the requested project's restrictions and
-		// data, so also require access to that project (project endpoints take it from their own path).
+		// Objects inherited from another project are served or created with the requested project's restrictions
+		// and data, so also require access to that project (/1.0/projects/{name} takes it from its own path).
 		requestProjectName := request.ProjectParam(r)
-		if objectType != auth.ObjectTypeProject && objectName.Project() != "" && objectName.Project() != requestProjectName {
+		projectFromPath := objectType == auth.ObjectTypeProject && len(muxVars) > 0
+		if !projectFromPath && objectName.Project() != "" && objectName.Project() != requestProjectName {
 			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(requestProjectName), auth.EntitlementCanView)
 			if err != nil {
 				return response.SmartError(err)
