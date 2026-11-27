@@ -190,9 +190,15 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 
 			// Shift capabilities.
 			if len(caps) != 0 {
-				rootUID := int64(0)
-				if how == "in" {
-					rootUID, _ = m.ShiftIntoNS(0, 0)
+				rootUID := capsRootUID(caps)
+				if how == "in" || rootUID != 0 {
+					rootUID, _ = m.doShiftIntoNS(rootUID, -1, how)
+				}
+
+				// The owner change above already removed the capabilities.
+				if rootUID == -1 {
+					logger.Warnf("Dropping file capabilities of an unmapped user on %q", p)
+					return nil
 				}
 
 				if how != "in" || atomic.LoadInt32(&VFS3FSCaps) == VFS3FSCapsSupported {
