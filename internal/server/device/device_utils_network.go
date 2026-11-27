@@ -1134,6 +1134,12 @@ func bgpAddPrefix(d *deviceCommon, n network.Network, config map[string]string) 
 		return nil
 	}
 
+	// Don't export anything for an isolated OVN network, its external routes aren't validated.
+	ovnNetwork, ok := n.(ovnNet)
+	if ok && ovnNetwork.UplinkName() == "none" {
+		return nil
+	}
+
 	// Parse nexthop configuration.
 	nexthopV4 := net.ParseIP(n.Config()["bgp.ipv4.nexthop"])
 	if nexthopV4 == nil {
