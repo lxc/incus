@@ -12774,6 +12774,7 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			ClusterMoveSourceName: args.ClusterMoveSourceName,
 			StoragePool:           args.StoragePool,
 			DependentVolumes:      dependentVolumes,
+			AllowDependentVolumes: args.AllowDependentVolumes,
 
 			DependentVolumeCreated: args.DependentVolumeCreated,
 		}
