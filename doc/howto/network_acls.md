@@ -219,3 +219,4 @@ When using network ACLs with a bridge network, be aware of the following limitat
 - When using the `iptables` firewall driver, you cannot use IP range subjects (for example, `192.0.2.1-192.0.2.10`).
 - Baseline network service rules are added before ACL rules (in their respective INPUT/OUTPUT chains), because we cannot differentiate between INPUT/OUTPUT and FORWARD traffic once we have jumped into the ACL chain.
   Because of this, ACL rules cannot be used to block baseline service rules.
+- When ACLs are applied directly to the NIC device, any Ethernet frames that are not ARP, IPv4 or IPv6 are dropped, as ACL rules cannot be applied to them.
