@@ -17,7 +17,6 @@ import (
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	"github.com/lxc/incus/v7/internal/server/network"
-	"github.com/lxc/incus/v7/internal/server/response"
 	"github.com/lxc/incus/v7/internal/server/state"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/internal/version"
@@ -94,26 +93,21 @@ func (d *zone) networkUsesZone(netConfig map[string]string) bool {
 func (d *zone) usedBy(firstOnly bool) ([]string, error) {
 	usedBy := []string{}
 
-	var networkNames []string
-
 	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		var err error
-
-		// Find networks using the zone.
-		networkNames, err = tx.GetCreatedNetworkNamesByProject(ctx, d.projectName)
-		if err != nil && !response.IsNotFoundError(err) {
-			return fmt.Errorf("Failed loading networks for project %q: %w", d.projectName, err)
+		// Find networks using the zone (networks can use zones from other projects).
+		projectNetworks, err := tx.GetCreatedNetworks(ctx)
+		if err != nil {
+			return fmt.Errorf("Failed to load all networks: %w", err)
 		}
 
-		for _, networkName := range networkNames {
-			_, network, _, err := tx.GetNetworkInAnyState(ctx, d.projectName, networkName)
-			if err != nil {
-				return fmt.Errorf("Failed to get network config for %q: %w", networkName, err)
-			}
+		for netProjectName, networks := range projectNetworks {
+			for _, netInfo := range networks {
+				// Check if the network is using this zone.
+				if !d.networkUsesZone(netInfo.Config) {
+					continue
+				}
 
-			// Check if the network is using this zone.
-			if d.networkUsesZone(network.Config) {
-				u := api.NewURL().Path(version.APIVersion, "networks", networkName)
+				u := api.NewURL().Path(version.APIVersion, "networks", netInfo.Name).Project(netProjectName)
 				usedBy = append(usedBy, u.String())
 				if firstOnly {
 					return nil
@@ -126,6 +120,9 @@ func (d *zone) usedBy(firstOnly bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// Keep the order stable.
+	slices.Sort(usedBy)
 
 	return usedBy, nil
 }
