@@ -1110,24 +1110,19 @@ func (d *disk) validateEnvironmentSourcePath() error {
 		return fmt.Errorf("Failed accessing source path %q for disk %q: %w", sourceHostPath, d.name, err)
 	}
 
-	// If project not default then check if using restricted disk paths.
-	// Default project cannot be restricted, so don't bother loading the project config in that case.
+	// If restricted disk paths are in force, check the source is allowed and record its allowed parent for device start.
 	instProject := d.inst.Project()
-	if instProject.Name != api.ProjectDefaultName {
-		// If restricted disk paths are in force, then check the disk's source is allowed, and record the
-		// allowed parent path for later user during device start up sequence.
-		if util.IsTrue(instProject.Config["restricted"]) && instProject.Config["restricted.devices.disk.paths"] != "" {
-			allowed, restrictedParentSourcePath := project.CheckRestrictedDevicesDiskPaths(instProject.Config, d.config["source"])
-			if !allowed {
-				return fmt.Errorf("Disk source path %q not allowed by project for disk %q", d.config["source"], d.name)
-			}
-
-			if util.IsTrue(d.config["shift"]) {
-				return errors.New(`The "shift" property cannot be used with a restricted source path`)
-			}
-
-			d.restrictedParentSourcePath = restrictedParentSourcePath
+	if util.IsTrue(instProject.Config["restricted"]) && instProject.Config["restricted.devices.disk.paths"] != "" {
+		allowed, restrictedParentSourcePath := project.CheckRestrictedDevicesDiskPaths(instProject.Config, d.config["source"])
+		if !allowed {
+			return fmt.Errorf("Disk source path %q not allowed by project for disk %q", d.config["source"], d.name)
 		}
+
+		if util.IsTrue(d.config["shift"]) {
+			return errors.New(`The "shift" property cannot be used with a restricted source path`)
+		}
+
+		d.restrictedParentSourcePath = restrictedParentSourcePath
 	}
 
 	return nil
