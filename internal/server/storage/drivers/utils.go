@@ -298,6 +298,15 @@ func GetSnapshotVolumeName(parentName, snapshotName string) string {
 	return fmt.Sprintf("%s%s%s", parentName, internalInstance.SnapshotDelimiter, snapshotName)
 }
 
+// validateSnapshotName ensures a snapshot name from untrusted input (backup or migration header) is a single path segment.
+func validateSnapshotName(snapshotName string) error {
+	if snapshotName == "" || snapshotName == "." || snapshotName == ".." || strings.Contains(snapshotName, internalInstance.SnapshotDelimiter) {
+		return fmt.Errorf("Invalid snapshot name %q", snapshotName)
+	}
+
+	return nil
+}
+
 // CreateParentSnapshotDirIfMissing creates the parent directory for volume snapshots.
 func CreateParentSnapshotDirIfMissing(poolName string, volType VolumeType, volName string) error {
 	snapshotsPath := GetVolumeSnapshotDir(poolName, volType, volName)
