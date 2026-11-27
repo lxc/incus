@@ -535,7 +535,7 @@ func instanceExecOutputGet(d *Daemon, r *http.Request) response.Response {
 
 	reverter.Add(func() { _ = root.Close() })
 
-	f, err := root.Open(file)
+	f, err := instanceOpenRegularFile(root, file, os.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return response.NotFound(fmt.Errorf("Exec record-output file %q not found", file))
