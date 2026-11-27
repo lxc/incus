@@ -4,9 +4,39 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+// urlCredentials lists the query parameters used to pass credentials.
+var urlCredentials = []string{"access_token", "secret"}
+
+// RedactURL hides the credentials in a URL or query string so that it can be logged.
+func RedactURL(u string) string {
+	start := strings.Index(u, "?") + 1
+	fields := strings.Split(u[start:], "&")
+
+	for i, field := range fields {
+		key, _, found := strings.Cut(field, "=")
+		if !found {
+			continue
+		}
+
+		// The server decodes the parameter names, so do the same here.
+		name, err := url.QueryUnescape(key)
+		if err != nil {
+			continue
+		}
+
+		if slices.Contains(urlCredentials, name) {
+			fields[i] = key + "=redacted"
+		}
+	}
+
+	return u[:start] + strings.Join(fields, "&")
+}
 
 // CompareSecret compares an expected secret (typically read from operation metadata
 // as an untyped value) against a provided one in constant time.
