@@ -5019,13 +5019,7 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 		}
 
 		reverter.Add(func() {
-			_ = n.ovnnb.DeleteLogicalRouterNAT(
-				context.TODO(),
-				n.getRouterName(),
-				"snat",
-				false,
-				extIP,
-			)
+			_ = n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), "snat", extIP, intNet.IP)
 		})
 	}
 
@@ -5557,6 +5551,12 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 		return err
 	}
 
+	// Get the port's addresses (needed to identify its own NAT rules).
+	portIPs, err := n.ovnnb.GetLogicalSwitchPortIPs(context.TODO(), instancePortName)
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed getting instance switch port IPs: %w", err)
+	}
+
 	// Cleanup logical switch port and associated config.
 	err = n.ovnnb.CleanupLogicalSwitchPort(context.TODO(), instancePortName, n.getIntSwitchName(), acl.OVNIntSwitchPortGroupName(n.ID()), dnsUUID)
 	if err != nil {
@@ -5650,8 +5650,8 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 			return fmt.Errorf("Invalid external address %q", value)
 		}
 
-		// Remove the SNAT entry.
-		err := n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), "snat", false, extIP)
+		// Remove the port's own SNAT entry for the external address (other NICs may share it).
+		err := n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), "snat", extIP, portIPs...)
 		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 			return err
 		}

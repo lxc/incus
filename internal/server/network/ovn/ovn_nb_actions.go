@@ -418,6 +418,45 @@ func (o *NB) DeleteLogicalRouterNAT(ctx context.Context, routerName OVNRouter, n
 		return errors.New("Can't ask for all NAT rules to be deleted and specify specific addresses")
 	}
 
+	return o.deleteLogicalRouterNAT(ctx, routerName, natType, func(natRule ovnNB.NAT) bool {
+		if all {
+			return true
+		}
+
+		for _, extIP := range extIPs {
+			if natRule.ExternalIP == extIP.String() {
+				return true
+			}
+		}
+
+		return false
+	})
+}
+
+// DeleteLogicalRouterNATByIPs deletes NAT rules of the given type between the external IP and any of the supplied internal IPs.
+func (o *NB) DeleteLogicalRouterNATByIPs(ctx context.Context, routerName OVNRouter, natType string, extIP net.IP, intIPs ...net.IP) error {
+	if len(intIPs) == 0 {
+		return nil
+	}
+
+	// The logical IP of a single address rule is recorded with (snat) or without (dnat_and_snat) its mask.
+	logicalIPs := make([]string, 0, len(intIPs)*2)
+	for _, intIP := range intIPs {
+		bits := 32
+		if intIP.To4() == nil {
+			bits = 128
+		}
+
+		logicalIPs = append(logicalIPs, intIP.String(), fmt.Sprintf("%s/%d", intIP.String(), bits))
+	}
+
+	return o.deleteLogicalRouterNAT(ctx, routerName, natType, func(natRule ovnNB.NAT) bool {
+		return natRule.ExternalIP == extIP.String() && slices.Contains(logicalIPs, natRule.LogicalIP)
+	})
+}
+
+// deleteLogicalRouterNAT deletes the NAT rules of the given type for which the supplied filter returns true.
+func (o *NB) deleteLogicalRouterNAT(ctx context.Context, routerName OVNRouter, natType string, filter func(natRule ovnNB.NAT) bool) error {
 	// Get the logical router.
 	logicalRouter, err := o.GetLogicalRouter(ctx, routerName)
 	if err != nil {
@@ -442,19 +481,9 @@ func (o *NB) DeleteLogicalRouterNAT(ctx context.Context, routerName OVNRouter, n
 			continue
 		}
 
-		// Check if the address matches.
-		if !all {
-			found := false
-			for _, extIP := range extIPs {
-				if natRule.ExternalIP == extIP.String() {
-					found = true
-					break
-				}
-			}
-
-			if !found {
-				continue
-			}
+		// Check if the rule matches.
+		if !filter(natRule) {
+			continue
 		}
 
 		// Delete the rule.
