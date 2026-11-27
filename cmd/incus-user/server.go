@@ -179,12 +179,15 @@ func serverSetupUser(uid uint32) error {
 	defer reverter.Fail()
 
 	// Create certificate directory.
-	err = os.MkdirAll(userPath, 0o700)
-	if err != nil {
-		return fmt.Errorf("Failed to create user directory: %w", err)
-	}
+	if !util.PathExists(userPath) {
+		err = os.MkdirAll(userPath, 0o700)
+		if err != nil {
+			return fmt.Errorf("Failed to create user directory: %w", err)
+		}
 
-	reverter.Add(func() { _ = os.RemoveAll(userPath) })
+		// Only remove the directory on failure if it was created here.
+		reverter.Add(func() { _ = os.RemoveAll(userPath) })
+	}
 
 	// Generate certificate.
 	if !util.PathExists(filepath.Join(userPath, "client.crt")) || !util.PathExists(filepath.Join(userPath, "client.key")) {
@@ -207,6 +210,7 @@ func serverSetupUser(uid uint32) error {
 		checkFingerprint := localtls.CertFingerprint(checkCert)
 		existingCert, _, err := client.GetCertificate(checkFingerprint)
 		if err == nil && len(existingCert.Projects) > 0 {
+			reverter.Success()
 			return nil
 		}
 	}
