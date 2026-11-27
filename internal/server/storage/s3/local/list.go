@@ -10,9 +10,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lxc/incus/v7/internal/server/storage/s3"
 )
+
+// listMaxKeys is the most entries returned in one listing page.
+const listMaxKeys = 1000
+
+// listMaxKeyBytes ends a listing page early, as keys are only limited in length by the filesystem.
+const listMaxKeyBytes = 1024 * 1024
+
+// listWriteTimeout is how long a client gets to read a listing page.
+const listWriteTimeout = 30 * time.Second
 
 // listObjectsResult is the XML root for ListObjects and ListObjectsV2 responses.
 type listObjectsResult struct {
@@ -66,12 +76,12 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 		startAfter = q.Get("marker")
 	}
 
-	maxKeys := 1000
+	maxKeys := listMaxKeys
 
 	v := q.Get("max-keys")
 	if v != "" {
 		n, err := strconv.Atoi(v)
-		if err == nil && n > 0 && n < 1000 {
+		if err == nil && n > 0 && n < listMaxKeys {
 			maxKeys = n
 		}
 	}
@@ -100,6 +110,7 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 	// Last key returned or folded into a common prefix, where the next page starts after.
 	lastKey := ""
 	keyCount := 0
+	keyBytes := 0
 	seenPrefix := map[string]bool{}
 
 	for _, k := range keys {
@@ -119,13 +130,14 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 				cp := prefix + rest[:idx+len(delimiter)]
 				if !seenPrefix[cp] {
 					seenPrefix[cp] = true
-					if keyCount >= maxKeys {
+					if keyCount >= maxKeys || keyBytes >= listMaxKeyBytes {
 						result.IsTruncated = true
 						break
 					}
 
 					result.CommonPrefixes = append(result.CommonPrefixes, listCommonPrefix{Prefix: cp})
 					keyCount++
+					keyBytes += len(cp)
 				}
 
 				lastKey = k
@@ -133,7 +145,7 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		if keyCount >= maxKeys {
+		if keyCount >= maxKeys || keyBytes >= listMaxKeyBytes {
 			result.IsTruncated = true
 			break
 		}
@@ -156,6 +168,7 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 		})
 
 		keyCount++
+		keyBytes += len(k)
 	}
 
 	// KeyCount only exists in ListObjectsV2.
@@ -172,16 +185,18 @@ func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	body, err := xml.Marshal(result)
-	if err != nil {
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
-		return
-	}
+	writeListing(w, result)
+}
+
+// writeListing sends a listing page without buffering it or waiting on a client which doesn't read it.
+func writeListing(w http.ResponseWriter, result any) {
+	// The HTTP server clears the deadline once the request is done.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(listWriteTimeout))
 
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>`))
-	_, _ = w.Write(body)
+	_ = xml.NewEncoder(w).Encode(result)
 }
 
 // collectKeys walks the data directory and returns the list of object keys.
