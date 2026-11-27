@@ -6,6 +6,7 @@ import (
 	"github.com/lxc/incus/v6/internal/server/instance"
 	"github.com/lxc/incus/v6/internal/server/state"
 	"github.com/lxc/incus/v6/shared/logger"
+	"github.com/lxc/incus/v6/shared/util"
 )
 
 // BridgeUpdateACLs forces the update of all NIC devices who have the changed ACL applied.
@@ -30,6 +31,13 @@ func BridgeUpdateACLs(s *state.State, l logger.Logger, aclProjectName string, ac
 
 		// Skip stopped instances
 		if !inst.IsRunning() {
+			continue
+		}
+
+		// Skip NICs without a host interface as the instance can remove its own.
+		hostName := inst.LocalConfig()[fmt.Sprintf("volatile.%s.host_name", aclNetDevice.DeviceName)]
+		if hostName == "" || !util.PathExists(fmt.Sprintf("/sys/class/net/%s", hostName)) {
+			l.Warn("Skipping network ACL update for NIC without host interface", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "device": aclNetDevice.DeviceName})
 			continue
 		}
 
