@@ -121,6 +121,11 @@ func CompressedTarReader(ctx context.Context, r io.ReadSeeker, unpacker []string
 		// Run the command.
 		err := cmd.Start()
 		if err != nil {
+			// The caller only gets the plain cancel function, so clean up here.
+			if cleanup != nil {
+				cleanup()
+			}
+
 			return nil, cancelFunc, subprocess.NewRunError(unpacker[0], unpacker[1:], err, nil, &buffer)
 		}
 
