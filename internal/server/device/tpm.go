@@ -192,6 +192,11 @@ func (d *tpm) runPath() string {
 	return filepath.Join(d.inst.RunPath(), fmt.Sprintf("tpm.%s", d.name))
 }
 
+// pidPath returns the swtpm PID file, prefixed so it can't share its name with another device's file.
+func (d *tpm) pidPath() string {
+	return filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("swtpm-%s.pid", linux.PathNameEncode(d.name)))
+}
+
 // validateConfig checks the supplied config for correctness.
 func (d *tpm) validateConfig(instConf instance.ConfigReader, partialValidation bool) error {
 	if !instanceSupported(instConf.Type(), instancetype.Container, instancetype.VM) {
@@ -390,7 +395,7 @@ func (d *tpm) startContainer() (*deviceConfig.RunConfig, error) {
 	// Stop the TPM emulator if anything goes wrong.
 	reverter.Add(func() { _ = proc.Stop() })
 
-	pidPath := filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("%s.pid", linux.PathNameEncode(d.name)))
+	pidPath := d.pidPath()
 
 	err = proc.Save(pidPath)
 	if err != nil {
@@ -576,7 +581,7 @@ func (d *tpm) startVM() (*deviceConfig.RunConfig, error) {
 
 	reverter.Add(func() { _ = proc.Stop() })
 
-	pidPath := filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("%s.pid", linux.PathNameEncode(d.name)))
+	pidPath := d.pidPath()
 
 	err = proc.Save(pidPath)
 	if err != nil {
@@ -649,7 +654,7 @@ func (d *tpm) checkStatePath(create bool) error {
 
 // Stop terminates the TPM emulator.
 func (d *tpm) Stop() (*deviceConfig.RunConfig, error) {
-	pidPath := filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("%s.pid", linux.PathNameEncode(d.name)))
+	pidPath := d.pidPath()
 	runConf := deviceConfig.RunConfig{}
 
 	defer logger.WarnOnError(func() error { return os.Remove(pidPath) }, "Failed to remove PID file")
