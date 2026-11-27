@@ -1246,8 +1246,8 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 					continue
 				}
 
-				// The same goes for the NICs on the other networks sharing our logical router.
-				if externalSubnetUser.usageType == subnetUsageInstance && slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
+				// The same goes for the NICs and listeners on the other networks sharing our logical router.
+				if slices.Contains([]subnetUsageType{subnetUsageInstance, subnetUsageNetworkForward, subnetUsageNetworkLoadBalancer}, externalSubnetUser.usageType) && slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
 					continue
 				}
 
@@ -7614,10 +7614,19 @@ func (n *ovn) ovnProjectNetworksWithUplink(uplink string, projectNetworks map[st
 					continue
 				}
 
+				// A parent missing from the project is shared from the default project.
 				parentUplink := ""
-				for _, candidate := range networks {
-					if candidate.Name == network.Config["parent"] {
-						parentUplink = candidate.Config["network"]
+				for _, candidates := range []map[int64]api.Network{networks, projectNetworks[api.ProjectDefaultName]} {
+					parentFound := false
+					for _, candidate := range candidates {
+						if candidate.Name == network.Config["parent"] {
+							parentUplink = candidate.Config["network"]
+							parentFound = true
+							break
+						}
+					}
+
+					if parentFound {
 						break
 					}
 				}

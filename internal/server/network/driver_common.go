@@ -1214,6 +1214,9 @@ func (n *common) getExternalSubnetInUse(ctx context.Context, tx *db.ClusterTx, u
 		return nil, fmt.Errorf("Failed loading network load balancer listen addresses: %w", err)
 	}
 
+	ovnNetworksOnUplink := map[string][]string{}
+	ovnChildNetworks := map[int64]*api.Network{}
+
 	for projectName, networks := range networksByProject {
 		for _, networkName := range networks {
 			// Load the network.
@@ -1228,11 +1231,35 @@ func (n *common) getExternalSubnetInUse(ctx context.Context, tx *db.ClusterTx, u
 				continue
 			}
 
+			// An OVN child network has no uplink of its own, it uses the one of its parent.
+			if apiNetwork.Type == "ovn" && apiNetwork.Config["parent"] != "" {
+				ovnChildNetworks[networkID] = apiNetwork
+				continue
+			}
+
 			// Check if the network shares the same uplink.
 			if apiNetwork.Config["network"] == uplinkNetworkName {
 				relatedNetworks[networkID] = apiNetwork
+
+				if apiNetwork.Type == "ovn" {
+					ovnNetworksOnUplink[projectName] = append(ovnNetworksOnUplink[projectName], networkName)
+				}
+
 				continue
 			}
+		}
+	}
+
+	// Check if the parent of an OVN child network shares the same uplink.
+	for networkID, apiNetwork := range ovnChildNetworks {
+		// A parent missing from the project is shared from the default project.
+		parentProject := apiNetwork.Project
+		if !slices.Contains(networksByProject[parentProject], apiNetwork.Config["parent"]) {
+			parentProject = api.ProjectDefaultName
+		}
+
+		if slices.Contains(ovnNetworksOnUplink[parentProject], apiNetwork.Config["parent"]) {
+			relatedNetworks[networkID] = apiNetwork
 		}
 	}
 
