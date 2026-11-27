@@ -1040,8 +1040,11 @@ ORDER BY instances_snapshots.creation_date, instances_snapshots.id
 		snapOnlyName := r[0].(string)
 		fields := strings.SplitN(pattern, "%d", 2)
 
+		// Only the "%d" is a placeholder, the rest of the pattern is literal.
+		format := strings.ReplaceAll(fields[0], "%", "%%") + "%d" + strings.ReplaceAll(fields[1], "%", "%%")
+
 		var num int
-		count, err := fmt.Sscanf(snapOnlyName, fmt.Sprintf("%s%%d%s", fields[0], fields[1]), &num)
+		count, err := fmt.Sscanf(snapOnlyName, format, &num)
 		if err != nil || count != 1 {
 			continue
 		}

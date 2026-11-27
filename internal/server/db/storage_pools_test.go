@@ -282,6 +282,13 @@ func TestCreateStoragePoolVolume_Snapshot(t *testing.T) {
 		n = tx.GetNextStorageVolumeSnapshotIndex(ctx, "default", "p2", "v1", 1, "snap%d")
 		assert.Equal(t, n, 0)
 
+		// A "%" outside of the "%d" is literal.
+		_, err = tx.CreateStorageVolumeSnapshot(ctx, "default", "v1/100%-0", "", 1, poolID, config, time.Now(), time.Time{})
+		require.NoError(t, err)
+
+		n = tx.GetNextStorageVolumeSnapshotIndex(ctx, "default", "p1", "v1", 1, "100%-%d")
+		assert.Equal(t, n, 1)
+
 		return nil
 	})
 }
