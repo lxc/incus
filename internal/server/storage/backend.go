@@ -5480,6 +5480,11 @@ func (b *backend) migrationIndexHeaderReceive(l logger.Logger, indexHeaderVersio
 			return nil, fmt.Errorf("Failed decoding migration index header: %w", err)
 		}
 
+		// The index header comes from the source, don't trust its entries.
+		if info.Config != nil && slices.Contains(info.Config.VolumeSnapshots, nil) {
+			return nil, errors.New("Bad volume snapshot definition found in index header")
+		}
+
 		l.Debug("Received migration index header, sending response", logger.Ctx{"version": indexHeaderVersion})
 
 		infoResp := localMigration.InfoResponse{StatusCode: http.StatusOK, Refresh: &refresh}
