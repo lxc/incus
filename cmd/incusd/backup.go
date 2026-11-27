@@ -186,7 +186,7 @@ func backupCreate(s *state.State, args db.InstanceBackup, sourceInst instance.In
 		target := internalUtil.VarPath("backups", "instances", project.Instance(sourceInst.Project().Name, b.Name()))
 
 		l.Debug("Opening backup tarball for writing", logger.Ctx{"path": target})
-		tarFileWriter, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY, 0o600)
+		tarFileWriter, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
 			return fmt.Errorf("Error opening backup tarball for writing %q: %w", target, err)
 		}
@@ -443,6 +443,11 @@ func pruneExpiredInstanceBackups(ctx context.Context, s *state.State) error {
 			return fmt.Errorf("Error loading instance for deleting backup %q: %w", b.Name, err)
 		}
 
+		// Ignore instances on other members as the backup file is on theirs.
+		if s.ServerClustered && inst.Location() != s.ServerName {
+			continue
+		}
+
 		instBackup := backup.NewInstanceBackup(s, inst, b.ID, b.Name, b.CreationDate, b.ExpiryDate, b.InstanceOnly, b.OptimizedStorage)
 		err = instBackup.Delete()
 		if err != nil {
@@ -552,7 +557,7 @@ func volumeBackupCreate(s *state.State, args db.StoragePoolVolumeBackup, project
 		target := internalUtil.VarPath("backups", "custom", pool.Name(), project.StorageVolume(projectName, backupRow.Name))
 
 		l.Debug("Opening backup file for writing", logger.Ctx{"path": target})
-		fileWriter, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY, 0o600)
+		fileWriter, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
 			return fmt.Errorf("Error opening backup file for writing %q: %w", target, err)
 		}
@@ -822,7 +827,7 @@ func bucketBackupCreate(s *state.State, args db.StoragePoolBucketBackup, project
 		target := internalUtil.VarPath("backups", "buckets", pool.Name(), project.StorageBucket(projectName, backupRow.Name))
 
 		l.Debug("Opening backup tarball for writing", logger.Ctx{"path": target})
-		tarFileWriter, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY, 0o600)
+		tarFileWriter, err = os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
 			return fmt.Errorf("Error opening backup tarball for writing %q: %w", target, err)
 		}
@@ -958,6 +963,11 @@ func pruneExpiredStorageBucketBackups(ctx context.Context, s *state.State) error
 			bucket, err := tx.GetStoragePoolBucketWithID(ctx, int(b.BucketID))
 			if err != nil {
 				logger.Warn("Failed getting storage pool of backup", logger.Ctx{"backup": b.Name, "err": err})
+				continue
+			}
+
+			// Ignore buckets on other members, but include remote pools (no location).
+			if s.ServerClustered && bucket.Location != "" && bucket.Location != s.ServerName {
 				continue
 			}
 
