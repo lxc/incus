@@ -198,6 +198,12 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 		var id int
 		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 			// Check that the name isn't already in use.
+			id, _ = tx.GetInstanceID(ctx, projectName, req.Name)
+			if id > 0 || instProject == projectName {
+				return nil
+			}
+
+			// The rename happens in the current project ahead of the move, so check the target project too.
 			id, _ = tx.GetInstanceID(ctx, instProject, req.Name)
 
 			return nil
