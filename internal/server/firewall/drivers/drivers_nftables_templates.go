@@ -298,6 +298,9 @@ chain in{{.chainSeparator}}{{.deviceLabel}} {
 	{{ end }}
 
 	{{ if or .aclInDropRules .aclInRejectRules .aclInAcceptRules .aclOutDropRules .aclOutAcceptRules .aclInDefaultRule }}
+	# ACL rules can only classify ARP, IPv4 and IPv6 frames
+	iifname "{{.hostName}}" meta protocol != {arp, ip, ip6} drop
+
 	ct state established,related accept
 
 	iifname "{{.hostName}}" meta protocol arp accept
@@ -316,7 +319,6 @@ chain in{{.chainSeparator}}{{.deviceLabel}} {
 	iifname "{{$.hostName}}" ip6 daddr "{{.}}" udp dport 53 accept
 	{{ end }}
 	{{ end }}
-
 	{{ end }}
 
 	# ACLs
@@ -372,6 +374,10 @@ chain fwd{{.chainSeparator}}{{.deviceLabel}} {
 
 	# Network ACLs
 	{{ if or .aclInDropRules .aclInRejectRulesConverted .aclInAcceptRules .aclOutDropRules .aclOutAcceptRules .aclInDefaultRuleConverted .aclOutDefaultRule }}
+	# ACL rules can only classify ARP, IPv4 and IPv6 frames
+	iifname "{{.hostName}}" meta protocol != {arp, ip, ip6} drop
+	oifname "{{.hostName}}" meta protocol != {arp, ip, ip6} drop
+
 	ct state established,related accept
 	{{ end }}
 
