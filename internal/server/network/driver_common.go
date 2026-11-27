@@ -1656,7 +1656,9 @@ func (n *common) peerUsedBy(peerName string, firstOnly bool) ([]string, error) {
 
 	rulesUsePeer := func(rules []api.NetworkACLRule) bool {
 		for _, rule := range rules {
-			for _, subject := range util.SplitNTrimSpace(rule.Source, ",", -1, true) {
+			// Peers are named in the source of ingress rules and the destination of egress rules.
+			subjects := append(util.SplitNTrimSpace(rule.Source, ",", -1, true), util.SplitNTrimSpace(rule.Destination, ",", -1, true)...)
+			for _, subject := range subjects {
 				if !strings.HasPrefix(subject, "@") {
 					continue
 				}
