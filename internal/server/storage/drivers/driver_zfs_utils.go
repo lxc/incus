@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -501,6 +502,47 @@ func (d *zfs) checkReceivedDataset(vol Volume) error {
 	current := strings.TrimSpace(output)
 	if current != expected {
 		return fmt.Errorf("Received dataset %q is a %s, not a %s", dataset, current, expected)
+	}
+
+	return nil
+}
+
+// checkReceivedVolumeSize makes sure that a received zvol isn't larger than the volume's configured size.
+func (d *zfs) checkReceivedVolumeSize(vol Volume) error {
+	sizeBytes, err := units.ParseByteSizeString(vol.ConfigSize())
+	if err != nil {
+		return err
+	}
+
+	// Read the properties directly, as the cache predates the receive.
+	dataset := d.dataset(vol, false)
+	output, err := subprocess.RunCommand("zfs", "get", "-H", "-p", "-o", "value", "volsize,volblocksize", dataset)
+	if err != nil {
+		return err
+	}
+
+	fields := strings.Fields(output)
+	if len(fields) != 2 {
+		return fmt.Errorf("Failed to get the size of received dataset %q", dataset)
+	}
+
+	volSize, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		return err
+	}
+
+	blockSize, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		return err
+	}
+
+	if blockSize <= 0 {
+		return fmt.Errorf("Invalid block size for received dataset %q", dataset)
+	}
+
+	// The source rounded the size up to its own block size.
+	if volSize > RoundAbove(blockSize, sizeBytes) {
+		return fmt.Errorf("Received dataset %q is larger than the volume size", dataset)
 	}
 
 	return nil

@@ -457,6 +457,14 @@ func (d *btrfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcDat
 		}
 	}
 
+	// Apply the size limit (instances get theirs from the root disk once created).
+	if vol.volType == VolumeTypeCustom && vol.contentType == ContentTypeFS {
+		err = d.SetVolumeQuota(vol, vol.ConfigSize(), false, op)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	reverter.Success()
 	return nil, revertHook, nil
 }
