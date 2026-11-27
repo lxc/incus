@@ -103,20 +103,13 @@ int quota_set(char *dev_path, uint32_t id, uint64_t hard_bytes) {
 	return 0;
 }
 
-int quota_set_path(char *path, uint32_t id, bool inherit) {
+int quota_set_fd(int fd, uint32_t id, bool inherit) {
 	struct fsxattr attr;
-	int fd;
 	int ret;
 
-	fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-
 	ret = ioctl(fd, FS_IOC_FSGETXATTR, &attr);
-	if (ret < 0) {
-		close(fd);
+	if (ret < 0)
 		return -1;
-	}
 
 	if (inherit) {
 		attr.fsx_xflags |= FS_XFLAG_PROJINHERIT;
@@ -125,12 +118,9 @@ int quota_set_path(char *path, uint32_t id, bool inherit) {
 	attr.fsx_projid = id;
 
 	ret = ioctl(fd, FS_IOC_FSSETXATTR, &attr);
-	if (ret < 0) {
-		close(fd);
+	if (ret < 0)
 		return -1;
-	}
 
-	close(fd);
 	return 0;
 }
 
@@ -243,37 +233,76 @@ func GetProject(path string) (uint32, error) {
 
 // SetProject recursively sets the project quota ID (and project inherit flag on directories) for the given path.
 func SetProject(path string, id uint32) error {
-	err := filepath.Walk(path, func(filePath string, info os.FileInfo, err error) error {
+	// Use os.Root so a symlink showing up during the walk can't lead out of the tree.
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		return err
+	}
+
+	defer logger.WarnOnError(root.Close, "Failed to close directory")
+
+	var walk func(name string) error
+	walk = func(name string) error {
+		// Open without blocking or following as the entry may have been replaced since it was listed.
+		file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ELOOP) {
 				return nil
 			}
 
 			return err
 		}
 
-		inherit := false
-		if info.IsDir() {
-			inherit = true // Only can set FS_XFLAG_PROJINHERIT on directories.
-		} else if !info.Mode().IsRegular() {
-			// Cannot set project ID on non-regular files after file creation. In fact trying to set
-			// project ID on some file types just blocks forever (such as pipe files).
-			// So skip them as they don't take up disk space anyway.
-			return nil
+		// Check what actually got opened.
+		info, err := file.Stat()
+		if err != nil {
+			_ = file.Close()
+			return err
+		}
+
+		// Cannot set project ID on non-regular files after file creation. In fact trying to set
+		// project ID on some file types just blocks forever (such as pipe files).
+		// So skip them as they don't take up disk space anyway.
+		inherit := info.IsDir() // Only can set FS_XFLAG_PROJINHERIT on directories.
+		if !inherit && !info.Mode().IsRegular() {
+			return file.Close()
 		}
 
 		// Call ioctl through CGo.
-		cPath := C.CString(filePath)
-		defer C.free(unsafe.Pointer(cPath))
+		if C.quota_set_fd(C.int(file.Fd()), C.uint32_t(id), C.bool(inherit)) != 0 {
+			_ = file.Close()
+			return fmt.Errorf(`Failed to set project ID "%d" on %q (inherit %t)`, id, filepath.Join(path, name), inherit)
+		}
 
-		if C.quota_set_path(cPath, C.uint32_t(id), C.bool(inherit)) != 0 {
-			return fmt.Errorf(`Failed to set project ID "%d" on %q (inherit %t)`, id, filePath, inherit)
+		if !inherit {
+			return file.Close()
+		}
+
+		entries, err := file.ReadDir(-1)
+		_ = file.Close()
+		if err != nil {
+			return err
+		}
+
+		for _, entry := range entries {
+			if !entry.IsDir() && !entry.Type().IsRegular() {
+				continue
+			}
+
+			err = walk(filepath.Join(name, entry.Name()))
+			if err != nil {
+				return err
+			}
 		}
 
 		return nil
-	})
+	}
 
-	return err
+	return walk(".")
 }
 
 // DeleteProject unsets the project id from the path and clears the quota for the project ID.
