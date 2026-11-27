@@ -86,6 +86,11 @@ func GetInfo(r io.ReadSeeker, sysOS *sys.OS, outputPath string, maxSize int64) (
 		}
 
 		if hdr.Name == backupIndexPath {
+			// The size limit is per file and another index would add to the first one.
+			if hasIndexFile {
+				return nil, fmt.Errorf("Backup has more than one %q", backupIndexPath)
+			}
+
 			data, err := io.ReadAll(localUtil.MaxBytesReader(tr, 1024*1024))
 			if err != nil {
 				return nil, err

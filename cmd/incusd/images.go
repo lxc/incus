@@ -1646,6 +1646,11 @@ func getImageMetadata(fname string) (*api.ImageMetadata, string, error) {
 		}
 
 		if hdr.Name == "metadata.yaml" || hdr.Name == "./metadata.yaml" {
+			// The size limit is per file and another metadata.yaml would add to the first one.
+			if hasMeta {
+				return nil, "unknown", errors.New("Metadata tarball has more than one metadata.yaml")
+			}
+
 			data, err := io.ReadAll(localUtil.MaxBytesReader(tr, 1024*1024))
 			if err != nil {
 				return nil, "unknown", err
