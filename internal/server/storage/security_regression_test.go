@@ -1,6 +1,10 @@
 package storage
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -58,4 +62,60 @@ func TestDependentVolumeNilFields(t *testing.T) {
 		require.Empty(t, args.DeviceName)
 		require.Empty(t, args.ContentType)
 	})
+}
+
+// TestStripMetadata checks that an entry with an over-long absolute path is removed and doesn't shield the others.
+func TestStripMetadata(t *testing.T) {
+	instPath := t.TempDir()
+
+	root, err := os.OpenRoot(instPath)
+	require.NoError(t, err)
+
+	defer func() { _ = root.Close() }()
+
+	// A symlink whose absolute path is longer than PATH_MAX, sorted before everything else.
+	deep := strings.TrimSuffix(strings.Repeat(strings.Repeat("a", 243)+"/", 17), "/")
+	require.NoError(t, root.MkdirAll(deep, 0o700))
+	require.NoError(t, root.Symlink("/", filepath.Join(deep, "link")))
+
+	// Entries to remove.
+	require.NoError(t, root.Symlink("/", "rootfs"))
+	require.NoError(t, root.Symlink("../other", "qemu.nvram"))
+	require.NoError(t, root.Mkdir("templates", 0o700))
+	require.NoError(t, root.Symlink("/etc", "templates/hosts.tpl"))
+
+	// Entries to keep.
+	require.NoError(t, root.WriteFile("metadata.yaml", nil, 0o600))
+	require.NoError(t, root.Mkdir("config", 0o700))
+	require.NoError(t, root.Symlink("incus-agent", "config/lxd-agent"))
+
+	removed, err := stripMetadata(instPath)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{
+		filepath.Join(instPath, deep, "link"),
+		filepath.Join(instPath, "rootfs"),
+		filepath.Join(instPath, "qemu.nvram"),
+		filepath.Join(instPath, "templates/hosts.tpl"),
+	}, removed)
+
+	for _, name := range []string{filepath.Join(deep, "link"), "rootfs", "qemu.nvram", "templates/hosts.tpl"} {
+		_, err = root.Lstat(name)
+		require.ErrorIs(t, err, fs.ErrNotExist, name)
+	}
+
+	for _, name := range []string{deep, "templates", "metadata.yaml", "config/lxd-agent"} {
+		_, err = root.Lstat(name)
+		require.NoError(t, err, name)
+	}
+
+	// The guest's own root filesystem is left alone.
+	require.NoError(t, root.Mkdir("rootfs", 0o700))
+	require.NoError(t, root.Symlink("/", "rootfs/link"))
+
+	removed, err = stripMetadata(instPath)
+	require.NoError(t, err)
+	require.Empty(t, removed)
+
+	_, err = root.Lstat("rootfs/link")
+	require.NoError(t, err)
 }
