@@ -70,6 +70,33 @@ func (r *ProtocolSimpleStreams) GetImage(fingerprint string) (*api.Image, string
 	return image, "", err
 }
 
+// limitedWriteSeeker fails writes going past limit bytes from the last seek.
+type limitedWriteSeeker struct {
+	io.WriteSeeker
+
+	limit   int64
+	written int64
+}
+
+// Seek resets the write count.
+func (w *limitedWriteSeeker) Seek(offset int64, whence int) (int64, error) {
+	w.written = 0
+
+	return w.WriteSeeker.Seek(offset, whence)
+}
+
+// Write writes to the underlying writer until the limit is reached.
+func (w *limitedWriteSeeker) Write(p []byte) (int, error) {
+	if w.written+int64(len(p)) > w.limit {
+		return 0, errors.New("File is larger than the size in the image index")
+	}
+
+	n, err := w.WriteSeeker.Write(p)
+	w.written += int64(n)
+
+	return n, err
+}
+
 // GetImageFile downloads an image from the server, returning an ImageFileResponse struct.
 func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRequest) (*ImageFileResponse, error) {
 	// Quick checks.
@@ -116,35 +143,44 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 	resp := ImageFileResponse{}
 
 	// Download function
-	download := func(path string, filename string, hash string, target io.WriteSeeker) (int64, error) {
-		// Try over http
-		uri, err := url.JoinPath(fmt.Sprintf("http://%s", strings.TrimPrefix(r.httpHost, "https://")), path)
-		if err != nil {
-			return -1, err
+	download := func(file simplestreams.DownloadableFile, filename string, target io.WriteSeeker) (int64, error) {
+		writer := target
+		if file.Size > 0 {
+			writer = &limitedWriteSeeker{WriteSeeker: target, limit: file.Size}
 		}
 
-		size, err := util.DownloadFileHash(context.TODO(), &httpClient, r.httpUserAgent, req.ProgressHandler, req.Canceler, filename, uri, hash, sha256.New(), target)
-		if err != nil {
+		// Try over http (only when the size is known as the hash is only checked at the end)
+		if file.Size > 0 {
+			uri, err := url.JoinPath(fmt.Sprintf("http://%s", strings.TrimPrefix(r.httpHost, "https://")), file.Path)
+			if err != nil {
+				return -1, err
+			}
+
+			size, err := util.DownloadFileHash(context.TODO(), &httpClient, r.httpUserAgent, req.ProgressHandler, req.Canceler, filename, uri, file.Sha256, sha256.New(), writer)
+			if err == nil {
+				return size, nil
+			}
+
 			// Handle cancellation
 			if err.Error() == "net/http: request canceled" {
 				return -1, err
 			}
+		}
 
-			// Try over https
-			uri, err := url.JoinPath(r.httpHost, path)
-			if err != nil {
-				return -1, err
+		// Try over https
+		uri, err := url.JoinPath(r.httpHost, file.Path)
+		if err != nil {
+			return -1, err
+		}
+
+		size, err := util.DownloadFileHash(context.TODO(), &httpClient, r.httpUserAgent, req.ProgressHandler, req.Canceler, filename, uri, file.Sha256, sha256.New(), writer)
+		if err != nil {
+			if errors.Is(err, util.ErrNotFound) {
+				logger.Info("Unable to download file by hash, invalidate potentially outdated cache", logger.Ctx{"filename": filename, "uri": uri, "hash": file.Sha256})
+				r.ssClient.InvalidateCache()
 			}
 
-			size, err = util.DownloadFileHash(context.TODO(), &httpClient, r.httpUserAgent, req.ProgressHandler, req.Canceler, filename, uri, hash, sha256.New(), target)
-			if err != nil {
-				if errors.Is(err, util.ErrNotFound) {
-					logger.Info("Unable to download file by hash, invalidate potentially outdated cache", logger.Ctx{"filename": filename, "uri": uri, "hash": hash})
-					r.ssClient.InvalidateCache()
-				}
-
-				return -1, err
-			}
+			return -1, err
 		}
 
 		return size, nil
@@ -153,7 +189,7 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 	// Download the Incus image file
 	meta, ok := files["meta"]
 	if ok && req.MetaFile != nil {
-		size, err := download(meta.Path, "metadata", meta.Sha256, req.MetaFile)
+		size, err := download(meta, "metadata", req.MetaFile)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +218,7 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 				defer func() { _ = os.Remove(deltaFile.Name()) }()
 
 				// Download the delta
-				_, err = download(file.Path, "rootfs delta", file.Sha256, deltaFile)
+				_, err = download(file, "rootfs delta", deltaFile)
 				if err != nil {
 					return -1, err
 				}
@@ -243,7 +279,7 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 
 		// Download the whole file
 		if !downloaded {
-			size, err := download(rootfs.Path, "rootfs", rootfs.Sha256, req.RootfsFile)
+			size, err := download(rootfs, "rootfs", req.RootfsFile)
 			if err != nil {
 				return nil, err
 			}
