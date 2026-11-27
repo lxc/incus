@@ -157,23 +157,33 @@ func (n *ovn) init(s *state.State, id int64, projectName string, netInfo *api.Ne
 		return err
 	}
 
-	// Skip a self-referencing parent, validation rejects it and loading it would recurse forever.
+	// Skip a self-referencing parent, validation rejects it.
 	if s != nil && n.config["parent"] != "" && n.config["parent"] != n.name {
 		parentProject, err := n.parentProjectName(n.config["parent"])
 		if err != nil {
 			return err
 		}
 
-		parentNet, err := LoadByName(s, parentProject, n.config["parent"])
+		var parentID int64
+		var parentInfo *api.Network
+
+		// Only read the record, loading the parent would recurse forever on a loop of parents.
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			var err error
+
+			parentID, parentInfo, _, err = tx.GetNetworkInAnyState(ctx, parentProject, n.config["parent"])
+
+			return err
+		})
 		if err != nil && !api.StatusErrorCheck(err, http.StatusNotFound) {
 			return fmt.Errorf("Failed loading parent network %q: %w", n.config["parent"], err)
 		}
 
-		if err == nil && parentNet.Type() == "ovn" {
-			n.parentID = parentNet.ID()
+		if err == nil && parentInfo.Type == "ovn" {
+			n.parentID = parentID
 			n.parentProject = parentProject
-			n.parentUplink = parentNet.Config()["network"]
-			n.bgpNextHopConfig = parentNet.Config()
+			n.parentUplink = parentInfo.Config["network"]
+			n.bgpNextHopConfig = parentInfo.Config
 		}
 	}
 
