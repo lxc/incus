@@ -128,42 +128,21 @@ func Exists(s *state.State, projectName string, name ...string) error {
 
 // AddressSetUsedBy calls usageFunc for each ACL that references the specified address set name.
 func AddressSetUsedBy(s *state.State, projectName string, usageFunc func(aclName string) error, addressSetName string) error {
-	var aclNames []string
+	var acls []dbCluster.NetworkACL
 	var err error
 
+	// Load the ACLs of the project, the records include their rules.
 	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		acls, err := dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &projectName})
-		if err != nil {
-			return err
-		}
+		acls, err = dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &projectName})
 
-		aclNames = make([]string, len(acls))
-		for i, acl := range acls {
-			aclNames[i] = acl.Name
-		}
-
-		return nil
+		return err
 	})
 	if err != nil {
 		return err
 	}
 
-	// Load each ACL and check rules.
-	for _, aclName := range aclNames {
-		var aclInfo *api.NetworkACL
-		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			_, aclInfo, err = dbCluster.GetNetworkACLAPI(ctx, tx.Tx(), projectName, aclName)
-			return err
-		})
-		if err != nil {
-			// The ACL was deleted since it got listed.
-			if response.IsNotFoundError(err) {
-				continue
-			}
-
-			return fmt.Errorf("Failed loading ACL %q: %w", aclName, err)
-		}
-
+	// Check the rules of each ACL.
+	for _, acl := range acls {
 		// Check all rules for reference to $addressSetName.
 		refFound := false
 
@@ -181,18 +160,18 @@ func AddressSetUsedBy(s *state.State, projectName string, usageFunc func(aclName
 			return false
 		}
 
-		if slices.ContainsFunc(aclInfo.Ingress, checkRule) {
+		if slices.ContainsFunc(acl.Ingress, checkRule) {
 			refFound = true
 		}
 
 		if !refFound {
-			if slices.ContainsFunc(aclInfo.Egress, checkRule) {
+			if slices.ContainsFunc(acl.Egress, checkRule) {
 				refFound = true
 			}
 		}
 
 		if refFound {
-			err = usageFunc(aclName)
+			err = usageFunc(acl.Name)
 			if err != nil {
 				if errors.Is(err, db.ErrInstanceListStop) {
 					return err
@@ -451,28 +430,23 @@ func ACLUsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context
 		}
 
 		for _, acl := range acls {
-			_, aclInfo, err := dbCluster.GetNetworkACLAPI(ctx, tx.Tx(), aclProjectName, acl.Name)
-			if err != nil {
-				return err
-			}
-
 			matchedACLNames := []string{}
 
 			// Ingress rules can specify ACL names in their Source subjects.
-			for _, rule := range aclInfo.Ingress {
+			for _, rule := range acl.Ingress {
 				for _, subject := range util.SplitNTrimSpace(rule.Source, ",", -1, true) {
 					// Look for new matching ACLs, but ignore our own ACL reference in our own rules.
-					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != aclInfo.Name {
+					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != acl.Name {
 						matchedACLNames = append(matchedACLNames, subject)
 					}
 				}
 			}
 
 			// Egress rules can specify ACL names in their Destination subjects.
-			for _, rule := range aclInfo.Egress {
+			for _, rule := range acl.Egress {
 				for _, subject := range util.SplitNTrimSpace(rule.Destination, ",", -1, true) {
 					// Look for new matching ACLs, but ignore our own ACL reference in our own rules.
-					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != aclInfo.Name {
+					if slices.Contains(matchACLNames, subject) && !slices.Contains(matchedACLNames, subject) && subject != acl.Name {
 						matchedACLNames = append(matchedACLNames, subject)
 					}
 				}
@@ -480,6 +454,16 @@ func ACLUsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context
 
 			if len(matchedACLNames) > 0 {
 				// Call usageFunc with a list of matched ACLs and info about the ACL.
+				// The record already has the rules, the config isn't needed.
+				aclInfo := &api.NetworkACL{
+					NetworkACLPost: api.NetworkACLPost{Name: acl.Name},
+					NetworkACLPut: api.NetworkACLPut{
+						Description: acl.Description,
+						Ingress:     acl.Ingress,
+						Egress:      acl.Egress,
+					},
+				}
+
 				err = usageFunc(ctx, tx, matchedACLNames, aclInfo, "", nil)
 				if err != nil {
 					return err
