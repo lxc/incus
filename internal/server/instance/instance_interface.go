@@ -298,4 +298,6 @@ type MigrateReceiveArgs struct {
 	InstanceOperation   *operationlock.InstanceOperation
 	Refresh             bool
 	RefreshExcludeOlder bool
+
+	DependentVolumeCreated func(deviceName string) // Called for each dependent volume created.
 }

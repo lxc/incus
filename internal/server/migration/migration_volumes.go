@@ -97,6 +97,8 @@ type VolumeTargetArgs struct {
 	ClusterMoveSourceName string
 	StoragePool           string
 	DependentVolumes      []DependentVolumeArgs
+
+	DependentVolumeCreated func(deviceName string) // Called for each dependent volume created.
 }
 
 // TypesToHeader converts one or more Types to a MigrationHeader. It uses the first type argument
