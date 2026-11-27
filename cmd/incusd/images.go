@@ -1303,6 +1303,11 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 
 	var userCanCreateImages bool
 	err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(imageProjectName), auth.EntitlementCanCreateImages)
+	if err == nil && imageProjectName != projectName {
+		// The image is created with the requested project's restrictions, so also require access to that project.
+		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(projectName), auth.EntitlementCanView)
+	}
+
 	if err == nil {
 		userCanCreateImages = true
 	} else if !api.StatusErrorCheck(err, http.StatusForbidden) {
