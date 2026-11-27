@@ -322,15 +322,27 @@ type extendedAlias struct {
 func (s *SimpleStreams) applyAliases(images []api.Image) ([]api.Image, []extendedAlias, error) {
 	aliasesList := []extendedAlias{}
 
+	// Track the aliases already added
+	type aliasKey struct {
+		name         string
+		imageType    string
+		architecture string
+	}
+
+	seen := map[aliasKey]struct{}{}
+
 	// Sort the images so we tag the preferred ones
 	sort.Sort(sortedImages(images))
 
 	addAlias := func(imageType string, architecture string, name string, fingerprint string) *api.ImageAlias {
-		for _, entry := range aliasesList {
-			if entry.Name == name && entry.Type == imageType && entry.Architecture == architecture {
-				return nil
-			}
+		key := aliasKey{name: name, imageType: imageType, architecture: architecture}
+
+		_, ok := seen[key]
+		if ok {
+			return nil
 		}
+
+		seen[key] = struct{}{}
 
 		alias := api.ImageAliasesEntry{}
 		alias.Name = name
@@ -491,18 +503,24 @@ func (s *SimpleStreams) ListAliases() ([]api.ImageAliasesEntry, error) {
 	// Sort the list ahead of dedup
 	sort.Sort(sortedAliases(aliasesList))
 
+	// Same as in applyAliases, but across architectures
+	type aliasKey struct {
+		name      string
+		imageType string
+	}
+
+	seen := map[aliasKey]struct{}{}
+
 	aliases := []api.ImageAliasesEntry{}
 	for _, entry := range aliasesList {
-		dup := false
-		for _, v := range aliases {
-			if v.Name == entry.Name && v.Type == entry.Type {
-				dup = true
-			}
-		}
+		key := aliasKey{name: entry.Name, imageType: entry.Type}
 
-		if dup {
+		_, ok := seen[key]
+		if ok {
 			continue
 		}
+
+		seen[key] = struct{}{}
 
 		aliases = append(aliases, *entry.Alias)
 	}
