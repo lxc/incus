@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/internal/filter"
@@ -23,6 +24,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
+	"github.com/lxc/incus/v7/internal/server/state"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
@@ -712,14 +714,7 @@ func profilePut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Notify all other nodes. If a node is down, it will be ignored.
-	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
-	if err != nil {
-		return response.SmartError(err)
-	}
-
-	err = notifier(func(client incus.InstanceServer) error {
-		return client.UseProject(p.Name).UpdateProfile(name, profile.ProfilePut, "")
-	})
+	err = profileUpdateNotify(r.Context(), s, p.Name, name, profile.ProfilePut, req)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -878,14 +873,7 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Notify all other nodes. If a node is down, it will be ignored.
-	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
-	if err != nil {
-		return response.SmartError(err)
-	}
-
-	err = notifier(func(client incus.InstanceServer) error {
-		return client.UseProject(p.Name).UpdateProfile(name, profile.ProfilePut, "")
-	})
+	err = profileUpdateNotify(r.Context(), s, p.Name, name, profile.ProfilePut, req)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -1081,4 +1069,47 @@ func profileDelete(d *Daemon, r *http.Request) response.Response {
 	s.Events.SendLifecycle(p.Name, lifecycle.ProfileDeleted.Event(name, p.Name, requestor, nil))
 
 	return response.EmptySyncResponse
+}
+
+// profileUpdateNotify has the other cluster members apply a saved profile update to their instances.
+// The update is undone everywhere if a member reports limits it couldn't lower (see profileLimitsError).
+func profileUpdateNotify(ctx context.Context, s *state.State, projectName string, name string, old api.ProfilePut, req api.ProfilePut) error {
+	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
+	if err != nil {
+		return err
+	}
+
+	var limitsErr error
+	var limitsErrMu sync.Mutex
+
+	err = notifier(func(client incus.InstanceServer) error {
+		err := client.UseProject(projectName).UpdateProfile(name, old, "")
+		if err != nil && api.StatusErrorCheck(err, http.StatusConflict) {
+			limitsErrMu.Lock()
+			limitsErr = err
+			limitsErrMu.Unlock()
+
+			return nil
+		}
+
+		return err
+	})
+	if limitsErr == nil {
+		return err
+	}
+
+	err = profileUpdateRevert(ctx, s, projectName, name, old, req)
+	if err != nil {
+		return fmt.Errorf("Failed to restore profile %q: %w (after: %w)", name, err, limitsErr)
+	}
+
+	// Have the other members put their instances back too.
+	err = notifier(func(client incus.InstanceServer) error {
+		return client.UseProject(projectName).UpdateProfile(name, req, "")
+	})
+	if err != nil {
+		logger.Warn("Failed to restore profile on cluster members", logger.Ctx{"project": projectName, "profile": name, "err": err})
+	}
+
+	return limitsErr
 }
