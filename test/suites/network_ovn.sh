@@ -2532,8 +2532,8 @@ test_network_ovn_parent() {
     ovn-nbctl lr-route-list "${peerRouter}" | grep -F "fd42:4242:4242:1012::/64"
     ovn-nbctl lr-route-list "${parentRouter}" | grep -F "10.10.14.0/24"
 
-    # The peer drops uplink traffic spoofing any of them.
-    [ "$(ovn-nbctl lr-policy-list "${peerRouter}" | grep -c 'lrp-ext"')" = "6" ]
+    # The peer drops uplink traffic spoofing any of them or its own addresses.
+    [ "$(ovn-nbctl lr-policy-list "${peerRouter}" | grep -c 'lrp-ext"')" = "8" ]
 
     incus launch "${instanceImage}" u3 -s "${poolName}" -n ovn4
     sleep 5
