@@ -209,6 +209,15 @@ test_container_devices_nic_routed() {
     incus stop -f "${ctName}2"
     incus stop -f "${ctName}"
 
+    # Check neighbor proxy entries are kept until the last instance using the address is stopped.
+    incus config device set "${ctName}2" eth0 ipv4.address="192.0.2.1${ipRand}" ipv4.host_tables=100
+    incus start "${ctName}"
+    incus start "${ctName}2"
+    incus stop -f "${ctName}2"
+    ip neigh show proxy dev "${ctName}" | grep "192.0.2.1${ipRand}"
+    incus stop -f "${ctName}"
+    ! ip neigh show proxy dev "${ctName}" | grep "192.0.2.1${ipRand}" || false
+
     # Check routed on top of VLAN parent with custom routing tables.
     incus config device set "${ctName}" eth0 vlan 1234
     incus config device set "${ctName}" eth0 ipv4.host_table=100
