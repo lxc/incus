@@ -266,9 +266,19 @@ func (d *common) validateConfig(info *api.NetworkACLPut) error {
 		info.Egress[i].Normalise()
 	}
 
+	var validSubjectNames []string
+
+	// Load the names that rule subjects can reference once for all rules.
+	if len(info.Ingress) > 0 || len(info.Egress) > 0 {
+		validSubjectNames, err = d.ruleSubjectNames()
+		if err != nil {
+			return err
+		}
+	}
+
 	// Validate each ingress rule.
 	for i, ingressRule := range info.Ingress {
-		err := d.validateRule(ruleDirectionIngress, ingressRule)
+		err := d.validateRule(ruleDirectionIngress, ingressRule, validSubjectNames)
 		if err != nil {
 			return fmt.Errorf("Invalid ingress rule %d: %w", i, err)
 		}
@@ -287,7 +297,7 @@ func (d *common) validateConfig(info *api.NetworkACLPut) error {
 
 	// Validate each egress rule.
 	for i, egressRule := range info.Egress {
-		err := d.validateRule(ruleDirectionEgress, egressRule)
+		err := d.validateRule(ruleDirectionEgress, egressRule, validSubjectNames)
 		if err != nil {
 			return fmt.Errorf("Invalid egress rule %d: %w", i, err)
 		}
@@ -338,8 +348,34 @@ func (d *common) validateConfigMap(config map[string]string, rules map[string]fu
 	return nil
 }
 
+// ruleSubjectNames returns the valid ACL or special classifier names of the project.
+func (d *common) ruleSubjectNames() ([]string, error) {
+	validSubjectNames := make([]string, 0, len(ruleSubjectInternalAliases)+len(ruleSubjectExternalAliases))
+	validSubjectNames = append(validSubjectNames, ruleSubjectInternalAliases...)
+	validSubjectNames = append(validSubjectNames, ruleSubjectExternalAliases...)
+
+	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbACLs, err := dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &d.projectName})
+		if err != nil {
+			return fmt.Errorf("Failed getting network ACLs for security ACL subject validation: %w", err)
+		}
+
+		for _, dbACL := range dbACLs {
+			validSubjectNames = append(validSubjectNames, dbACL.Name)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return validSubjectNames, nil
+}
+
 // validateRule validates the rule supplied.
-func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule) error {
+// Accepts the validSubjectNames list returned by ruleSubjectNames.
+func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule, validSubjectNames []string) error {
 	// Validate Action field (required).
 	if !slices.Contains(ValidActions, rule.Action) {
 		return fmt.Errorf("Action must be one of: %s", strings.Join(ValidActions, ", "))
@@ -351,36 +387,7 @@ func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule) 
 		return fmt.Errorf("State must be one of: %s", strings.Join(validStates, ", "))
 	}
 
-	var acls map[string]int64
-
-	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		var err error
-
-		// Get map of ACL names to DB IDs (used for generating OVN port group names).
-		dbAcls, err := dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &d.projectName})
-		if err != nil {
-			return err
-		}
-
-		acls = make(map[string]int64, len(dbAcls))
-		for _, acl := range dbAcls {
-			acls[acl.Name] = int64(acl.ID)
-		}
-
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("Failed getting network ACLs for security ACL subject validation: %w", err)
-	}
-
-	validSubjectNames := make([]string, 0, len(acls)+len(ruleSubjectInternalAliases)+len(ruleSubjectExternalAliases))
-	validSubjectNames = append(validSubjectNames, ruleSubjectInternalAliases...)
-	validSubjectNames = append(validSubjectNames, ruleSubjectExternalAliases...)
-
-	for aclName := range acls {
-		validSubjectNames = append(validSubjectNames, aclName)
-	}
-
+	var err error
 	var srcHasName, srcHasIPv4, srcHasIPv6 bool
 	var dstHasName, dstHasIPv4, dstHasIPv6 bool
 
