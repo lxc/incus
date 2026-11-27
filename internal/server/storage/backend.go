@@ -2046,6 +2046,12 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 
 	reverter.Add(func() { _ = b.removeInstanceSymlink(inst.Type(), inst.Project().Name, inst.Name()) })
 
+	// Images can't carry saved runtime state.
+	err = os.RemoveAll(inst.StatePath())
+	if err != nil {
+		return err
+	}
+
 	err = inst.DeferTemplateApply(instance.TemplateTriggerCreate)
 	if err != nil {
 		return err
