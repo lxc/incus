@@ -133,6 +133,12 @@ func (d *unixCommon) validateConfig(instConf instance.ConfigReader) error {
 		return errors.New("Unix device entry is missing the required \"source\" or \"path\" property")
 	}
 
+	destPath := unixDeviceDestPath(d.config)
+	err = unixValidDestPath(destPath)
+	if err != nil {
+		return fmt.Errorf("Invalid device path %q: %w", destPath, err)
+	}
+
 	return nil
 }
 

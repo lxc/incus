@@ -299,18 +299,10 @@ func unixDeviceSetup(s *state.State, devicesPath string, typePrefix string, devi
 	for _, ent := range dents {
 		devName := ent.Name()
 
-		// Remove the device type and name prefix, leaving just the encoded dest path.
-		idx := strings.LastIndex(devName, ".")
-		if idx == -1 {
-			continue
-		}
-
-		encRelDestFile := devName[idx+1:]
-
 		// If the encoded relative path of the device file matches the encoded relative dest
 		// path of our new device then return as we do not want to have
 		// it mounted or cgroup rules created.
-		if encRelDestFile == ourEncRelDestFile {
+		if strings.HasSuffix(devName, "."+ourEncRelDestFile) {
 			dupe = true // There is an existing device using the same mount path.
 			break
 		}
@@ -409,13 +401,11 @@ func unixDeviceRemove(devicesPath string, typePrefix string, deviceName string, 
 		}
 	}
 
-	var ourPrefix string
+	// Device files are named after the device followed by its encoded path, which may contain dots itself.
+	devPrefix := linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName)) + "."
+
 	// If a prefix override has been supplied, use that for filtering the devices to remove.
-	if optPrefix != "" {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName, optPrefix))
-	} else {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName))
-	}
+	ourPrefix := devPrefix + linux.PathNameEncode(optPrefix)
 
 	ourDevs := []string{}
 	otherDevs := []string{}
@@ -434,33 +424,15 @@ func unixDeviceRemove(devicesPath string, typePrefix string, deviceName string, 
 	}
 
 	// It is possible for some devices to share the same device on the same mount point
-	// inside the instance. We extract the relative path of the device that is encoded into its
-	// name on the host so that we can compare the device files for our own device and check
-	// none of them use the same mount point.
-	encRelDevFiles := []string{}
-	for _, otherDev := range otherDevs {
-		// Remove the device type and name prefix, leaving just the encoded dest path.
-		idx := strings.LastIndex(otherDev, ".")
-		if idx == -1 {
-			continue
-		}
-
-		encRelDestFile := otherDev[idx+1:]
-		encRelDevFiles = append(encRelDevFiles, encRelDestFile)
-	}
-
-	// Check that none of our devices are in use by another device.
+	// inside the instance, so check that none of our devices are in use by another device.
 	for _, ourDev := range ourDevs {
 		// Remove the device type and name prefix, leaving just the encoded dest path.
-		idx := strings.LastIndex(ourDev, ".")
-		if idx == -1 {
-			return fmt.Errorf("Invalid device name \"%s\"", ourDev)
-		}
-
-		ourEncRelDestFile := ourDev[idx+1:]
+		ourEncRelDestFile := strings.TrimPrefix(ourDev, devPrefix)
 
 		// Look for devices for other devices that match the same path.
-		dupe := slices.Contains(encRelDevFiles, ourEncRelDestFile)
+		dupe := slices.ContainsFunc(otherDevs, func(otherDev string) bool {
+			return strings.HasSuffix(otherDev, "."+ourEncRelDestFile)
+		})
 
 		// If a device has been found that points to the same device inside the instance
 		// then we cannot request it be umounted inside the instance as it's still in use.
@@ -493,13 +465,8 @@ func unixDeviceRemove(devicesPath string, typePrefix string, deviceName string, 
 // Accepts an optional file prefix that will be used to narrow the selection of files to delete.
 // This should be run after the files have been detached from the instance as a post hook.
 func unixDeviceDeleteFiles(s *state.State, devicesPath string, typePrefix string, deviceName string, optPrefix string) error {
-	var ourPrefix string
 	// If a prefix override has been supplied, use that for filtering the devices to remove.
-	if optPrefix != "" {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName, optPrefix))
-	} else {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName))
-	}
+	ourPrefix := linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName)) + "." + linux.PathNameEncode(optPrefix)
 
 	// Load all devices.
 	dents, err := os.ReadDir(devicesPath)
@@ -528,6 +495,15 @@ func unixDeviceDeleteFiles(s *state.State, devicesPath string, typePrefix string
 				return err
 			}
 		}
+	}
+
+	return nil
+}
+
+// unixValidDestPath rejects paths which can't be decoded back from the name of their device file.
+func unixValidDestPath(value string) error {
+	if linux.PathNameDecode(linux.PathNameEncode(value)) != value {
+		return errors.New("Path elements can't be empty or start with a dash")
 	}
 
 	return nil

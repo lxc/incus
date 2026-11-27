@@ -56,7 +56,12 @@ func (d *tpm) validateConfig(instConf instance.ConfigReader) error {
 				return err
 			}
 
-			return validateInstancePath(value)
+			err = validateInstancePath(value)
+			if err != nil {
+				return err
+			}
+
+			return unixValidDestPath(value)
 		}
 
 		// gendoc:generate(entity=devices, group=tpm, key=pathrm)
@@ -72,7 +77,12 @@ func (d *tpm) validateConfig(instConf instance.ConfigReader) error {
 				return err
 			}
 
-			return validateInstancePath(value)
+			err = validateInstancePath(value)
+			if err != nil {
+				return err
+			}
+
+			return unixValidDestPath(value)
 		}
 	} else {
 		rules["path"] = validate.Optional(validate.IsNotEmpty)
