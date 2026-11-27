@@ -764,7 +764,7 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 	// Enforce project restrictions against the overridden config, including the
 	// pool override, as the target member doesn't check cluster notifications.
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowInstanceUpdate(tx, inst.Project().Name, inst.Name(), targetInstInfo.Writable())
+		return project.AllowInstanceUpdate(tx, inst.Project().Name, inst.Name(), inst.ID(), targetInstInfo.Writable())
 	})
 	if err != nil {
 		return err
