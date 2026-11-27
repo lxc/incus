@@ -933,6 +933,13 @@ func (b *backend) CreateInstanceFromBackup(srcBackup backup.Info, srcData io.Rea
 		return nil, nil, fmt.Errorf("Backup metadata contained disallowed entries: %v", removed)
 	}
 
+	// Don't take over the path of an instance living on another pool (a dangling symlink is a leftover).
+	symlinkPath := InstancePath(instanceType, srcBackup.Project, srcBackup.Name, false)
+	symlinkTarget, err := os.Readlink(symlinkPath)
+	if err == nil && symlinkTarget != vol.MountPath() && util.PathExists(symlinkTarget) {
+		return nil, nil, errors.New("Cannot restore instance, already exists on another storage pool")
+	}
+
 	err = b.ensureInstanceSymlink(instanceType, srcBackup.Project, srcBackup.Name, vol.MountPath())
 	if err != nil {
 		return nil, nil, err
