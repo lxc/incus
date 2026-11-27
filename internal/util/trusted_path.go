@@ -15,6 +15,9 @@ import (
 // ErrUntrustedPath is returned when a path can't be resolved without trusting unprivileged users.
 var ErrUntrustedPath = errors.New("Untrusted path")
 
+// ErrPathEscapes is returned when a path leads above the root it is resolved from.
+var ErrPathEscapes = errors.New("path escapes from parent")
+
 // trustedDir is a directory opened during a trusted path walk.
 type trustedDir struct {
 	dir     *os.Root
@@ -77,7 +80,7 @@ func openTrusted(root *os.Root, path string, uid int, gid int, file bool) (*os.R
 
 		if name == ".." {
 			if len(dirs) == 1 {
-				return nil, "", fmt.Errorf("%w: path escapes from parent", ErrUntrustedPath)
+				return nil, "", ErrPathEscapes
 			}
 
 			pop(len(dirs) - 1)
