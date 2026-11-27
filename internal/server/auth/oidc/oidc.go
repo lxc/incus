@@ -233,6 +233,15 @@ func (o *Verifier) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (o *Verifier) Callback(w http.ResponseWriter, r *http.Request) {
+	// The provider redirects the browser here, so this is always a GET request.
+	if r.Method != http.MethodGet {
+		http.Error(w, "Only GET is supported", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// The parameters are in the query string, keep the body away from form parsing.
+	r.Body = http.NoBody
+
 	// Get the provider.
 	provider, err := o.getProvider(r)
 	if err != nil {
