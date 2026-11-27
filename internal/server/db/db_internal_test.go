@@ -282,7 +282,38 @@ func (s *dbTestSuite) Test_GetCachedImageSourceFingerprint() {
 		err = tx.CreateImageSource(ctx, imageID, "server.remote", "simplestreams", "", "test")
 		s.Nil(err)
 
-		fingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, "server.remote", "simplestreams", "test", "container", 0)
+		fingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, "default", "server.remote", "simplestreams", "test", "container", 0)
+		s.Nil(err)
+		s.Equal(fingerprint, "fingerprint")
+		return nil
+	})
+}
+
+func (s *dbTestSuite) Test_GetCachedImageSourceFingerprint_other_project() {
+	project := "default"
+
+	_ = s.db.Transaction(context.TODO(), func(ctx context.Context, tx *ClusterTx) error {
+		imageID, _, err := tx.GetImage(ctx, "fingerprint", cluster.ImageFilter{Project: &project})
+		s.Nil(err)
+
+		err = tx.CreateImageSource(ctx, imageID, "server.remote", "simplestreams", "", "test")
+		s.Nil(err)
+
+		// A project with its own images doesn't get another project's cached image.
+		id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "own"})
+		s.Nil(err)
+
+		err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"features.images": "true"})
+		s.Nil(err)
+
+		_, err = tx.GetCachedImageSourceFingerprint(ctx, "own", "server.remote", "simplestreams", "test", "container", 0)
+		s.True(api.StatusErrorCheck(err, http.StatusNotFound))
+
+		// A project without its own images uses those of the default project.
+		_, err = cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "shared"})
+		s.Nil(err)
+
+		fingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, "shared", "server.remote", "simplestreams", "test", "container", 0)
 		s.Nil(err)
 		s.Equal(fingerprint, "fingerprint")
 		return nil
@@ -327,7 +358,7 @@ func (s *dbTestSuite) Test_GetCachedImageSourceFingerprint_no_match() {
 		err = tx.CreateImageSource(ctx, imageID, "server.remote", "simplestreams", "", "test")
 		s.Nil(err)
 
-		_, err = tx.GetCachedImageSourceFingerprint(ctx, "server.remote", "incus", "test", "container", 0)
+		_, err = tx.GetCachedImageSourceFingerprint(ctx, "default", "server.remote", "incus", "test", "container", 0)
 		s.True(api.StatusErrorCheck(err, http.StatusNotFound))
 		return nil
 	})
