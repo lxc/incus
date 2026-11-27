@@ -296,7 +296,15 @@ func (o *oidcClient) authenticate(issuer string, clientID string, audience strin
 		return err
 	}
 
-	u, _ := url.Parse(resp.VerificationURIComplete)
+	// The URI comes from the remote side, only ever hand a web page to the browser.
+	u, err := url.Parse(resp.VerificationURIComplete)
+	if err != nil {
+		return fmt.Errorf("Invalid OIDC verification URI: %w", err)
+	}
+
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("Invalid OIDC verification URI %q", resp.VerificationURIComplete)
+	}
 
 	fmt.Printf("URL: %s\n", u.String())
 	fmt.Printf("Code: %s\n\n", resp.UserCode)
