@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"bytes"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/lxc/incus/v7/internal/migration"
 	localMigration "github.com/lxc/incus/v7/internal/server/migration"
+	"github.com/lxc/incus/v7/shared/logger"
 )
 
 func strPtr(s string) *string {
@@ -118,4 +121,32 @@ func TestStripMetadata(t *testing.T) {
 
 	_, err = root.Lstat("rootfs/link")
 	require.NoError(t, err)
+}
+
+// indexHeaderConn serves an index header and drops the response.
+type indexHeaderConn struct {
+	io.Reader
+}
+
+func (c *indexHeaderConn) Write(p []byte) (int, error) {
+	return len(p), nil
+}
+
+func (c *indexHeaderConn) Close() error {
+	return nil
+}
+
+// TestMigrationIndexHeaderNilVolumeSnapshot checks that a null volume snapshot in the index header is refused.
+func TestMigrationIndexHeaderNilVolumeSnapshot(t *testing.T) {
+	b := &backend{}
+	l := logger.AddContext(logger.Ctx{})
+
+	conn := &indexHeaderConn{bytes.NewBufferString(`{"config": {"VolumeSnapshots": [{"Name": "snap0"}]}}`)}
+	info, err := b.migrationIndexHeaderReceive(l, localMigration.IndexHeaderVersion, conn, false)
+	require.NoError(t, err)
+	require.Len(t, info.Config.VolumeSnapshots, 1)
+
+	conn = &indexHeaderConn{bytes.NewBufferString(`{"config": {"VolumeSnapshots": [null]}}`)}
+	_, err = b.migrationIndexHeaderReceive(l, localMigration.IndexHeaderVersion, conn, false)
+	require.ErrorContains(t, err, "Bad volume snapshot definition")
 }
