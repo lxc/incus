@@ -410,6 +410,25 @@ func StripRestrictedVolatileConfig(tx *db.ClusterTx, projectName string, instanc
 	return nil
 }
 
+// AllowBucketCreation returns an error if the project's storage pool restrictions forbid the pool.
+func AllowBucketCreation(tx *db.ClusterTx, projectName string, poolName string) error {
+	info, err := fetchProject(tx, projectName, true)
+	if err != nil {
+		return err
+	}
+
+	if info == nil {
+		return nil
+	}
+
+	// A pool with an explicit size limit of 0 is never accessible.
+	if info.Project.Config[projectLimitDiskPool+poolName] == "0" {
+		return fmt.Errorf("Storage pool %q not allowed for project %q", poolName, projectName)
+	}
+
+	return nil
+}
+
 // AllowVolumeCreation returns an error if any project-specific limit or
 // restriction is violated when creating a new custom volume in a project.
 func AllowVolumeCreation(tx *db.ClusterTx, projectName string, poolName string, req api.StorageVolumesPost) error {
