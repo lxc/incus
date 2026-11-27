@@ -307,4 +307,24 @@
 	#endif
 #endif
 
+#ifndef __NR_faccessat2
+	#if defined __alpha__
+		#define __NR_faccessat2 549
+	#elif defined _MIPS_SIM
+		#if _MIPS_SIM == _MIPS_SIM_ABI32	/* o32 */
+			#define __NR_faccessat2 4439
+		#endif
+		#if _MIPS_SIM == _MIPS_SIM_NABI32	/* n32 */
+			#define __NR_faccessat2 6439
+		#endif
+		#if _MIPS_SIM == _MIPS_SIM_ABI64	/* n64 */
+			#define __NR_faccessat2 5439
+		#endif
+	#elif defined __ia64__
+		#define __NR_faccessat2 (439 + 1024)
+	#else
+		#define __NR_faccessat2 439
+	#endif
+#endif
+
 #endif /* __INCUS_SYSCALL_NUMBERS_H */

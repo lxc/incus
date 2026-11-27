@@ -5,6 +5,7 @@ package main
 #define _GNU_SOURCE 1
 #endif
 #include <fcntl.h>
+#include <grp.h>
 #include <libgen.h>
 #include <sched.h>
 #include <stdbool.h>
@@ -24,11 +25,13 @@ package main
 #include "../../shared/cgo/macro.h"
 #include "../../shared/cgo/memory_utils.h"
 #include "../../shared/cgo/mount_utils.h"
+#include "../../shared/cgo/process_utils.h"
 #include "../../shared/cgo/syscall_numbers.h"
 #include "../../shared/cgo/syscall_wrappers.h"
 
 extern char* advance_arg(bool required);
 extern void attach_userns_fd(int ns_fd);
+extern int in_same_namespace(pid_t pid1, int ns_fd_pid2, const char *ns);
 extern int pidfd_nsfd(int pidfd, pid_t pid);
 extern int preserve_ns(pid_t pid, int ns_fd, const char *ns);
 extern bool change_namespaces(int pidfd, int nsfd, unsigned int flags);
@@ -146,11 +149,129 @@ static bool acquire_final_creds(pid_t pid, uid_t uid, gid_t gid, uid_t fsuid, gi
 	return true;
 }
 
+// Returns the caller's user namespace or -EINVAL if it is our own.
+// This needs our own /proc so has to come before acquire_basic_creds().
+static int caller_userns(int ns_fd)
+{
+	int userns_fd;
+
+	userns_fd = in_same_namespace(getpid(), ns_fd, "user");
+	if (userns_fd < 0 && userns_fd != -EINVAL) {
+		fprintf(stderr, "%d", ENOANO);
+		_exit(EXIT_FAILURE);
+	}
+
+	return userns_fd;
+}
+
+// Take on the caller's IDs and its capabilities within its own user namespace.
+// There is no way back from this, so it's only for use in a child process.
+static bool acquire_caller_creds(cap_t caps, int userns_fd, uid_t uid, gid_t gid, uid_t fsuid, gid_t fsgid)
+{
+	cap_t caps_self;
+
+	caps_self = cap_get_proc();
+	if (!caps || !caps_self)
+		return false;
+
+	// Our own supplementary groups mustn't grant the caller anything.
+	if (setgroups(0, NULL) || setegid(gid) || seteuid(uid))
+		return false;
+
+	// Re-raise what seteuid() dropped so we can attach to the user namespace.
+	if (cap_set_proc(caps_self))
+		return false;
+
+	setfsgid(fsgid);
+	setfsuid(fsuid);
+	if (setfsgid(-1) != fsgid || setfsuid(-1) != fsuid)
+		return false;
+
+	if (userns_fd >= 0 && setns(userns_fd, CLONE_NEWUSER))
+		return false;
+
+	if (cap_set_proc(caps))
+		return false;
+
+	return true;
+}
+
+// The caller's capabilities only cover what its user namespace owns, whereas
+// acquire_final_creds() raises them in ours where they cover everything.
+// So first have the kernel check, as the caller, that it has @mode access to @fd.
+static bool caller_may_access(pid_t pid, int userns_fd, int fd, int mode,
+			      uid_t uid, gid_t gid, uid_t fsuid, gid_t fsgid)
+{
+	pid_t pid_check;
+
+	pid_check = fork();
+	if (pid_check < 0) {
+		fprintf(stderr, "%d", ENOANO);
+		return false;
+	}
+
+	if (pid_check == 0) {
+		if (!acquire_caller_creds(cap_get_pid(pid), userns_fd, uid, gid, fsuid, fsgid)) {
+			fprintf(stderr, "%d", ENOANO);
+			_exit(EXIT_FAILURE);
+		}
+
+		if (incus_faccessat2(fd, "", mode, AT_EACCESS | AT_EMPTY_PATH)) {
+			fprintf(stderr, "%d", errno);
+			_exit(EXIT_FAILURE);
+		}
+
+		_exit(EXIT_SUCCESS);
+	}
+
+	return wait_for_pid(pid_check) == 0;
+}
+
+// Same for mount(), the caller must be privileged over its mount namespace.
+static bool caller_may_mount(pid_t pid, int ns_fd, int userns_fd,
+			     uid_t uid, gid_t gid, uid_t fsuid, gid_t fsgid)
+{
+	pid_t pid_check;
+
+	pid_check = fork();
+	if (pid_check < 0)
+		return false;
+
+	if (pid_check == 0) {
+		__do_close int mntns_fd = -EBADF;
+		cap_value_t cap = CAP_SYS_CHROOT;
+		cap_t caps;
+
+		// The caller's own credentials may not be enough to open this.
+		mntns_fd = preserve_ns(-ESRCH, ns_fd, "mnt");
+		if (mntns_fd < 0)
+			_exit(EXIT_FAILURE);
+
+		// Attaching to a mount namespace has the same requirement as mount(),
+		// plus CAP_SYS_CHROOT which the caller doesn't need for mount().
+		caps = cap_get_pid(pid);
+		if (!caps ||
+		    cap_set_flag(caps, CAP_PERMITTED, 1, &cap, CAP_SET) ||
+		    cap_set_flag(caps, CAP_EFFECTIVE, 1, &cap, CAP_SET))
+			_exit(EXIT_FAILURE);
+
+		if (!acquire_caller_creds(caps, userns_fd, uid, gid, fsuid, fsgid))
+			_exit(EXIT_FAILURE);
+
+		if (setns(mntns_fd, CLONE_NEWNS))
+			_exit(EXIT_FAILURE);
+
+		_exit(EXIT_SUCCESS);
+	}
+
+	return wait_for_pid(pid_check) == 0;
+}
+
 // Expects command line to be in the form:
 // <PID> <root-uid> <root-gid> <path> <mode> <dev>
 static void mknod_emulate(void)
 {
-	__do_close int target_dir_fd = -EBADF, pidfd = -EBADF, ns_fd = -EBADF;
+	__do_close int target_dir_fd = -EBADF, pidfd = -EBADF, ns_fd = -EBADF, userns_fd = -EBADF;
 	char *target = NULL, *target_dir = NULL;
 	int ret;
 	char path[PATH_MAX];
@@ -174,6 +295,8 @@ static void mknod_emulate(void)
 	fsuid = atoi(advance_arg(true));
 	fsgid = atoi(advance_arg(true));
 
+	userns_fd = caller_userns(ns_fd);
+
 	if (!acquire_basic_creds(pid, pidfd, ns_fd, NULL, NULL)) {
 		fprintf(stderr, "%d", ENOANO);
 		_exit(EXIT_FAILURE);
@@ -186,6 +309,10 @@ static void mknod_emulate(void)
 		fprintf(stderr, "%d", ENOANO);
 		_exit(EXIT_FAILURE);
 	}
+
+	// The caller itself must be allowed to create entries in the directory.
+	if (!caller_may_access(pid, userns_fd, target_dir_fd, W_OK | X_OK, uid, gid, fsuid, fsgid))
+		_exit(EXIT_FAILURE);
 
 	if (!acquire_final_creds(pid, uid, gid, fsuid, fsgid)) {
 		fprintf(stderr, "%d", ENOANO);
@@ -246,11 +373,11 @@ static bool change_creds(int pidfd, int ns_fd, cap_t caps, uid_t nsuid, gid_t ns
 
 static void setxattr_emulate(void)
 {
-	__do_close int ns_fd = -EBADF, pidfd = -EBADF, target_fd = -EBADF;
+	__do_close int ns_fd = -EBADF, pidfd = -EBADF, target_fd = -EBADF, userns_fd = -EBADF;
 	int flags = 0;
 	char *name, *target;
-	uid_t nsfsuid, nsuid;
-	gid_t nsfsgid, nsgid;
+	uid_t nsfsuid, nsuid, fsuid, uid;
+	gid_t nsfsgid, nsgid, fsgid, gid;
 	pid_t pid = 0;
 	cap_t caps;
 	cap_flag_value_t flag;
@@ -263,6 +390,10 @@ static void setxattr_emulate(void)
 	ns_fd = pidfd_nsfd(pidfd, pid);
 	if (ns_fd < 0)
 		_exit(EXIT_FAILURE);
+	uid = atoi(advance_arg(true));
+	gid = atoi(advance_arg(true));
+	fsuid = atoi(advance_arg(true));
+	fsgid = atoi(advance_arg(true));
 	nsuid = atoi(advance_arg(true));
 	nsgid = atoi(advance_arg(true));
 	nsfsuid = atoi(advance_arg(true));
@@ -273,6 +404,8 @@ static void setxattr_emulate(void)
 	whiteout = atoi(advance_arg(true));
 	size = atoi(advance_arg(true));
 	data = advance_arg(true);
+
+	userns_fd = caller_userns(ns_fd);
 
 	if (!acquire_basic_creds(pid, pidfd, ns_fd, NULL, NULL)) {
 		fprintf(stderr, "%d", ENOANO);
@@ -301,6 +434,10 @@ static void setxattr_emulate(void)
 			fprintf(stderr, "%d", EPERM);
 			_exit(EXIT_FAILURE);
 		}
+
+		// The xattr gets set as real root, so the caller must have write access.
+		if (!caller_may_access(pid, userns_fd, target_fd, W_OK, uid, gid, fsuid, fsgid))
+			_exit(EXIT_FAILURE);
 	}
 
 	if (whiteout == 1) {
@@ -324,7 +461,8 @@ static void setxattr_emulate(void)
 static void mount_emulate(void)
 {
 	__do_close int fd_mntns = -EBADF, fd_userns = -EBADF, pidfd = -EBADF,
-		       ns_fd = -EBADF, root_fd = -EBADF, cwd_fd = -EBADF;
+		       ns_fd = -EBADF, root_fd = -EBADF, cwd_fd = -EBADF,
+		       fd_userns_caller = -EBADF;
 	char *source = NULL, *shift = NULL, *target = NULL, *fstype = NULL;
 	bool use_fuse;
 	uid_t nsuid = -1, uid = -1, nsfsuid = -1, fsuid = -1;
@@ -375,6 +513,11 @@ static void mount_emulate(void)
 		// it'll belong to the correct pid namespace and dies with the
 		// container.
 		change_namespaces(pidfd, ns_fd, CLONE_NEWPID);
+	} else {
+		// The mount is done from our own user namespace, so check the caller.
+		fd_userns_caller = caller_userns(ns_fd);
+		if (!caller_may_mount(pid, ns_fd, fd_userns_caller, uid, gid, fsuid, fsgid))
+			_exit(EXIT_FAILURE);
 	}
 
 	if (!acquire_basic_creds(pid, pidfd, ns_fd, &root_fd, &cwd_fd))
