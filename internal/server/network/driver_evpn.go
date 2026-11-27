@@ -16,6 +16,7 @@ import (
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
 	"github.com/lxc/incus/v7/shared/subprocess"
+	"github.com/lxc/incus/v7/shared/util"
 	"github.com/lxc/incus/v7/shared/validate"
 )
 
@@ -93,78 +94,111 @@ func (n *evpn) Validate(config map[string]string, clientType request.ClientType)
 
 // siblings returns the config of the other EVPN networks on a VTEP by name, and checks that the VTEP exists.
 func (n *evpn) siblings(vtepName string) (map[string]map[string]string, error) {
-	ret := map[string]map[string]string{}
+	var ret map[string]map[string]string
 
 	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		_, vtepInfo, _, err := tx.GetNetworkInAnyState(ctx, api.ProjectDefaultName, vtepName)
-		if err != nil {
-			return fmt.Errorf("Failed loading VTEP network %q: %w", vtepName, err)
-		}
+		var err error
 
-		if vtepInfo.Type != "vtep" {
-			return fmt.Errorf("Network %q isn't a VTEP", vtepName)
-		}
+		ret, err = n.siblingsTx(ctx, tx, vtepName)
 
-		names, err := tx.GetNetworks(ctx, api.ProjectDefaultName)
-		if err != nil {
-			return err
-		}
-
-		for _, name := range names {
-			if name == n.name {
-				continue
-			}
-
-			_, info, _, err := tx.GetNetworkInAnyState(ctx, api.ProjectDefaultName, name)
-			if err != nil {
-				// A network created or deleted in the meantime.
-				if api.StatusErrorCheck(err, http.StatusNotFound) {
-					continue
-				}
-
-				return err
-			}
-
-			if info.Type == "evpn" && info.Config["network"] == vtepName {
-				ret[name] = info.Config
-			}
-		}
-
-		return nil
+		return err
 	})
 
 	return ret, err
 }
 
+// siblingsTx is siblings within an existing transaction.
+func (n *evpn) siblingsTx(ctx context.Context, tx *db.ClusterTx, vtepName string) (map[string]map[string]string, error) {
+	ret := map[string]map[string]string{}
+
+	_, vtepInfo, _, err := tx.GetNetworkInAnyState(ctx, api.ProjectDefaultName, vtepName)
+	if err != nil {
+		return nil, fmt.Errorf("Failed loading VTEP network %q: %w", vtepName, err)
+	}
+
+	if vtepInfo.Type != "vtep" {
+		return nil, fmt.Errorf("Network %q isn't a VTEP", vtepName)
+	}
+
+	names, err := tx.GetNetworks(ctx, api.ProjectDefaultName)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, name := range names {
+		if name == n.name {
+			continue
+		}
+
+		_, info, _, err := tx.GetNetworkInAnyState(ctx, api.ProjectDefaultName, name)
+		if err != nil {
+			// A network created or deleted in the meantime.
+			if api.StatusErrorCheck(err, http.StatusNotFound) {
+				continue
+			}
+
+			return nil, err
+		}
+
+		if info.Type == "evpn" && info.Config["network"] == vtepName {
+			ret[name] = info.Config
+		}
+	}
+
+	return ret, nil
+}
+
 // allocateVLAN stores the lowest VLAN no other EVPN network on the VTEP uses, when none is set.
+//
+// The VLAN is a global key, so the allocation is cluster-wide. Reading the other networks and storing the VLAN
+// happen in one transaction: when another member stores a VLAN in between, the database refuses the write as
+// busy and the transaction runs again with the new state, so two networks can't end up with the same VLAN.
 func (n *evpn) allocateVLAN() error {
 	if n.config["vxlan.vlan"] != "" {
 		return nil
 	}
 
-	others, err := n.siblings(n.config["network"])
+	var vlan string
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		vlan = ""
+
+		others, err := n.siblingsTx(ctx, tx, n.config["network"])
+		if err != nil {
+			return err
+		}
+
+		used := make(map[string]bool, len(others))
+		for _, other := range others {
+			used[other["vxlan.vlan"]] = true
+		}
+
+		for id := 2; id <= 4094; id++ {
+			if used[strconv.Itoa(id)] {
+				continue
+			}
+
+			vlan = strconv.Itoa(id)
+
+			break
+		}
+
+		if vlan == "" {
+			return errors.New("No free VLAN left on the VTEP")
+		}
+
+		config := util.CloneMap(n.config)
+		config["vxlan.vlan"] = vlan
+
+		return tx.UpdateNetwork(ctx, n.project, n.name, n.description, config)
+	})
 	if err != nil {
 		return err
 	}
 
-	used := []string{}
-	for _, other := range others {
-		used = append(used, other["vxlan.vlan"])
-	}
+	n.config["vxlan.vlan"] = vlan
 
-	for vlan := 2; vlan <= 4094; vlan++ {
-		if slices.Contains(used, strconv.Itoa(vlan)) {
-			continue
-		}
-
-		n.config["vxlan.vlan"] = strconv.Itoa(vlan)
-
-		return n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return tx.UpdateNetwork(ctx, n.project, n.name, n.description, n.config)
-		})
-	}
-
-	return errors.New("No free VLAN left on the VTEP")
+	return nil
 }
 
 // Create allocates the VLAN.
