@@ -110,6 +110,9 @@ Set the `create_only` key if you want Incus to create the file if it doesn't exi
 
 The `uid`, `gid` and `mode` keys can be used to control the file ownership and permissions.
 
+Symbolic links on the way to the file are only followed when they are located in a directory that only the instance's root user can write to.
+A template whose file can't be reached that way is skipped with a warning.
+
 #### Template files
 
 Template files use the [Pongo2](https://www.schlachter.tech/solutions/pongo2-template-engine/) format.

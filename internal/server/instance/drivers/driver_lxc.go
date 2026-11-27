@@ -7220,8 +7220,6 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 			}
 
 			// Perform some early security checks on the template itself.
-			relPath := strings.TrimLeft(tplPath, "/")
-
 			if filepath.Base(tpl.Template) != tpl.Template {
 				return errors.New("Template path is attempting to read outside of template directory")
 			}
@@ -7244,35 +7242,22 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 				return errors.New("Template file isn't a regular file")
 			}
 
-			// Create the directory hierarchy, this has to be done
-			// somewhat manually as we not only need to create anything that's missing
-			// but also set the correct uid/gid.
-			relDir := path.Dir(relPath)
-
-			parent := ""
-			for _, part := range strings.Split(relDir, "/") {
-				if part == "" || part == "." {
-					continue
-				}
-
-				cur := path.Join(parent, part)
-
-				err = rootfs.Mkdir(cur, 0o755)
-				if err == nil {
-					// Fix ownership of any directory we just created.
-					err = rootfs.Chown(cur, int(rootUID), int(rootGID))
-					if err != nil {
-						return fmt.Errorf("Failed to set ownership on template directory: %w", err)
-					}
-				} else if !errors.Is(err, fs.ErrExist) {
-					return fmt.Errorf("Failed to create template directory: %w", err)
-				}
-
-				parent = cur
+			// Open the target directory, creating anything that's missing with the
+			// correct uid/gid and without trusting what unprivileged users control.
+			dir, name, err := internalUtil.OpenTrustedParent(rootfs, tplPath, int(rootUID), int(rootGID))
+			if errors.Is(err, internalUtil.ErrUntrustedPath) {
+				d.logger.Warn("Skipping template", logger.Ctx{"path": tplPath, "err": err})
+				return nil
 			}
 
+			if err != nil {
+				return fmt.Errorf("Failed to open template directory: %w", err)
+			}
+
+			defer func() { _ = dir.Close() }()
+
 			// Check whether the target file already exists.
-			_, err = rootfs.Stat(relPath)
+			_, err = dir.Lstat(name)
 			existing := err == nil
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("Failed to check template file: %w", err)
@@ -7284,7 +7269,7 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 				}
 
 				// Open the existing file
-				w, err = rootfs.OpenFile(relPath, os.O_WRONLY|os.O_TRUNC, 0)
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
 				if err != nil {
 					return fmt.Errorf("Failed to create template file: %w", err)
 				}
@@ -7331,7 +7316,7 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 				}
 
 				// Create the file itself beneath the rootfs.
-				w, err = rootfs.OpenFile(relPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode.Perm())
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode.Perm())
 				if err != nil {
 					return err
 				}
