@@ -5569,7 +5569,7 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 	isRunning := d.IsRunning()
 
 	// Use the device interface to apply update changes.
-	err = d.devicesUpdate(d, removeDevices, addDevices, updateDevices, oldExpandedDevices, isRunning, userRequested)
+	rootDiskUpdate, err := d.devicesUpdate(d, removeDevices, addDevices, updateDevices, oldExpandedDevices, isRunning, userRequested)
 	if err != nil {
 		return err
 	}
@@ -5940,6 +5940,12 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	// Update the root disk last as a resize can't be reverted if something else fails.
+	err = rootDiskUpdate()
+	if err != nil {
+		return err
 	}
 
 	// Finally, apply the changes to the database
