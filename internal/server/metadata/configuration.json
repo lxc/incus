@@ -5223,7 +5223,7 @@
 					},
 					{
 						"bridge.hwaddr": {
-							"longdesc": "",
+							"longdesc": "In a restricted project, the router port on the uplink network keeps its generated MAC address.",
 							"shortdesc": "MAC address for the virtual bridge interface",
 							"type": "string"
 						}
