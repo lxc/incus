@@ -1343,6 +1343,22 @@ func storagePoolVolumePost(d *Daemon, r *http.Request) response.Response {
 
 	// Check if clustered.
 	if s.ServerClustered && target != "" && req.Source.Location != "" && req.Migration {
+		srcPool, err := storagePools.LoadByName(s, srcPoolName)
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		// The access handler checked the volume on the target member, so check the one being moved.
+		var srcLocation string
+		if !srcPool.Driver().Info().Remote {
+			srcLocation = req.Source.Location
+		}
+
+		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectStorageVolume(projectName, srcPoolName, volumeTypeName, volumeName, srcLocation), auth.EntitlementCanEdit)
+		if err != nil {
+			return response.SmartError(err)
+		}
+
 		var sourceNodeOffline bool
 
 		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -1380,11 +1396,6 @@ func storagePoolVolumePost(d *Daemon, r *http.Request) response.Response {
 			resp := forwardedResponseIfTargetIsRemote(s, r)
 			if resp != nil {
 				return resp
-			}
-
-			srcPool, err := storagePools.LoadByName(s, srcPoolName)
-			if err != nil {
-				return response.SmartError(err)
 			}
 
 			if srcPool.Driver().Info().Remote {
