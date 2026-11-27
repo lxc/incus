@@ -137,9 +137,9 @@ func (d *disk) initialCopyIDMapper(c instance.Container, volConfig map[string]st
 		return nil, err
 	}
 
-	// On-disk idmap of the volume (empty when unshifted or using idmapped mounts).
+	// On-disk idmap of the volume (empty when unshifted or using idmapped mounts), unmapped volumes hold host IDs.
 	var dstIdmap *idmap.Set
-	if util.IsFalseOrEmpty(volConfig["security.unmapped"]) && util.IsFalseOrEmpty(volConfig["security.shifted"]) {
+	if util.IsFalseOrEmpty(volConfig["security.shifted"]) {
 		dstIdmap, err = c.NextIdmap()
 		if err != nil {
 			return nil, err
