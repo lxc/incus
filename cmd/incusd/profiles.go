@@ -399,6 +399,12 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 
 	// Update DB entry.
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check in the transaction doing the write, as the project may have changed since.
+		err := project.AllowProfileCreation(tx, p.Name, req)
+		if err != nil {
+			return err
+		}
+
 		devices, err := dbCluster.APIToDevices(req.Devices)
 		if err != nil {
 			return err
