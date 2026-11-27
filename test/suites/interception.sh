@@ -37,6 +37,20 @@ test_interception() {
     ## Absolute path on tmpfs
     incus exec c1 -- mknod /dev/mknod-test c 1 3
 
+    ## Existing paths are left alone
+    incus exec c1 -- touch /dev/mknod-file
+    incus exec c1 -- ln -s /dev/mknod-missing /dev/mknod-link
+    ! incus exec c1 -- mknod /dev/mknod-test c 1 3 || false
+    ! incus exec c1 -- mknod /dev/mknod-file c 1 3 || false
+    ! incus exec c1 -- mknod /dev/mknod-link c 1 3 || false
+    incus exec c1 -- test -f /dev/mknod-file
+    incus exec c1 -- test -L /dev/mknod-link
+    ! incus exec c1 -- test -e /dev/mknod-missing || false
+
+    ## Unprivileged user
+    ! incus exec c1 --user 1000 -- mknod /dev/mknod-user c 1 3 || false
+    ! incus exec c1 --user 1000 -- mknod /dev/../etc/mknod-user c 1 3 || false
+
     ## Absolute path on rootfs
     incus exec c1 -- mknod /root/mknod-test1 c 1 3
 

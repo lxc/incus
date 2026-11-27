@@ -9165,7 +9165,7 @@ func (d *lxc) unmount() error {
 // we'll have a deadlock (with a timeout but still). The InitPID() call here is
 // the exception since the seccomp notifier will make sure to always pass a
 // valid PID.
-func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID int, idmapType idmap.StorageType) error {
+func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID int, idmapType idmap.StorageType, exclusive bool) error {
 	pid := mntnsPID
 	if pid <= 0 {
 		// Get the init PID
@@ -9235,6 +9235,12 @@ func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID i
 		target = "/" + target
 	}
 
+	// Exclusive mounts get a newly created target and fail if one exists.
+	exclusiveStr := "0"
+	if exclusive {
+		exclusiveStr = "1"
+	}
+
 	_, err = subprocess.RunCommandInheritFds(
 		context.Background(),
 		[]*os.File{pidFd},
@@ -9248,8 +9254,15 @@ func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID i
 		target,
 		string(idmapType),
 		fmt.Sprintf("%d", shiftfsFlags),
+		exclusiveStr,
 	)
 	if err != nil {
+		var exitErr *exec.ExitError
+
+		if exclusive && errors.As(err, &exitErr) && exitErr.ExitCode() == int(unix.EEXIST) {
+			return fmt.Errorf("Mount target %q already exists: %w", target, unix.EEXIST)
+		}
+
 		return err
 	}
 
@@ -9352,7 +9365,7 @@ func (d *lxc) insertMount(source, target, fstype string, flags int, idmapType id
 		return d.insertMountLXC(source, target, fstype, flags)
 	}
 
-	return d.insertMountGo(source, target, fstype, flags, -1, idmapType)
+	return d.insertMountGo(source, target, fstype, flags, -1, idmapType, false)
 }
 
 func (d *lxc) removeMount(mount string) error {
@@ -9438,9 +9451,9 @@ func (d *lxc) InsertSeccompUnixDevice(prefix string, m deviceConfig.Device, pid 
 	devPath := dev.HostPath
 	tgtPath := dev.RelativePath
 
-	// Bind-mount it into the container
+	// Bind-mount it into the container, as mknod it must never land on an existing path.
 	defer logger.WarnOnError(func() error { return os.Remove(devPath) }, "Failed to remove device path")
-	return d.insertMountGo(devPath, tgtPath, "none", unix.MS_BIND, pid, idmap.StorageTypeNone)
+	return d.insertMountGo(devPath, tgtPath, "none", unix.MS_BIND, pid, idmap.StorageTypeNone, true)
 }
 
 func (d *lxc) removeUnixDevices() error {
