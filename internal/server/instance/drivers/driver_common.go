@@ -771,8 +771,7 @@ func (d *common) rebuildCommon(inst instance.Instance, img *api.Image, op *opera
 		instLocalConfig["volatile.uuid.generation"] = instLocalConfig["volatile.uuid"]
 	}
 
-	// Reset relevant volatile keys.
-	delete(instLocalConfig, "volatile.idmap.next")
+	// Reset the on-disk idmap (the map allocated for the next start still applies).
 	delete(instLocalConfig, "volatile.last_state.idmap")
 
 	pool, err := d.getStoragePool()
