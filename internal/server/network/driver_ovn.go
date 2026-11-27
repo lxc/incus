@@ -4901,7 +4901,7 @@ func (n *ovn) Delete(clientType request.ClientType) error {
 		securityACLS := util.SplitNTrimSpace(n.config["security.acls"], ",", -1, true)
 
 		// Load address sets referenced by ACLs.
-		err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), securityACLS)
+		err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), securityACLS, &api.Network{Name: n.name}, "")
 		if err != nil {
 			return fmt.Errorf("Failed deleting address sets for security ACLs in OVN for network: %w", err)
 		}
@@ -5835,7 +5835,7 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 				}
 
 				if len(removedACLs) > 0 {
-					err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), removedACLs)
+					err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), removedACLs, &api.Network{Name: n.name}, "", newACLs...)
 					if err != nil {
 						return fmt.Errorf("Failed to delete address set for removed ACLs are configured in OVN for network: %w", err)
 					}
