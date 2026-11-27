@@ -267,6 +267,14 @@ func instanceSnapRestore(s *state.State, projectName string, name string, snap s
 		return err
 	}
 
+	// Snapshot devices aren't validated on creation, so validate them before applying them to the instance.
+	if !diskOnly {
+		err = instance.ValidDevices(s, inst.Project(), inst.Type(), source.LocalDevices(), nil)
+		if err != nil {
+			return fmt.Errorf("Invalid devices: %w", err)
+		}
+	}
+
 	// Generate a new `volatile.uuid.generation` to differentiate this instance restored from a snapshot from the original instance.
 	source.LocalConfig()["volatile.uuid.generation"] = uuid.New().String()
 
