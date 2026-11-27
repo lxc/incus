@@ -84,6 +84,8 @@ Instances that stay on the server, like those with `cluster.evacuate` set to `st
 When the evacuated server is available again, use the [`incus cluster restore`](incus_cluster_restore.md) command to move the server back into a normal running state.
 This command also moves the evacuated instances back from the servers that were temporarily holding them.
 Instances that get started follow the same order as when the server starts up, within their project.
+If some instances can't be restored, the command reports them but the server still returns to a normal running state.
+Run the command again once the issue is resolved to move the remaining instances back.
 
 (cluster-automatic-evacuation)=
 ### Cluster healing
