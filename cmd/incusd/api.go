@@ -169,7 +169,7 @@ func restServer(d *Daemon) *http.Server {
 	}
 
 	router.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		logger.Info("Sending top level 404", logger.Ctx{"url": r.URL, "method": r.Method, "remote": r.RemoteAddr})
+		logger.Info("Sending top level 404", logger.Ctx{"url": util.RedactURL(r.URL.String()), "method": r.Method, "remote": r.RemoteAddr})
 		w.Header().Set("Content-Type", "application/json")
 		_ = response.NotFound(nil).Render(w)
 	})
@@ -228,7 +228,7 @@ func metricsServer(d *Daemon) *http.Server {
 	d.createCmd(router, "1.0", metricsCmd)
 
 	router.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		logger.Info("Sending top level 404", logger.Ctx{"url": r.URL, "method": r.Method, "remote": r.RemoteAddr})
+		logger.Info("Sending top level 404", logger.Ctx{"url": util.RedactURL(r.URL.String()), "method": r.Method, "remote": r.RemoteAddr})
 		w.Header().Set("Content-Type", "application/json")
 		_ = response.NotFound(nil).Render(w)
 	})

@@ -6,6 +6,7 @@ import (
 
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/logger"
+	"github.com/lxc/incus/v6/shared/util"
 )
 
 // ProjectParam returns the project query parameter from the given request or "default" if parameter is not set.
@@ -27,7 +28,7 @@ func QueryParam(request *http.Request, key string) string {
 	if request.URL != nil {
 		values, err = url.ParseQuery(request.URL.RawQuery)
 		if err != nil {
-			logger.Warnf("Failed to parse query string %q: %v", request.URL.RawQuery, err)
+			logger.Warnf("Failed to parse query string %q: %v", util.RedactURL(request.URL.RawQuery), err)
 			return ""
 		}
 	}

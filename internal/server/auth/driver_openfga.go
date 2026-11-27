@@ -17,6 +17,7 @@ import (
 	"github.com/lxc/incus/v6/internal/server/certificate"
 	"github.com/lxc/incus/v6/shared/api"
 	"github.com/lxc/incus/v6/shared/logger"
+	"github.com/lxc/incus/v6/shared/util"
 )
 
 // FGA represents an OpenFGA authorizer.
@@ -264,7 +265,7 @@ func (f *FGA) connect(ctx context.Context, certificateCache *certificate.Cache, 
 
 // CheckPermission returns an error if the user does not have the given Entitlement on the given Object.
 func (f *FGA) CheckPermission(ctx context.Context, r *http.Request, object Object, entitlement Entitlement) error {
-	logCtx := logger.Ctx{"object": object, "entitlement": entitlement, "url": r.URL.String(), "method": r.Method}
+	logCtx := logger.Ctx{"object": object, "entitlement": entitlement, "url": util.RedactURL(r.URL.String()), "method": r.Method}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -321,7 +322,7 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 		}
 	}
 
-	logCtx := logger.Ctx{"object_type": objectType, "entitlement": entitlement, "url": r.URL.String(), "method": r.Method}
+	logCtx := logger.Ctx{"object_type": objectType, "entitlement": entitlement, "url": util.RedactURL(r.URL.String()), "method": r.Method}
 	details, err := f.requestDetails(r)
 	if err != nil {
 		return nil, api.StatusErrorf(http.StatusForbidden, "Failed to extract request details: %v", err)
