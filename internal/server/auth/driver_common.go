@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/lxc/incus/v6/internal/server/auth/common"
 	"github.com/lxc/incus/v6/internal/server/request"
@@ -119,7 +118,7 @@ func (c *commonAuthorizer) requestDetails(r *http.Request) (*requestDetails, err
 		}
 	}
 
-	values, err := url.ParseQuery(r.URL.RawQuery)
+	values, err := request.Query(r)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to parse request query parameters: %w", err)
 	}

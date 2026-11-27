@@ -28,6 +28,9 @@ const (
 
 	// CtxForwardedProtocol is the forwarded protocol field in request context.
 	CtxForwardedProtocol CtxKey = "forwarded_protocol"
+
+	// CtxQuery is the parsed query string field in request context.
+	CtxQuery CtxKey = "query"
 )
 
 // Headers.
