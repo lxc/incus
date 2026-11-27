@@ -11,6 +11,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -126,6 +127,9 @@ const qemuMountTag9pMaxLength = 25
 
 // qemuMountTagPrefix is the prefix used for QEMU mount tags for directory shares.
 const qemuMountTagPrefix = "incus_"
+
+// qemuAgentCertMaxSize is the maximum size of an agent certificate or key file.
+const qemuAgentCertMaxSize = 64 * 1024
 
 // qemuSparseUSBPorts is the amount of sparse USB ports for VMs.
 // 4 are reserved, and the other 4 can be used for any USB device.
@@ -642,27 +646,65 @@ func (d *qemu) generateAgentCert() (string, string, string, string, error) {
 	}
 
 	// Read all the files
-	agentCert, err := os.ReadFile(agentCertFile)
+	agentCert, err := readAgentCertFile(agentCertFile)
 	if err != nil {
 		return "", "", "", "", err
 	}
 
-	agentKey, err := os.ReadFile(agentKeyFile)
+	agentKey, err := readAgentCertFile(agentKeyFile)
 	if err != nil {
 		return "", "", "", "", err
 	}
 
-	clientCert, err := os.ReadFile(clientCertFile)
+	clientCert, err := readAgentCertFile(clientCertFile)
 	if err != nil {
 		return "", "", "", "", err
 	}
 
-	clientKey, err := os.ReadFile(clientKeyFile)
+	clientKey, err := readAgentCertFile(clientKeyFile)
+	if err != nil {
+		return "", "", "", "", err
+	}
+
+	// Existing files may have come with an image or backup.
+	err = validateAgentClientKey(clientKey)
 	if err != nil {
 		return "", "", "", "", err
 	}
 
 	return string(agentCert), string(agentKey), string(clientCert), string(clientKey), nil
+}
+
+// readAgentCertFile reads an agent certificate or key file, refusing oversized ones.
+func readAgentCertFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = f.Close() }()
+
+	content, err := io.ReadAll(localUtil.MaxBytesReader(f, qemuAgentCertMaxSize))
+	if err != nil {
+		return nil, fmt.Errorf("Failed reading %q: %w", path, err)
+	}
+
+	return content, nil
+}
+
+// validateAgentClientKey only accepts the kind of key we generate (EC) as loading others can be very expensive.
+func validateAgentClientKey(key []byte) error {
+	block, _ := pem.Decode(key)
+	if block == nil || block.Type != "EC PRIVATE KEY" {
+		return errors.New("Agent client key isn't an EC private key")
+	}
+
+	_, err := x509.ParseECPrivateKey(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("Invalid agent client key: %w", err)
+	}
+
+	return nil
 }
 
 // Freeze freezes the instance.
