@@ -1208,6 +1208,138 @@ func VolumeUsedByInstanceDevices(s *state.State, poolName string, projectName st
 	})
 }
 
+// customVolumeKey identifies a custom volume by its storage pool, storage project and name.
+type customVolumeKey struct {
+	poolName    string
+	projectName string
+	volumeName  string
+}
+
+// CustomVolumeUsers finds the users of custom volumes, loading all disk devices once on first use.
+type CustomVolumeUsers struct {
+	state *state.State
+
+	loaded    bool
+	instances map[customVolumeKey][]cluster.Instance
+	profiles  map[customVolumeKey][]cluster.Profile
+}
+
+// NewCustomVolumeUsers returns a CustomVolumeUsers which has yet to load the instances and profiles.
+func NewCustomVolumeUsers(s *state.State) *CustomVolumeUsers {
+	return &CustomVolumeUsers{state: s}
+}
+
+// load fills in the instances and profiles using custom volumes.
+func (u *CustomVolumeUsers) load(ctx context.Context) error {
+	// usedVolumes returns the volumes of the storage project used by the devices.
+	usedVolumes := func(devices []cluster.Device, projectName string) []customVolumeKey {
+		var keys []customVolumeKey
+
+		// Look for disks using a pool, the volume name is the first part of the "source" property.
+		for _, dev := range devices {
+			if dev.Type != cluster.TypeDisk || dev.Config["pool"] == "" {
+				continue
+			}
+
+			volumeName, _, _ := strings.Cut(dev.Config["source"], "/")
+			if volumeName == "" {
+				continue
+			}
+
+			key := customVolumeKey{poolName: dev.Config["pool"], projectName: projectName, volumeName: volumeName}
+			if !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+
+		return keys
+	}
+
+	// Retrieve required info from the database in single transaction for performance.
+	return u.state.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		projects, err := cluster.GetProjects(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading projects: %w", err)
+		}
+
+		// Index of the effective storage project of all projects by name.
+		storageProjects := make(map[string]string, len(projects))
+		for _, p := range projects {
+			apiProject, err := p.ToAPI(ctx, tx.Tx())
+			if err != nil {
+				return fmt.Errorf("Failed loading config for project %q: %w", p.Name, err)
+			}
+
+			storageProjects[p.Name] = project.StorageVolumeProjectFromRecord(apiProject, db.StoragePoolVolumeTypeCustom)
+		}
+
+		// Only the devices are needed, so don't load the instance and profile configs.
+		dbInstances, err := cluster.GetInstances(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading instances: %w", err)
+		}
+
+		instanceDevices, err := cluster.GetAllInstanceDevices(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading instance devices: %w", err)
+		}
+
+		instances := map[customVolumeKey][]cluster.Instance{}
+		for _, inst := range dbInstances {
+			for _, key := range usedVolumes(instanceDevices[inst.ID], storageProjects[inst.Project]) {
+				instances[key] = append(instances[key], inst)
+			}
+		}
+
+		dbProfiles, err := cluster.GetProfiles(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading profiles: %w", err)
+		}
+
+		profileDevices, err := cluster.GetAllProfileDevices(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading profile devices: %w", err)
+		}
+
+		profiles := map[customVolumeKey][]cluster.Profile{}
+		for _, profile := range dbProfiles {
+			for _, key := range usedVolumes(profileDevices[profile.ID], storageProjects[profile.Project]) {
+				profiles[key] = append(profiles[key], profile)
+			}
+		}
+
+		u.instances = instances
+		u.profiles = profiles
+		u.loaded = true
+
+		return nil
+	})
+}
+
+// UsedBy returns the instances and profiles using the custom volume of the given pool and (storage) project.
+func (u *CustomVolumeUsers) UsedBy(ctx context.Context, poolName string, projectName string, vol *api.StorageVolume) ([]cluster.Instance, []cluster.Profile, error) {
+	if !u.loaded {
+		err := u.load(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	key := customVolumeKey{poolName: poolName, projectName: projectName, volumeName: vol.Name}
+
+	var instances []cluster.Instance
+	for _, inst := range u.instances[key] {
+		// A volume on a specific cluster member can't be used by an instance elsewhere.
+		if vol.Location != "" && inst.Node != vol.Location {
+			continue
+		}
+
+		instances = append(instances, inst)
+	}
+
+	return instances, u.profiles[key], nil
+}
+
 // VolumeUsedByExclusiveRemoteInstancesWithProfiles checks if custom volume is exclusively attached to a remote
 // instance. Returns the remote instance that has the volume exclusively attached. Returns nil if volume available.
 func VolumeUsedByExclusiveRemoteInstancesWithProfiles(s *state.State, poolName string, projectName string, vol *api.StorageVolume) (*db.InstanceArgs, error) {

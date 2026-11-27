@@ -483,13 +483,6 @@ func storagePoolVolumeSnapshotsTypeGet(d *Daemon, r *http.Request) response.Resp
 				return response.SmartError(err)
 			}
 
-			volumeUsedBy, err := storagePoolVolumeUsedByGet(s, projectName, poolName, vol)
-			if err != nil {
-				return response.SmartError(err)
-			}
-
-			vol.UsedBy = project.FilterUsedBy(s.Authorizer, r, volumeUsedBy)
-
 			tmp := &api.StorageVolumeSnapshot{}
 			tmp.Config = vol.Config
 			tmp.Description = vol.Description
