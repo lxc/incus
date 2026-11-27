@@ -351,7 +351,8 @@ func BearerToken(r *http.Request) string {
 		return ""
 	}
 
-	parts := strings.Split(auth, " ")
+	// Bound the split as the header is client controlled.
+	parts := strings.SplitN(auth, " ", 3)
 	if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
 		return ""
 	}

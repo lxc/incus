@@ -2,7 +2,39 @@ package util
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
+
+func TestBearerToken(t *testing.T) {
+	r := &http.Request{Header: http.Header{}}
+
+	for header, token := range map[string]string{
+		"":                   "",
+		"Bearer":             "",
+		"Basic token":        "",
+		"Bearer token":       "token",
+		"bearer token":       "token",
+		"Bearer token other": "",
+		"Bearer  token":      "",
+	} {
+		r.Header.Set("Authorization", header)
+		assert.Equal(t, token, BearerToken(r), header)
+	}
+
+	// The memory used to refuse a header doesn't depend on the number of spaces in it.
+	r.Header.Set("Authorization", "Bearer "+strings.Repeat(" ", 1000000)+"a")
+	result := testing.Benchmark(func(b *testing.B) {
+		for b.Loop() {
+			BearerToken(r)
+		}
+	})
+
+	assert.Less(t, result.AllocedBytesPerOp(), int64(1024))
+}
 
 func ExampleListenAddresses() {
 	listenAddressConfigs := []string{
