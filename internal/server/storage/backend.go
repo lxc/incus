@@ -11387,11 +11387,43 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 	defer reverter.Fail()
 
 	createdVolumes := []localMigration.DependentVolumeArgs{}
+	refreshedVolumes := []localMigration.DependentVolumeArgs{}
 	cleanup := func() {
 		DeleteDependentVolumes(b.state, storageProjectName, createdVolumes)
+
+		// Refreshed volumes existed before the migration, only remove the snapshots they just received.
+		for _, vol := range refreshedVolumes {
+			diskPool, err := LoadByName(b.state, vol.Pool)
+			if err != nil {
+				continue
+			}
+
+			for _, snap := range vol.Snapshots {
+				_ = diskPool.DeleteCustomVolumeSnapshot(storageProjectName, drivers.GetSnapshotVolumeName(vol.Name, snap.GetName()), nil)
+			}
+		}
 	}
 
 	reverter.Add(func() { cleanup() })
+
+	// The source and the request pick the volume names, so only trust the devices recorded in the database.
+	ownVolumes := []string{}
+	if args.Refresh {
+		dbInst, err := instance.LoadByProjectAndName(b.state, inst.Project().Name, inst.Name())
+		if err != nil {
+			return nil, err
+		}
+
+		err = dbInst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
+			volName, _ := internalInstance.SplitVolumeSource(dev.Config["source"])
+			ownVolumes = append(ownVolumes, fmt.Sprintf("%s/%s", dev.Config["pool"], volName))
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	for idx, dependentVol := range args.DependentVolumes {
 		diskPool, err := LoadByName(b.state, dependentVol.Pool)
@@ -11410,6 +11442,37 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 		// Enforce the target project's storage pool restrictions.
 		if !project.StoragePoolAllowed(inst.Project().Config, dependentVol.Pool) {
 			return nil, fmt.Errorf("Storage pool %q not allowed for project %q", dependentVol.Pool, inst.Project().Name)
+		}
+
+		// Only refresh an existing volume if it's a dependent volume of this instance alone.
+		refresh := false
+		if args.Refresh {
+			dbVol, err := VolumeDBGet(diskPool, storageProjectName, dependentVol.Name, drivers.VolumeTypeCustom)
+			if err != nil && !response.IsNotFoundError(err) {
+				return nil, err
+			}
+
+			if err == nil {
+				errNotOwned := fmt.Errorf("Volume %q on pool %q already exists and isn't a dependent volume of the instance", dependentVol.Name, dependentVol.Pool)
+
+				if !slices.Contains(ownVolumes, fmt.Sprintf("%s/%s", dependentVol.Pool, dependentVol.Name)) {
+					return nil, errNotOwned
+				}
+
+				err = VolumeUsedByInstanceDevices(b.state, dependentVol.Pool, storageProjectName, &dbVol.StorageVolume, true, func(dbInst db.InstanceArgs, _ api.Project, _ []string) error {
+					parentName, _, _ := api.GetParentAndSnapshotName(dbInst.Name)
+					if dbInst.Project != inst.Project().Name || parentName != inst.Name() {
+						return errNotOwned
+					}
+
+					return nil
+				})
+				if err != nil {
+					return nil, err
+				}
+
+				refresh = true
+			}
 		}
 
 		// The offer and index headers both come from the source, don't assume they match.
@@ -11443,7 +11506,7 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 			TrackProgress:      true,
 			ContentType:        dependentVol.ContentType,
 			VolumeOnly:         args.VolumeOnly,
-			Refresh:            args.Refresh,
+			Refresh:            refresh,
 			Config:             info.Config.DependentVolumes[idx].Volume.Config,
 			Snapshots:          snapshots,
 			VolumeSize:         dependentVol.VolumeSize,
@@ -11454,7 +11517,17 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 			return nil, err
 		}
 
-		createdVolumes = append(createdVolumes, dependentVol)
+		// A refreshed volume must never be deleted on failure.
+		if refresh {
+			dependentVol.Snapshots = snapshots
+			refreshedVolumes = append(refreshedVolumes, dependentVol)
+		} else {
+			createdVolumes = append(createdVolumes, dependentVol)
+
+			if args.DependentVolumeCreated != nil {
+				args.DependentVolumeCreated(dependentVol.DeviceName)
+			}
+		}
 	}
 
 	reverter.Success()

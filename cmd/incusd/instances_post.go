@@ -35,6 +35,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/scriptlet"
 	"github.com/lxc/incus/v7/internal/server/state"
 	storagePools "github.com/lxc/incus/v7/internal/server/storage"
+	storageDrivers "github.com/lxc/incus/v7/internal/server/storage/drivers"
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
@@ -226,6 +227,46 @@ func migrationClusterMoveSource(r *http.Request, req *api.InstancesPost) string 
 	return req.Source.Source
 }
 
+// refreshRepointedVolume returns the pool and volume a refresh request moves a dependent disk to, if any.
+func refreshRepointedVolume(device map[string]string, reqDevice map[string]string) (string, string, bool) {
+	newDevice := maps.Clone(device)
+	maps.Copy(newDevice, reqDevice)
+
+	// The device no longer refers to a volume.
+	if newDevice["pool"] == "" || newDevice["source"] == "" {
+		return "", "", false
+	}
+
+	volName, _ := internalInstance.SplitVolumeSource(device["source"])
+	newVolName, _ := internalInstance.SplitVolumeSource(newDevice["source"])
+
+	return newDevice["pool"], newVolName, newDevice["pool"] != device["pool"] || newVolName != volName
+}
+
+// checkRefreshVolumeMissing checks that the custom volume a refresh is to create doesn't exist yet.
+func checkRefreshVolumeMissing(s *state.State, projectName string, poolName string, volName string) error {
+	volProjectName, err := project.StorageVolumeProject(s.DB.Cluster, projectName, db.StoragePoolVolumeTypeCustom)
+	if err != nil {
+		return err
+	}
+
+	pool, err := storagePools.LoadByName(s, poolName)
+	if err != nil {
+		return fmt.Errorf("Failed loading storage pool %q: %w", poolName, err)
+	}
+
+	_, err = storagePools.VolumeDBGet(pool, volProjectName, volName, storageDrivers.VolumeTypeCustom)
+	if err == nil {
+		return api.StatusErrorf(http.StatusConflict, "Refresh can't move a dependent disk to existing volume %q on pool %q", volName, poolName)
+	}
+
+	if !response.IsNotFoundError(err) {
+		return err
+	}
+
+	return nil
+}
+
 func createFromMigration(ctx context.Context, s *state.State, r *http.Request, projectName string, profiles []api.Profile, req *api.InstancesPost) response.Response {
 	if s.ServerClustered && r != nil && r.Context().Value(request.CtxProtocol) != "cluster" && s.DB.Cluster.LocalNodeIsEvacuated() {
 		return response.Forbidden(errors.New("Cluster member is evacuated"))
@@ -378,6 +419,11 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		}
 	}
 
+	// A refresh may only point a dependent disk at a volume it creates, cluster moves keep their volumes.
+	checkRepointed := req.Source.Refresh && clusterMoveSourceName == ""
+	repointedDisks := []string{}
+	createdDisks := []string{}
+
 	// Override existing devices with values provided in the request.
 	devs := inst.LocalDevices().CloneNative()
 	if req.Devices != nil {
@@ -387,12 +433,28 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 				return nil
 			}
 
-			maps.Copy(devs[dev.Name], reqDevice)
+			// Skip devices that aren't local to the instance.
+			localDevice, ok := devs[dev.Name]
+			if !ok {
+				return nil
+			}
+
+			poolName, volName, repointed := refreshRepointedVolume(localDevice, reqDevice)
+			if checkRepointed && repointed {
+				err := checkRefreshVolumeMissing(s, projectName, poolName, volName)
+				if err != nil {
+					return fmt.Errorf("Invalid device %q: %w", dev.Name, err)
+				}
+
+				repointedDisks = append(repointedDisks, dev.Name)
+			}
+
+			maps.Copy(localDevice, reqDevice)
 
 			return nil
 		})
 		if err != nil {
-			return response.InternalError(err)
+			return response.SmartError(err)
 		}
 	}
 
@@ -415,6 +477,9 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		Refresh:               req.Source.Refresh,
 		RefreshExcludeOlder:   req.Source.RefreshExcludeOlder,
 		StoragePool:           storagePool,
+		DependentVolumeCreated: func(deviceName string) {
+			createdDisks = append(createdDisks, deviceName)
+		},
 	}
 
 	// Check if the pool is changing at all.
@@ -448,6 +513,13 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		}
 
 		instOp.Done(nil) // Complete operation that was created earlier, to release lock.
+
+		// The source picks what it sends, don't record a new volume this migration didn't create.
+		for _, devName := range repointedDisks {
+			if !slices.Contains(createdDisks, devName) {
+				return fmt.Errorf("Dependent volume of device %q wasn't created by the refresh", devName)
+			}
+		}
 
 		if migrationArgs.StoragePool != "" || req.Devices != nil {
 			// Update root device for the instance if needed.
