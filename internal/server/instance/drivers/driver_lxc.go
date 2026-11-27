@@ -3839,7 +3839,7 @@ func (d *lxc) stopDHCPClient() {
 	defer func() { _ = pidFd.Close() }()
 
 	// Guard against PID reuse and a planted PID file, the helper names the instance's network path.
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", dhcpPID))
+	cmdline, err := linux.GetProcessCmdline(dhcpPID)
 	if err != nil || !strings.Contains(string(cmdline), networkPath) || (!strings.HasPrefix(string(cmdline), "[incus dhcp]") && !strings.Contains(string(cmdline), "forknet\x00dhcp")) {
 		return
 	}

@@ -8369,8 +8369,7 @@ func (d *qemu) pid() (int, error) {
 		return -1, err
 	}
 
-	cmdLineProcFilePath := fmt.Sprintf("/proc/%d/cmdline", pid)
-	cmdLine, err := os.ReadFile(cmdLineProcFilePath)
+	cmdLine, err := linux.GetProcessCmdline(pid)
 	if err != nil {
 		return 0, nil // Process has gone.
 	}
@@ -8449,7 +8448,7 @@ func (d *qemu) findQemuPID() int {
 			continue
 		}
 
-		cmdLine, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+		cmdLine, err := linux.GetProcessCmdline(pid)
 		if err != nil {
 			continue
 		}
