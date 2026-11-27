@@ -1331,6 +1331,7 @@ func (b *backend) CreateInstanceFromCopy(inst instance.Instance, src instance.In
 				TrackProgress:      false,         // Do not use a progress tracker on receiver.
 				VolumeOnly:         !snapshots,
 				StoragePool:        srcPool.Name(),
+				AllowBaseImage:     true, // The sender is the local source pool.
 			}, op)
 		})
 
@@ -2275,7 +2276,7 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		// already on the host then setup a pre-filler that will unpack the local image
 		// to try and speed up the rsync of the incoming volume by avoiding the need to
 		// transfer the base image files too.
-		if args.MigrationType.FSType == migration.MigrationFSType_RSYNC {
+		if args.AllowBaseImage && args.MigrationType.FSType == migration.MigrationFSType_RSYNC {
 			fingerprint := inst.ExpandedConfig()["volatile.base_image"]
 			imageExists := false
 

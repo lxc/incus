@@ -83,6 +83,7 @@ type VolumeTargetArgs struct {
 	VolumeOnly            bool
 	ClusterMoveSourceName string
 	StoragePool           string
+	AllowBaseImage        bool // Whether an instance volume may be pre-filled from its base image.
 }
 
 // TypesToHeader converts one or more Types to a MigrationHeader. It uses the first type argument

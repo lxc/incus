@@ -174,6 +174,7 @@ func newMigrationSink(args *migrationSinkArgs) (*migrationSink, error) {
 		push:                  args.Push,
 		refresh:               args.Refresh,
 		refreshExcludeOlder:   args.RefreshExcludeOlder,
+		allowBaseImage:        args.AllowBaseImage,
 	}
 
 	secretNames := []string{api.SecretNameControl, api.SecretNameFilesystem}
@@ -284,6 +285,7 @@ func (c *migrationSink) do(instOp *operationlock.InstanceOperation) error {
 		InstanceOperation:   instOp,
 		Refresh:             c.refresh,
 		RefreshExcludeOlder: c.refreshExcludeOlder,
+		AllowBaseImage:      c.allowBaseImage,
 	})
 	if err != nil {
 		l.Error("Failed migration on target", logger.Ctx{"err": err})

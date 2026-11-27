@@ -258,4 +258,5 @@ type MigrateReceiveArgs struct {
 	InstanceOperation   *operationlock.InstanceOperation
 	Refresh             bool
 	RefreshExcludeOlder bool
+	AllowBaseImage      bool // Whether the root volume may be pre-filled from the base image.
 }
