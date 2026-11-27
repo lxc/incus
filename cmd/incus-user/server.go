@@ -99,14 +99,25 @@ func serverInitialConfiguration(client incus.InstanceServer) error {
 			return fmt.Errorf("Failed to create storage pool: %w", err)
 		}
 
-		// Add to default profile in default project.
-		profile.Devices["root"] = map[string]string{
-			"type": "disk",
-			"pool": "default",
-			"path": "/",
+		// Add to default profile in default project (unless it has a root disk).
+		hasRoot := false
+		for _, device := range profile.Devices {
+			if device["type"] == "disk" && device["path"] == "/" {
+				hasRoot = true
+				break
+			}
 		}
 
-		profileNeedsUpdate = true
+		_, ok := profile.Devices["root"]
+		if !ok && !hasRoot {
+			profile.Devices["root"] = map[string]string{
+				"type": "disk",
+				"pool": "default",
+				"path": "/",
+			}
+
+			profileNeedsUpdate = true
+		}
 	}
 
 	// Look for networks.
@@ -135,14 +146,24 @@ func serverInitialConfiguration(client incus.InstanceServer) error {
 			return fmt.Errorf("Failed to create network: %w", err)
 		}
 
-		// Add to default profile in default project.
-		profile.Devices["eth0"] = map[string]string{
-			"type":    "nic",
-			"network": "incusbr0",
-			"name":    "eth0",
+		// Add to default profile in default project (unless it has a NIC).
+		_, hasNIC := profile.Devices["eth0"]
+		for _, device := range profile.Devices {
+			if device["type"] == "nic" {
+				hasNIC = true
+				break
+			}
 		}
 
-		profileNeedsUpdate = true
+		if !hasNIC {
+			profile.Devices["eth0"] = map[string]string{
+				"type":    "nic",
+				"network": "incusbr0",
+				"name":    "eth0",
+			}
+
+			profileNeedsUpdate = true
+		}
 	}
 
 	// Update the default profile.
