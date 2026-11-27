@@ -363,8 +363,24 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 				return fmt.Errorf("Failed to start device %q: Failed running: %s %s: %w", d.name, command, strings.Join(forkproxyargs, " "), err)
 			}
 
+			// Record the process right away as Stop relies on the file to find it.
+			saveErr := p.Save(pidPath)
+
+			// Stop may have run before the file existed if the instance's init (first fd) is gone.
+			initErr := linux.PidfdSendSignal(int(proxyValues.inheritFds[0].Fd()), 0, 0)
+
 			for _, file := range proxyValues.inheritFds {
 				_ = file.Close()
+			}
+
+			if saveErr != nil {
+				_ = p.Stop()
+				return fmt.Errorf("Failed to start device %q: Failed saving subprocess details: %w", d.name, saveErr)
+			}
+
+			if initErr != nil {
+				_ = p.Stop()
+				return nil
 			}
 
 			// Poll log file a few times until we see "Started" to indicate successful start.
@@ -376,17 +392,6 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 				}
 
 				if started {
-					err = p.Save(pidPath)
-					if err != nil {
-						// Kill Process if started, but could not save the file
-						err2 := p.Stop()
-						if err != nil {
-							return fmt.Errorf("Could not kill subprocess while handling saving error: %s: %s", err, err2)
-						}
-
-						return fmt.Errorf("Failed to start device %q: Failed saving subprocess details: %w", d.name, err)
-					}
-
 					return nil
 				}
 
@@ -395,6 +400,18 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 
 			_ = p.Stop()
 			return fmt.Errorf("Failed to start device %q: Please look in %s", d.name, logPath)
+		},
+		func() error {
+			// Stop has already run if the instance stopped while the device was starting, undo the setup.
+			// InitPID is used as IsRunning returns false during instance startup.
+			if d.inst.InitPID() <= 0 {
+				_, err := d.Stop()
+				if err != nil {
+					d.logger.Warn("Failed to stop device after the instance stopped", logger.Ctx{"err": err})
+				}
+			}
+
+			return nil
 		},
 	}
 
