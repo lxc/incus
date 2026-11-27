@@ -466,10 +466,79 @@ func (n *ovn) getExternalSubnetInUse(uplinkNetworkName string) ([]externalSubnet
 	return externalSubnets, nil
 }
 
+// otherRouterAddresses returns the uplink addresses of the logical routers on the uplink other than the one of the related networks.
+func (n *ovn) otherRouterAddresses(uplinkNetworkName string, related []ovnRelatedNetwork) ([]net.IP, error) {
+	var routerIPs []net.IP
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		projectNetworks, err := tx.GetCreatedNetworks(ctx)
+		if err != nil {
+			return fmt.Errorf("Failed to load all networks: %w", err)
+		}
+
+		for projectName, networks := range projectNetworks {
+			for _, netInfo := range networks {
+				if netInfo.Type != "ovn" || netInfo.Config["network"] != uplinkNetworkName {
+					continue
+				}
+
+				if slices.Contains(related, ovnRelatedNetwork{project: projectName, name: netInfo.Name}) {
+					continue
+				}
+
+				for _, k := range []string{ovnVolatileUplinkIPv4, ovnVolatileUplinkIPv6} {
+					routerIP := net.ParseIP(netInfo.Config[k])
+					if routerIP != nil {
+						routerIPs = append(routerIPs, routerIP)
+					}
+				}
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return routerIPs, nil
+}
+
+// subnetContainsAnyIP returns whether the subnet contains one of the addresses.
+func subnetContainsAnyIP(subnet *net.IPNet, ipAddresses []net.IP) bool {
+	return slices.ContainsFunc(ipAddresses, func(ipAddress net.IP) bool { return SubnetContainsIP(subnet, ipAddress) })
+}
+
 // validateUplinkAddressNotInUse checks for conflicting externAddresses in other networks/forwards/loadbalancers.
-func (n *ovn) validateUplinkAddressNotInUse(uplinkNetworkName string, ipAddress net.IP) error {
+func (n *ovn) validateUplinkAddressNotInUse(uplinkNetworkName string, ipAddress net.IP, config map[string]string) error {
 	if ipAddress == nil {
 		return nil
+	}
+
+	// Check the external subnets, NAT addresses and NIC routes used by other logical routers.
+	relatedNames, err := n.relatedNetworkNames(config)
+	if err != nil {
+		return err
+	}
+
+	externalSubnetsInUse, err := n.getExternalSubnetInUse(uplinkNetworkName)
+	if err != nil {
+		return err
+	}
+
+	for _, externalSubnetUser := range externalSubnetsInUse {
+		if externalSubnetUser.usageType == subnetUsageNetworkForward || externalSubnetUser.usageType == subnetUsageNetworkLoadBalancer {
+			continue
+		}
+
+		if slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
+			continue
+		}
+
+		if SubnetContainsIP(&externalSubnetUser.subnet, ipAddress) {
+			// Vague error to avoid leaking resources from other projects.
+			return fmt.Errorf("Uplink address %q is already in use by another OVN network or NIC", ipAddress.String())
+		}
 	}
 
 	return n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -1142,7 +1211,7 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 			}
 		}
 
-		err = n.validateUplinkAddressNotInUse(uplink.Name, ipAddress)
+		err = n.validateUplinkAddressNotInUse(uplink.Name, ipAddress, config)
 		if err != nil {
 			return err
 		}
@@ -1191,6 +1260,16 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 			return err
 		}
 
+		// New or changed external subnets also have to stay clear of the uplink addresses of other routers.
+		var otherRouterIPs []net.IP
+		externalKeys := []string{"network", "parent", "ipv4.address", "ipv6.address", "ipv4.nat", "ipv6.nat", "ipv4.nat.address", "ipv6.nat.address"}
+		if n.LocalStatus() != api.NetworkStatusCreated || slices.ContainsFunc(externalKeys, func(key string) bool { return config[key] != n.config[key] }) {
+			otherRouterIPs, err = n.otherRouterAddresses(uplink.Name, relatedNames)
+			if err != nil {
+				return err
+			}
+		}
+
 		// Check if uplink has routed ingress anycast mode enabled, as this relaxes the overlap checks.
 		ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
 		ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
@@ -1210,6 +1289,10 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 				}
 			} else if ipv4UplinkAnycast {
 				continue
+			}
+
+			if subnetContainsAnyIP(externalSubnet, otherRouterIPs) {
+				return fmt.Errorf("External subnet %q overlaps with another network or NIC", externalSubnet.String())
 			}
 
 			// Check the external subnet doesn't fall within any existing OVN network external subnets.
@@ -1242,6 +1325,10 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 				}
 			} else if ipv4UplinkAnycast {
 				continue
+			}
+
+			if subnetContainsAnyIP(externalSNATSubnet, otherRouterIPs) {
+				return fmt.Errorf("NAT address %q overlaps with another OVN network or NIC", externalSNATSubnet.IP.String())
 			}
 
 			// Check the external subnet doesn't fall within any existing OVN network external subnets.
@@ -6118,6 +6205,11 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Proje
 		}
 	}
 
+	otherRouterIPs, err := n.otherRouterAddresses(n.UplinkName(), relatedNames)
+	if err != nil {
+		return err
+	}
+
 	// A restricted project using a network from another project can't take over its SNAT addresses.
 	snatAddressesAllowed := instanceProject.Name == n.project || util.IsFalseOrEmpty(instanceProject.Config["restricted"])
 
@@ -6148,6 +6240,10 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Proje
 			}
 		} else if ipv4UplinkAnycast {
 			continue
+		}
+
+		if subnetContainsAnyIP(portExternalRoute, otherRouterIPs) {
+			return fmt.Errorf("External subnet %q overlaps with another network or NIC", portExternalRoute.String())
 		}
 
 		// Check the external port route doesn't fall within any existing OVN network external subnets.
@@ -7687,6 +7783,12 @@ func (n *ovn) validateRouterForUplink(uplink *api.Network) error {
 		return fmt.Errorf("Failed to load project network restrictions: %w", err)
 	}
 
+	// Nothing on our logical router is on the new uplink yet, so every router address there is another one's.
+	otherRouterIPs, err := n.otherRouterAddresses(uplink.Name, []ovnRelatedNetwork{{project: n.project, name: n.name}})
+	if err != nil {
+		return err
+	}
+
 	ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
 	ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
 
@@ -7709,6 +7811,10 @@ func (n *ovn) validateRouterForUplink(uplink *api.Network) error {
 			}
 		} else if ipv4UplinkAnycast {
 			continue
+		}
+
+		if subnetContainsAnyIP(&externalSubnet.subnet, otherRouterIPs) {
+			return fmt.Errorf("External subnet %q overlaps with another network or NIC", externalSubnet.subnet.String())
 		}
 
 		for _, externalSubnetUser := range externalSubnetsInUse {
