@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/lxc/incus/v6/internal/server/instance"
 	"github.com/lxc/incus/v6/internal/server/instance/instancetype"
@@ -44,8 +47,8 @@ func nicValidationRules(requiredFields []string, optionalFields []string, instCo
 		"ipv6.gateway":                         networkValidGateway,
 		"ipv4.host_address":                    validate.Optional(validate.IsNetworkAddressV4),
 		"ipv6.host_address":                    validate.Optional(validate.IsNetworkAddressV6),
-		"ipv4.host_table":                      validate.Optional(validate.IsUint32),
-		"ipv6.host_table":                      validate.Optional(validate.IsUint32),
+		"ipv4.host_table":                      validate.Optional(validate.IsUint32, nicValidHostTable),
+		"ipv6.host_table":                      validate.Optional(validate.IsUint32, nicValidHostTable),
 		"queue.tx.length":                      validate.Optional(validate.IsUint32),
 		"ipv4.routes.external":                 validate.Optional(validate.IsListOf(validate.IsNetworkV4)),
 		"ipv6.routes.external":                 validate.Optional(validate.IsListOf(validate.IsNetworkV6)),
@@ -147,6 +150,20 @@ func nicCheckDNSNameConflict(instNameA string, instNameB string) bool {
 func nicCheckIsVM(instConf instance.ConfigReader) error {
 	if instConf.Type() != instancetype.VM {
 		return errors.New("This option is only supported on virtual machines")
+	}
+
+	return nil
+}
+
+// nicValidHostTable refuses the kernel's local routing table, which holds the host's own addresses.
+func nicValidHostTable(value string) error {
+	tableID, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return fmt.Errorf("Invalid routing table ID %q", value)
+	}
+
+	if tableID == unix.RT_TABLE_LOCAL {
+		return fmt.Errorf("Routing table %d is reserved for the host's own addresses", tableID)
 	}
 
 	return nil

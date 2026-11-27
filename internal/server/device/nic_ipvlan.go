@@ -89,12 +89,16 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader) error {
 
 		// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv4.host_table)
 		//
+		// The `local` routing table (255) cannot be used.
+		//
 		// ---
 		//  type: integer
 		//  shortdesc: The custom policy routing table ID to add IPv4 static routes to (in addition to the main routing table)
 		"ipv4.host_table",
 
 		// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv6.host_table)
+		//
+		// The `local` routing table (255) cannot be used.
 		//
 		// ---
 		//  type: integer

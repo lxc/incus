@@ -774,7 +774,7 @@
 					},
 					{
 						"ipv4.host_table": {
-							"longdesc": "",
+							"longdesc": "The `local` routing table (255) cannot be used.\n",
 							"shortdesc": "The custom policy routing table ID to add IPv4 static routes to (in addition to the main routing table)",
 							"type": "integer"
 						}
@@ -796,7 +796,7 @@
 					},
 					{
 						"ipv6.host_table": {
-							"longdesc": "",
+							"longdesc": "The `local` routing table (255) cannot be used.\n",
 							"shortdesc": "The custom policy routing table ID to add IPv6 static routes to (in addition to the main routing table)",
 							"type": "integer"
 						}
@@ -1490,7 +1490,7 @@
 					{
 						"ipv4.host_tables": {
 							"default": "254",
-							"longdesc": "",
+							"longdesc": "The `local` routing table (255) cannot be used.\n",
 							"shortdesc": "Comma-delimited list of routing tables IDs to add IPv4 static routes to",
 							"type": "string"
 						}
@@ -1543,7 +1543,7 @@
 					{
 						"ipv6.host_tables": {
 							"default": "254",
-							"longdesc": "",
+							"longdesc": "The `local` routing table (255) cannot be used.\n",
 							"shortdesc": "Comma-delimited list of routing tables IDs to add IPv6 static routes to",
 							"type": "string"
 						}

@@ -697,6 +697,7 @@ With VMs, this option supports mounting file system disk devices and paths withi
 ```{config:option} ipv4.host_table devices-nic_ipvlan
 :shortdesc: "The custom policy routing table ID to add IPv4 static routes to (in addition to the main routing table)"
 :type: "integer"
+The `local` routing table (255) cannot be used.
 
 ```
 
@@ -716,6 +717,7 @@ With VMs, this option supports mounting file system disk devices and paths withi
 ```{config:option} ipv6.host_table devices-nic_ipvlan
 :shortdesc: "The custom policy routing table ID to add IPv6 static routes to (in addition to the main routing table)"
 :type: "integer"
+The `local` routing table (255) cannot be used.
 
 ```
 
@@ -1319,6 +1321,7 @@ The custom policy routing table ID to add IPv4 static routes to (in addition to 
 :default: "254"
 :shortdesc: "Comma-delimited list of routing tables IDs to add IPv4 static routes to"
 :type: "string"
+The `local` routing table (255) cannot be used.
 
 ```
 
@@ -1366,6 +1369,7 @@ The custom policy routing table ID to add IPv6 static routes to (in addition to 
 :default: "254"
 :shortdesc: "Comma-delimited list of routing tables IDs to add IPv6 static routes to"
 :type: "string"
+The `local` routing table (255) cannot be used.
 
 ```
 
