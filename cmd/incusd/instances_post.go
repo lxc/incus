@@ -582,8 +582,8 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 					devs[rootDevKey] = inst.ExpandedDevices().CloneNative()[rootDevKey]
 				}
 
-				// Apply the override.
-				if devs[rootDevKey]["pool"] != storagePool {
+				// Apply the override, a refresh leaves the volume on its current pool.
+				if !migrationArgs.Refresh && devs[rootDevKey]["pool"] != storagePool {
 					devs[rootDevKey]["pool"] = storagePool
 					updateNeeded = true
 				}
