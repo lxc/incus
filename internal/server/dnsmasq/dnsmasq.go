@@ -19,8 +19,6 @@ import (
 	"github.com/lxc/incus/v6/shared/util"
 )
 
-const staticAllocationDeviceSeparator = "."
-
 // DHCPAllocation represents an IP allocation from dnsmasq.
 type DHCPAllocation struct {
 	IP             net.IP
@@ -279,5 +277,5 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 func StaticAllocationFileName(projectName string, instanceName string, deviceName string) string {
 	escapedDeviceName := linux.PathNameEncode(deviceName)
 
-	return strings.Join([]string{project.Instance(projectName, instanceName), escapedDeviceName}, staticAllocationDeviceSeparator)
+	return project.InstanceDevice(projectName, instanceName, escapedDeviceName)
 }
