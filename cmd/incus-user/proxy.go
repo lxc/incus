@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"slices"
 
 	log "github.com/sirupsen/logrus"
 
@@ -103,13 +102,10 @@ func proxyConnection(conn *net.UnixConn, serverUnixPath string) {
 	}()
 
 	// Check if the user was setup.
-	if !util.PathExists(internalUtil.VarPath("users", fmt.Sprintf("%d", creds.Uid))) || !slices.Contains(projectNames, fmt.Sprintf("user-%d", creds.Uid)) {
-		log.Infof("Setting up for uid %d", creds.Uid)
-		err := serverSetupUser(creds.Uid)
-		if err != nil {
-			log.Errorf("Failed to setup new user: %v", err)
-			return
-		}
+	err = serverEnsureUser(creds.Uid)
+	if err != nil {
+		log.Errorf("Failed to setup new user: %v", err)
+		return
 	}
 
 	// Connect to the daemon.

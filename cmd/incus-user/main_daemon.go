@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/sync/singleflight"
 
 	incus "github.com/lxc/incus/v6/client"
 	"github.com/lxc/incus/v6/internal/linux"
@@ -26,9 +27,14 @@ var (
 	connections       uint64
 	connectionsPerUID = map[uint32]uint64{}
 	transactions      uint64
+	setupMu           sync.Mutex
+	setupGroup        singleflight.Group
 )
 
-var projectNames []string
+var (
+	projectNames   []string
+	projectNamesMu sync.RWMutex
+)
 
 type cmdDaemon struct {
 	flagGroup string
