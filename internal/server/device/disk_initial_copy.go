@@ -2,6 +2,7 @@ package device
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -272,7 +273,7 @@ func (d *disk) copyTree(src *os.Root, dst *os.Root, mapID idMapper) error {
 			return nil
 
 		case mode.IsRegular():
-			return copyRegularFile(src, dst, path, info, uid, gid)
+			return copyRegularFile(src, dst, path, info, uid, gid, mapID)
 
 		case mode&fs.ModeSymlink != 0:
 			target, err := src.Readlink(path)
@@ -311,7 +312,7 @@ func (d *disk) copyTree(src *os.Root, dst *os.Root, mapID idMapper) error {
 			return err
 		}
 
-		err = copyMetadata(srcDir, dstDir, dir.info, dir.uid, dir.gid)
+		err = copyMetadata(srcDir, dstDir, dir.info, dir.uid, dir.gid, mapID)
 		_ = srcDir.Close()
 		_ = dstDir.Close()
 		if err != nil {
@@ -323,7 +324,7 @@ func (d *disk) copyTree(src *os.Root, dst *os.Root, mapID idMapper) error {
 }
 
 // copyRegularFile copies a single regular file along with its metadata.
-func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, uid int64, gid int64) error {
+func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, uid int64, gid int64, mapID idMapper) error {
 	srcFile, err := src.Open(path)
 	if err != nil {
 		return err
@@ -343,7 +344,7 @@ func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, 
 		return err
 	}
 
-	err = copyMetadata(srcFile, dstFile, info, uid, gid)
+	err = copyMetadata(srcFile, dstFile, info, uid, gid, mapID)
 	if err != nil {
 		return fmt.Errorf("Failed setting metadata on %q: %w", path, err)
 	}
@@ -352,7 +353,7 @@ func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, 
 }
 
 // copyMetadata applies ownership, mode, xattrs and times from src onto the open dst file.
-func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid int64) error {
+func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid int64, mapID idMapper) error {
 	err := dst.Chown(int(uid), int(gid))
 	if err != nil {
 		return err
@@ -364,7 +365,7 @@ func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid i
 		return err
 	}
 
-	err = copyXattrs(int(src.Fd()), int(dst.Fd()))
+	err = copyXattrs(int(src.Fd()), int(dst.Fd()), mapID)
 	if err != nil {
 		return err
 	}
@@ -380,8 +381,93 @@ func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid i
 	return unix.Futimes(int(dst.Fd()), []unix.Timeval{unix.NsecToTimeval(atime.UnixNano()), unix.NsecToTimeval(mtime.UnixNano())})
 }
 
-// copyXattrs copies all extended attributes between two open files.
-func copyXattrs(srcFd int, dstFd int) error {
+// POSIX ACL xattr encoding (include/uapi/linux/posix_acl_xattr.h).
+const (
+	posixACLVersion = 2
+
+	aclUser  = 0x02
+	aclGroup = 0x08
+)
+
+// File capabilities xattr encoding (include/uapi/linux/capability.h).
+const (
+	vfsCapRevisionMask = 0xff000000
+	vfsCapRevision3    = 0x03000000
+
+	vfsCapSize   = 20
+	vfsNSCapSize = 24
+)
+
+// mapXattr translates the on-disk IDs held in POSIX ACLs and file capabilities like the ownership of their file.
+func mapXattr(name string, value []byte, owner *unix.Stat_t, mapID idMapper) ([]byte, error) {
+	switch name {
+	case "system.posix_acl_access", "system.posix_acl_default":
+		if len(value) < 4 || (len(value)-4)%8 != 0 || binary.LittleEndian.Uint32(value) != posixACLVersion {
+			return nil, errors.New("Invalid POSIX ACL")
+		}
+
+		// Translate the named user and group entries, paired with the owner as that's known to be mapped.
+		for off := 4; off < len(value); off += 8 {
+			id := int64(binary.LittleEndian.Uint32(value[off+4:]))
+
+			var err error
+			switch binary.LittleEndian.Uint16(value[off:]) {
+			case aclUser:
+				id, _, err = mapID(id, int64(owner.Gid))
+			case aclGroup:
+				_, id, err = mapID(int64(owner.Uid), id)
+			default:
+				continue
+			}
+
+			if err != nil {
+				return nil, err
+			}
+
+			binary.LittleEndian.PutUint32(value[off+4:], uint32(id))
+		}
+
+	case "security.capability":
+		if len(value) < 4 {
+			return nil, errors.New("Invalid file capabilities")
+		}
+
+		// Only revision 3 records a root user, older revisions are valid for on-disk root.
+		magic := binary.LittleEndian.Uint32(value)
+		rootUID := int64(0)
+		if magic&vfsCapRevisionMask == vfsCapRevision3 {
+			if len(value) != vfsNSCapSize {
+				return nil, errors.New("Invalid file capabilities")
+			}
+
+			rootUID = int64(binary.LittleEndian.Uint32(value[vfsCapSize:]))
+		} else if len(value) > vfsCapSize {
+			return nil, errors.New("Invalid file capabilities")
+		}
+
+		newRootUID, _, err := mapID(rootUID, int64(owner.Gid))
+		if err != nil {
+			return nil, err
+		}
+
+		if newRootUID == rootUID {
+			return value, nil
+		}
+
+		// Revision 3 is a superset of the older ones with the root user added at the end.
+		nsValue := make([]byte, vfsNSCapSize)
+		copy(nsValue, value)
+		binary.LittleEndian.PutUint32(nsValue, magic&^vfsCapRevisionMask|vfsCapRevision3)
+		binary.LittleEndian.PutUint32(nsValue[vfsCapSize:], uint32(newRootUID))
+
+		return nsValue, nil
+	}
+
+	return value, nil
+}
+
+// copyXattrs copies all extended attributes between two open files, translating the IDs that they hold.
+func copyXattrs(srcFd int, dstFd int, mapID idMapper) error {
 	size, err := unix.Flistxattr(srcFd, nil)
 	if err != nil {
 		if errors.Is(err, unix.ENOTSUP) {
@@ -397,6 +483,12 @@ func copyXattrs(srcFd int, dstFd int) error {
 
 	buf := make([]byte, size)
 	size, err = unix.Flistxattr(srcFd, buf)
+	if err != nil {
+		return err
+	}
+
+	var st unix.Stat_t
+	err = unix.Fstat(srcFd, &st)
 	if err != nil {
 		return err
 	}
@@ -417,7 +509,12 @@ func copyXattrs(srcFd int, dstFd int) error {
 			return err
 		}
 
-		err = unix.Fsetxattr(dstFd, name, value[:valueSize], 0)
+		value, err = mapXattr(name, value[:valueSize], &st, mapID)
+		if err != nil {
+			return fmt.Errorf("Failed mapping xattr %q: %w", name, err)
+		}
+
+		err = unix.Fsetxattr(dstFd, name, value, 0)
 		if err != nil {
 			if errors.Is(err, unix.ENOTSUP) {
 				continue
