@@ -63,7 +63,8 @@ func (o *Verifier) Auth(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		// If the verification fails, Incus will return an InvalidToken error. The client should then either use its refresh token to get a new valid access token, or log in again.
 		// If the Authorization header is missing, Incus returns an AuthenticationRequired error.
 		// Both returned errors contain information which are needed for the client to authenticate.
-		parts := strings.Split(auth, "Bearer ")
+		// Bound the split as the header is client controlled.
+		parts := strings.SplitN(auth, "Bearer ", 3)
 		if len(parts) != 2 {
 			return "", nil, &AuthError{errors.New("Bad authorization token, expected a Bearer token")}
 		}
