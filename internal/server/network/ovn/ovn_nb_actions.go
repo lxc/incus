@@ -1894,6 +1894,40 @@ func (o *NB) UpdateLogicalSwitchACLRules(ctx context.Context, switchName OVNSwit
 	return nil
 }
 
+// GetLogicalSwitchACLRules returns the ACL rules applied directly to a logical switch.
+func (o *NB) GetLogicalSwitchACLRules(ctx context.Context, switchName OVNSwitch) ([]OVNACLRule, error) {
+	ls, err := o.GetLogicalSwitch(ctx, switchName)
+	if err != nil {
+		return nil, err
+	}
+
+	rules := make([]OVNACLRule, 0, len(ls.ACLs))
+	for _, aclUUID := range ls.ACLs {
+		acl := ovnNB.ACL{UUID: aclUUID}
+
+		err = o.get(ctx, &acl)
+		if err != nil {
+			return nil, err
+		}
+
+		rule := OVNACLRule{
+			Direction: acl.Direction,
+			Action:    acl.Action,
+			Match:     acl.Match,
+			Priority:  acl.Priority,
+			Log:       acl.Log,
+		}
+
+		if acl.Name != nil {
+			rule.LogName = *acl.Name
+		}
+
+		rules = append(rules, rule)
+	}
+
+	return rules, nil
+}
+
 // logicalSwitchPortQoSRules returns the QoS rule UUIDs belonging to a logical switch port.
 func (o *NB) logicalSwitchPortQoSRules(ctx context.Context, portName OVNSwitchPort) ([]string, error) {
 	var qosRules []ovnNB.QoS
