@@ -442,7 +442,7 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 		// Import the image in the pool.
 		logger.Debug("Image does not exist on storage pool", ctxMap)
 
-		err = imageCreateInPool(s, info, args.StoragePool)
+		err = imageCreateInPool(s, args.ProjectName, info, args.StoragePool)
 		if err != nil {
 			ctxMap["err"] = err
 			logger.Debug("Failed to create image on storage pool", ctxMap)
@@ -865,7 +865,7 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 
 	// Import into the requested storage pool
 	if args.StoragePool != "" {
-		err = imageCreateInPool(s, info, args.StoragePool)
+		err = imageCreateInPool(s, args.ProjectName, info, args.StoragePool)
 		if err != nil {
 			return nil, false, err
 		}
