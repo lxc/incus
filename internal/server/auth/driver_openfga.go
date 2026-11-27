@@ -918,16 +918,13 @@ func (f *FGA) updateTuples(ctx context.Context, writes []client.ClientTupleKey, 
 	return f.sendTuples(ctx, writes, deletions)
 }
 
-// sendTuples directly sends the write/deletion tuples to OpenFGA.
-func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, deletions []client.ClientTupleKeyWithoutCondition) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
+// writeTuples sends the write/deletion tuples to OpenFGA in requests of up to maxPerChunk tuples.
+func (f *FGA) writeTuples(ctx context.Context, writes []client.ClientTupleKey, deletions []client.ClientTupleKeyWithoutCondition, maxPerChunk int32) (*client.ClientWriteResponse, error) {
 	opts := client.ClientWriteOptions{
 		Transaction: &client.TransactionOptions{
 			Disable:             true,
 			MaxParallelRequests: 5,
-			MaxPerChunk:         50,
+			MaxPerChunk:         maxPerChunk,
 		},
 	}
 
@@ -947,22 +944,69 @@ func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, de
 
 	clientWriteResponse, err := f.client.Write(ctx).Options(opts).Body(body).Execute()
 	if err != nil {
-		return fmt.Errorf("Failed to write to OpenFGA store: %w", err)
+		return nil, fmt.Errorf("Failed to write to OpenFGA store: %w", err)
 	}
+
+	return clientWriteResponse, nil
+}
+
+// sendTuples directly sends the write/deletion tuples to OpenFGA.
+func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, deletions []client.ClientTupleKeyWithoutCondition) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	// Send the tuples in batches.
+	clientWriteResponse, err := f.writeTuples(ctx, writes, deletions, 50)
+	if err != nil {
+		return err
+	}
+
+	// A batch is applied as a whole, so re-send the tuples of the failed ones individually.
+	var failedWrites []client.ClientTupleKey
+	for _, write := range clientWriteResponse.Writes {
+		if write.Error != nil {
+			failedWrites = append(failedWrites, write.TupleKey)
+		}
+	}
+
+	var failedDeletions []client.ClientTupleKeyWithoutCondition
+	for _, deletion := range clientWriteResponse.Deletes {
+		if deletion.Error != nil {
+			failedDeletions = append(failedDeletions, deletion.TupleKey)
+		}
+	}
+
+	if len(failedWrites) > 0 || len(failedDeletions) > 0 {
+		clientWriteResponse, err = f.writeTuples(ctx, failedWrites, failedDeletions, 1)
+		if err != nil {
+			return err
+		}
+	}
+
+	var errs []error
 
 	for _, write := range clientWriteResponse.Writes {
 		if write.Error != nil {
-			return fmt.Errorf("Failed to write tuple to OpenFGA store (user: %q; relation: %q; object: %q): %w", write.TupleKey.User, write.TupleKey.Relation, write.TupleKey.Object, write.Error)
+			errs = append(errs, fmt.Errorf("Failed to write tuple to OpenFGA store (user: %q; relation: %q; object: %q): %w", write.TupleKey.User, write.TupleKey.Relation, write.TupleKey.Object, write.Error))
 		}
 	}
 
 	for _, deletion := range clientWriteResponse.Deletes {
 		if deletion.Error != nil {
-			return fmt.Errorf("Failed to delete tuple from OpenFGA store (user: %q; relation: %q; object: %q): %w", deletion.TupleKey.User, deletion.TupleKey.Relation, deletion.TupleKey.Object, deletion.Error)
+			errs = append(errs, fmt.Errorf("Failed to delete tuple from OpenFGA store (user: %q; relation: %q; object: %q): %w", deletion.TupleKey.User, deletion.TupleKey.Relation, deletion.TupleKey.Object, deletion.Error))
 		}
 	}
 
-	return nil
+	if len(errs) == 0 {
+		return nil
+	}
+
+	// Only detail the first failure, a broken connection or model fails every tuple.
+	if len(errs) > 1 {
+		return fmt.Errorf("%w (and %d more failed tuples)", errs[0], len(errs)-1)
+	}
+
+	return errs[0]
 }
 
 func (f *FGA) projectObjects(ctx context.Context, projectName string) ([]string, error) {
