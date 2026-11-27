@@ -1046,6 +1046,9 @@ func IsValidCPUSet(value string) error {
 	return nil
 }
 
+// maxCPUTopologySize bounds the CPU count of a CPU topology.
+const maxCPUTopologySize = 4096
+
 // ParseCPUTopology parses a CPU topology definition of the form "sockets=2,cores=4,threads=2".
 // Any of the three fields may be omitted, in which case it defaults to 1.
 // It returns the number of sockets, cores (per socket) and threads (per core).
@@ -1069,7 +1072,7 @@ func ParseCPUTopology(value string) (int, int, int, error) {
 		seen[key] = true
 
 		count, err := strconv.Atoi(fields[1])
-		if err != nil || count < 1 {
+		if err != nil || count < 1 || count > maxCPUTopologySize {
 			return 0, 0, 0, fmt.Errorf("Invalid CPU topology value for %q: %q", key, fields[1])
 		}
 
@@ -1083,6 +1086,11 @@ func ParseCPUTopology(value string) (int, int, int, error) {
 		default:
 			return 0, 0, 0, fmt.Errorf("Unknown CPU topology entry: %q", key)
 		}
+	}
+
+	// Each value is bounded so this can't overflow.
+	if sockets*cores*threads > maxCPUTopologySize {
+		return 0, 0, 0, fmt.Errorf("CPU topology exceeds the maximum of %d CPUs", maxCPUTopologySize)
 	}
 
 	return sockets, cores, threads, nil

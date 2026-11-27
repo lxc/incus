@@ -909,7 +909,8 @@ func nicQdiscQueueCount(instConfig map[string]string) (int, error) {
 		return 0, err
 	}
 
-	return max(int(cpus), 2), nil
+	// Match the queue count of the QEMU driver.
+	return int(min(max(cpus, 2), 256)), nil
 }
 
 // networkSetupQdisc puts a qdisc in place, replacing any existing one at the same location.
