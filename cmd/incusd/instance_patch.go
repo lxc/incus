@@ -217,7 +217,7 @@ func instancePatch(d *Daemon, r *http.Request) response.Response {
 			apiProfiles = append(apiProfiles, *apiProfile)
 		}
 
-		return projecthelpers.AllowInstanceUpdate(tx, projectName, name, req)
+		return projecthelpers.AllowInstanceUpdate(tx, projectName, name, c.ID(), req)
 	})
 	if err != nil {
 		return response.SmartError(err)
