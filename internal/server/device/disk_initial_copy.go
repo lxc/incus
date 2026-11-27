@@ -147,35 +147,6 @@ func initialCopyTargetEmpty(dstRoot *os.Root) (bool, error) {
 	return true, nil
 }
 
-// initialCopyTargetClear removes everything but lost+found from the target.
-func initialCopyTargetClear(dstRoot *os.Root) {
-	for {
-		dstDir, err := dstRoot.Open(".")
-		if err != nil {
-			return
-		}
-
-		names, _ := dstDir.Readdirnames(initialCopyDirBatch)
-		_ = dstDir.Close()
-
-		removed := false
-		for _, name := range names {
-			if name == "lost+found" {
-				continue
-			}
-
-			err = dstRoot.RemoveAll(name)
-			if err == nil {
-				removed = true
-			}
-		}
-
-		if !removed {
-			return
-		}
-	}
-}
-
 // withQuotaEnforced runs f without CAP_SYS_RESOURCE as its holder isn't subject to filesystem quotas.
 func withQuotaEnforced(f func() error) error {
 	errCh := make(chan error, 1)
@@ -298,9 +269,6 @@ func (d *disk) copyRootfsPath(c instance.Container, dstRoot *os.Root, mapID idMa
 
 	err = d.copyTree(srcRoot, dstRoot, ".", mapID)
 	if err != nil {
-		// The target was empty, so drop the partial copy to keep the retry path clean.
-		initialCopyTargetClear(dstRoot)
-
 		return fmt.Errorf("Failed copying %q into the volume: %w", d.config["path"], err)
 	}
 
@@ -348,7 +316,13 @@ func (d *disk) copyTree(src *os.Root, dst *os.Root, path string, mapID idMapper)
 			return err
 		}
 
-		return dst.Lchown(path, int(uid), int(gid))
+		err = dst.Lchown(path, int(uid), int(gid))
+		if err != nil {
+			_ = dst.Remove(path)
+			return err
+		}
+
+		return nil
 
 	default:
 		d.logger.Debug("Skipping special file during initial copy", logger.Ctx{"path": path, "mode": mode.String()})
@@ -365,46 +339,121 @@ func (d *disk) copyDirectory(src *os.Root, dst *os.Root, path string, info fs.Fi
 		}
 	}
 
+	// Keep track of the entry being copied to know what to remove on failure.
+	current := ""
+	copied := false
+
+	err := func() error {
+		srcDir, err := src.Open(path)
+		if err != nil {
+			return err
+		}
+
+		defer logger.WarnOnError(srcDir.Close, "Failed to close source directory")
+
+		// Go through the content in batches as there's no limit on the size of a directory.
+		for {
+			names, err := srcDir.Readdirnames(initialCopyDirBatch)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+
+			for _, name := range names {
+				current = name
+
+				err = d.copyTree(src, dst, filepath.Join(path, name), mapID)
+				if err != nil {
+					return err
+				}
+			}
+
+			if len(names) == 0 {
+				break
+			}
+		}
+
+		copied = true
+
+		// Directory metadata is applied once its content has been copied so restrictive modes don't get in the way.
+		dstDir, err := dst.Open(path)
+		if err != nil {
+			return err
+		}
+
+		defer logger.WarnOnError(dstDir.Close, "Failed to close destination directory")
+
+		err = copyMetadata(srcDir, dstDir, info, uid, gid, mapID)
+		if err != nil {
+			return fmt.Errorf("Failed setting metadata on %q: %w", path, err)
+		}
+
+		return nil
+	}()
+	if err != nil {
+		// Drop what got copied (the failed entry cleans up after itself), leaving what others stored meanwhile.
+		if copied {
+			initialCopyRemoveEntries(src, dst, path, "")
+		} else if current != "" {
+			initialCopyRemoveEntries(src, dst, path, current)
+		}
+
+		if path != "." {
+			_ = dst.Remove(path)
+		}
+
+		return err
+	}
+
+	return nil
+}
+
+// initialCopyRemoveEntries removes the copies of a source directory's entries, stopping at the named one (if any).
+func initialCopyRemoveEntries(src *os.Root, dst *os.Root, path string, stop string) {
 	srcDir, err := src.Open(path)
 	if err != nil {
-		return err
+		return
 	}
 
 	defer logger.WarnOnError(srcDir.Close, "Failed to close source directory")
 
-	// Go through the content in batches as there's no limit on the size of a directory.
 	for {
-		names, err := srcDir.Readdirnames(initialCopyDirBatch)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return err
+		names, _ := srcDir.Readdirnames(initialCopyDirBatch)
+		if len(names) == 0 {
+			return
 		}
 
 		for _, name := range names {
-			err = d.copyTree(src, dst, filepath.Join(path, name), mapID)
-			if err != nil {
-				return err
+			if stop != "" && name == stop {
+				return
 			}
-		}
 
-		if len(names) == 0 {
-			break
+			initialCopyRemove(src, dst, filepath.Join(path, name))
 		}
 	}
+}
 
-	// Directory metadata is applied once its content has been copied so restrictive modes don't get in the way.
-	dstDir, err := dst.Open(path)
-	if err != nil {
-		return err
+// initialCopyRemove removes the copy of a source entry, directories only once empty.
+func initialCopyRemove(src *os.Root, dst *os.Root, path string) {
+	if len(path) >= unix.PathMax {
+		return
 	}
 
-	defer logger.WarnOnError(dstDir.Close, "Failed to close destination directory")
-
-	err = copyMetadata(srcDir, dstDir, info, uid, gid, mapID)
+	info, err := src.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("Failed setting metadata on %q: %w", path, err)
+		return
 	}
 
-	return nil
+	mode := info.Mode()
+	switch {
+	case mode.IsDir():
+		initialCopyRemoveEntries(src, dst, path, "")
+	case mode.IsRegular(), mode&fs.ModeSymlink != 0:
+	default:
+		// Special files don't get copied.
+		return
+	}
+
+	_ = dst.Remove(path)
 }
 
 // copyRegularFile copies a single regular file along with its metadata.
@@ -425,11 +474,13 @@ func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, 
 
 	err = copyFileData(srcFile, dstFile)
 	if err != nil {
+		_ = dst.Remove(path)
 		return err
 	}
 
 	err = copyMetadata(srcFile, dstFile, info, uid, gid, mapID)
 	if err != nil {
+		_ = dst.Remove(path)
 		return fmt.Errorf("Failed setting metadata on %q: %w", path, err)
 	}
 
