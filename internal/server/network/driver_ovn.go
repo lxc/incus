@@ -4467,6 +4467,44 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 
 						n.logger.Debug("Set NIC default rule", logger.Ctx{"port": instancePortName, "ingressAction": ingressAction, "ingressLogged": ingressLogged, "egressAction": egressAction, "egressLogged": egressLogged})
 					}
+
+					// Move the NIC port to the ACL port groups matching its new default actions.
+					if defaultRuleChange {
+						portACLs := slices.Clone(nicACLs)
+						for _, newACL := range newACLs {
+							// The added ACLs have been scheduled above.
+							if !slices.Contains(portACLs, newACL) && !slices.Contains(addedACLs, newACL) {
+								portACLs = append(portACLs, newACL)
+							}
+						}
+
+						for _, portACL := range portACLs {
+							aclID, found := aclNameIDs[portACL]
+							if !found {
+								return fmt.Errorf("Cannot find security ACL ID for %q", portACL)
+							}
+
+							directionalPortGroups := acl.OVNACLDirectionalPortGroups(aclID)
+
+							if ingressAction == "allow" {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.IngressReversed)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.Ingress)
+							} else {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.Ingress)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.IngressReversed)
+							}
+
+							if egressAction == "allow" {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.EgressReversed)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.Egress)
+							} else {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.Egress)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.EgressReversed)
+							}
+
+							n.logger.Debug("Scheduled logical port for ACL port group move", logger.Ctx{"networkACL": portACL, "port": instancePortName, "ingressAction": ingressAction, "egressAction": egressAction})
+						}
+					}
 				}
 			}
 
