@@ -10149,7 +10149,31 @@ func (d *qemu) cpuTopology(limit string) (*cpuTopology, error) {
 	return topology, nil
 }
 
+// devIncusEventMessage returns the part of the event the guest may receive or nil if it may not receive any.
+func (d *qemu) devIncusEventMessage(eventType string, eventMessage map[string]any) map[string]any {
+	if !util.IsFalse(d.expandedConfig["security.guestapi"]) {
+		return eventMessage
+	}
+
+	// The agent needs to know about path based disks regardless of the guest API, to handle their mounts.
+	dev, ok := eventMessage["config"].(deviceConfig.Device)
+	if eventType != "device" || !ok || dev["type"] != "disk" || dev["path"] == "" {
+		return nil
+	}
+
+	return map[string]any{
+		"action": eventMessage["action"],
+		"name":   eventMessage["name"],
+		"config": deviceConfig.Device{"type": dev["type"], "path": dev["path"]},
+	}
+}
+
 func (d *qemu) devIncusEventSend(eventType string, eventMessage map[string]any) error {
+	eventMessage = d.devIncusEventMessage(eventType, eventMessage)
+	if eventMessage == nil {
+		return nil
+	}
+
 	event := jmap.Map{}
 	event["type"] = eventType
 	event["timestamp"] = time.Now()
