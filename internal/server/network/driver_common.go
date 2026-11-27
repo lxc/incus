@@ -63,6 +63,9 @@ type loadBalancerPortMap struct {
 	targets     []forwardTarget
 }
 
+// loadBalancerMaxTargets is the maximum number of targets (one per listen port and backend) in a load balancer.
+const loadBalancerMaxTargets = 1 << 20
+
 // subnetUsageType indicates the type of use for a subnet.
 type subnetUsageType uint
 
@@ -1050,6 +1053,11 @@ func (n *common) forwardValidate(listenAddress net.IP, forward *api.NetworkForwa
 					return nil, fmt.Errorf("Invalid target port in port specification %d", portSpecID)
 				}
 
+				// Don't expand more target ports than there are listen ports.
+				if portRange > int64(len(portMap.listenPorts)-len(portMap.target.ports)) {
+					return nil, fmt.Errorf("Mismatch of listen port(s) and target port(s) count in port specification %d", portSpecID)
+				}
+
 				for i := range portRange {
 					port := portFirst + i
 					portMap.target.ports = append(portMap.target.ports, uint64(port))
@@ -1401,6 +1409,9 @@ func (n *common) loadBalancerValidate(listenAddress net.IP, forward *api.Network
 		"udp": make(map[int64]struct{}),
 	}
 
+	// Used to limit what the backend and port specifications expand to.
+	var backendPortCount, targetCount int64
+
 	// Check backends config and store the parsed target by backend name.
 	backendsByName := make(map[string]*forwardTarget, len(forward.Backends))
 	for backendSpecID, backendSpec := range forward.Backends {
@@ -1440,6 +1451,13 @@ func (n *common) loadBalancerValidate(listenAddress net.IP, forward *api.Network
 			if err != nil {
 				return nil, fmt.Errorf("Invalid backend port specification %d in backend specification %d: %w", portSpecID, backendSpecID, err)
 			}
+
+			// Check the limit before expanding the range.
+			if portRange > loadBalancerMaxTargets-backendPortCount {
+				return nil, fmt.Errorf("Too many target ports in backend specification %d, a load balancer can have at most %d targets", backendSpecID, loadBalancerMaxTargets)
+			}
+
+			backendPortCount += portRange
 
 			for i := range portRange {
 				port := portFirst + i
@@ -1504,6 +1522,12 @@ func (n *common) loadBalancerValidate(listenAddress net.IP, forward *api.Network
 			}
 
 			portMap.targets = append(portMap.targets, *backend)
+		}
+
+		// Each listen port gets a target for each of the backends.
+		targetCount += int64(len(portMap.listenPorts)) * int64(len(portMap.targets))
+		if targetCount > loadBalancerMaxTargets {
+			return nil, fmt.Errorf("Too many targets in port specification %d, a load balancer can have at most %d targets", portSpecID, loadBalancerMaxTargets)
 		}
 
 		portMaps = append(portMaps, &portMap)
