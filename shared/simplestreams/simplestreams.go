@@ -5,13 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -19,6 +23,12 @@ import (
 	"github.com/lxc/incus/v7/shared/osarch"
 	"github.com/lxc/incus/v7/shared/util"
 )
+
+// cacheMaxSize is the disk space that the on-disk caches of all remotes may use together.
+var cacheMaxSize int64 = 128 * 1024 * 1024
+
+// cacheLock serializes writes to the on-disk cache.
+var cacheLock sync.Mutex
 
 // DownloadableFile represents a file with its URL, hash and size.
 type DownloadableFile struct {
@@ -67,7 +77,7 @@ func (s *SimpleStreams) SetMaxSize(size int64) {
 	s.maxSize = size
 }
 
-// SetCache configures the on-disk cache.
+// SetCache configures the on-disk cache (path is the remote's own directory within the shared cache directory).
 func (s *SimpleStreams) SetCache(path string, expiry time.Duration) {
 	s.cachePath = path
 	s.cacheExpiry = expiry
@@ -99,6 +109,74 @@ func (s *SimpleStreams) readCache(path string) ([]byte, bool) {
 	expired := time.Since(fi.ModTime()) > s.cacheExpiry
 
 	return body, expired
+}
+
+// writeCache stores a file in the on-disk cache, evicting the oldest files of all remotes to make room.
+func (s *SimpleStreams) writeCache(fileName string, body []byte) {
+	cacheLock.Lock()
+	defer cacheLock.Unlock()
+
+	cacheName := filepath.Join(s.cachePath, fileName)
+	_ = os.Remove(cacheName)
+
+	// Don't cache what can never fit.
+	size := cacheFileSize(int64(len(body)))
+	if size > cacheMaxSize {
+		return
+	}
+
+	pruneCache(filepath.Dir(s.cachePath), cacheMaxSize-size)
+
+	_ = os.Mkdir(s.cachePath, 0o755)
+	_ = os.WriteFile(cacheName, body, 0o644)
+}
+
+// cacheFileSize returns the disk space accounted to a cached file (whole blocks so that small files are bounded too).
+func cacheFileSize(size int64) int64 {
+	return (size/4096 + 1) * 4096
+}
+
+// pruneCache removes the oldest cached files of all remotes until those left use at most maxSize.
+func pruneCache(path string, maxSize int64) {
+	// Only consider the per-remote directories (SHA-256 of the URL).
+	names, err := fs.Glob(os.DirFS(path), strings.Repeat("[0-9a-f]", 64)+"/*")
+	if err != nil {
+		return
+	}
+
+	var total int64
+
+	files := make(map[string]fs.FileInfo, len(names))
+	for _, name := range names {
+		fi, err := os.Lstat(filepath.Join(path, name))
+		if err != nil {
+			continue
+		}
+
+		files[name] = fi
+		total += cacheFileSize(fi.Size())
+	}
+
+	// Oldest first.
+	oldest := slices.SortedFunc(maps.Keys(files), func(a string, b string) int {
+		return files[a].ModTime().Compare(files[b].ModTime())
+	})
+
+	for _, name := range oldest {
+		if total <= maxSize {
+			return
+		}
+
+		err := os.Remove(filepath.Join(path, name))
+		if err != nil {
+			continue
+		}
+
+		total -= cacheFileSize(files[name].Size())
+
+		// Drop the remote's directory with its last file.
+		_ = os.Remove(filepath.Join(path, filepath.Dir(name)))
+	}
 }
 
 // InvalidateCache removes the on-disk cache for the SimpleStreams remote.
@@ -182,9 +260,7 @@ func (s *SimpleStreams) cachedDownload(path string) ([]byte, error) {
 
 	// Attempt to store in cache
 	if s.cachePath != "" {
-		cacheName := filepath.Join(s.cachePath, fileName)
-		_ = os.Remove(cacheName)
-		_ = os.WriteFile(cacheName, body, 0o644)
+		s.writeCache(fileName, body)
 	}
 
 	return body, nil
