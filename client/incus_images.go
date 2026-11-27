@@ -866,6 +866,17 @@ func (r *ProtocolIncus) CopyImage(source ImageServer, image api.Image, args *Ima
 			return nil, err
 		}
 
+		// Truncate down to size
+		err = metaFile.Truncate(resp.MetaSize)
+		if err != nil {
+			return nil, err
+		}
+
+		err = rootfsFile.Truncate(resp.RootfsSize)
+		if err != nil {
+			return nil, err
+		}
+
 		// Export image
 		_, err = metaFile.Seek(0, io.SeekStart)
 		if err != nil {
