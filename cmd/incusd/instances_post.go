@@ -1816,17 +1816,32 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 
 		// Load profiles.
 		if len(req.Profiles) > 0 {
-			profileFilters := make([]dbCluster.ProfileFilter, 0, len(req.Profiles))
-			for _, profileName := range req.Profiles {
-				profileFilters = append(profileFilters, dbCluster.ProfileFilter{
-					Project: &profileProject,
-					Name:    &profileName,
-				})
-			}
-
-			dbProfiles, err := dbCluster.GetProfiles(ctx, tx.Tx(), profileFilters...)
+			// Load all profiles of the project rather than building a query from the client provided list.
+			dbProjectProfiles, err := dbCluster.GetProfiles(ctx, tx.Tx(), dbCluster.ProfileFilter{Project: &profileProject})
 			if err != nil {
 				return err
+			}
+
+			profilesByName := make(map[string]dbCluster.Profile, len(dbProjectProfiles))
+			for _, dbProfile := range dbProjectProfiles {
+				profilesByName[dbProfile.Name] = dbProfile
+			}
+
+			// Validate the requested profiles.
+			dbProfiles := make([]dbCluster.Profile, 0, len(dbProjectProfiles))
+			checkedProfiles := map[string]bool{}
+			for _, profileName := range req.Profiles {
+				profile, found := profilesByName[profileName]
+				if !found {
+					return fmt.Errorf("Requested profile %q doesn't exist", profileName)
+				}
+
+				if checkedProfiles[profileName] {
+					return api.StatusErrorf(http.StatusBadRequest, "Duplicate profile found in request")
+				}
+
+				checkedProfiles[profileName] = true
+				dbProfiles = append(dbProfiles, profile)
 			}
 
 			dbProfileConfigs, err := dbCluster.GetReferencedProfileConfigs(ctx, tx.Tx(), dbProfiles)
@@ -1839,17 +1854,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 				return err
 			}
 
-			profilesByName := make(map[string]dbCluster.Profile, len(dbProfiles))
-			for _, dbProfile := range dbProfiles {
-				profilesByName[dbProfile.Name] = dbProfile
-			}
-
-			for _, profileName := range req.Profiles {
-				profile, found := profilesByName[profileName]
-				if !found {
-					return fmt.Errorf("Requested profile %q doesn't exist", profileName)
-				}
-
+			for _, profile := range dbProfiles {
 				apiProfile, err := profile.ToAPI(ctx, tx.Tx(), dbProfileConfigs, dbProfileDevices)
 				if err != nil {
 					return err
