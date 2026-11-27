@@ -414,6 +414,14 @@ func (d *btrfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcDat
 			return nil, nil, err
 		}
 
+		// Don't expose the instance through the owner and mode in the stream.
+		if filepath.Join(string(filepath.Separator), copyOp.path) == string(filepath.Separator) && vol.volType.IsInstance() {
+			err = d.protectReceivedRoot(copyOp.src)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+
 		// Earlier subvolumes are in place by now and may hold symlinks.
 		dest, err := d.subvolumePath(copyOp.volPath, copyOp.path)
 		if err != nil {
@@ -818,6 +826,14 @@ func (d *btrfs) createVolumeFromMigrationOptimized(vol Volume, conn io.ReadWrite
 		err = d.setSubvolumeReadonlyProperty(op.src, false)
 		if err != nil {
 			return err
+		}
+
+		// Don't expose the instance through the owner and mode in the stream.
+		if filepath.Join(string(filepath.Separator), op.path) == string(filepath.Separator) && vol.volType.IsInstance() {
+			err = d.protectReceivedRoot(op.src)
+			if err != nil {
+				return err
+			}
 		}
 
 		// Earlier subvolumes are in place by now and may hold symlinks.
