@@ -6357,14 +6357,20 @@ func (d *qemu) detachDisk(name string) error {
 		return nil
 	}
 
-	// Record the device as detached.
-	d.localDevices[diskName]["attached"] = "false"
-
+	// Record the device as detached (using the current devices as they may have changed during the detach).
 	return d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		devices, err := dbCluster.APIToDevices(d.localDevices.CloneNative())
+		devices, err := dbCluster.GetInstanceDevices(ctx, tx.Tx(), d.id)
 		if err != nil {
 			return err
 		}
+
+		// Nothing to record if the disk was removed or replaced in the meantime.
+		disk, ok := devices[diskName]
+		if !ok || disk.Type != dbCluster.TypeDisk || disk.Config["pool"] != config["pool"] || disk.Config["source"] != config["source"] {
+			return nil
+		}
+
+		disk.Config["attached"] = "false"
 
 		return dbCluster.UpdateInstanceDevices(ctx, tx.Tx(), int64(d.id), devices)
 	})
