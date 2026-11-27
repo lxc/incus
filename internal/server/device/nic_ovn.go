@@ -629,10 +629,12 @@ func (d *nicOVN) checkAddressConflict() error {
 	ourNICIPs["ipv4.address"] = net.ParseIP(d.config["ipv4.address"])
 	ourNICIPs["ipv6.address"] = net.ParseIP(d.config["ipv6.address"])
 
-	// Shortcut when no IP needs to be assigned.
-	if ourNICIPs["ipv4.address"] == nil && ourNICIPs["ipv6.address"] == nil {
+	// Shortcut when no IP needs to be assigned (unset addresses get allocated dynamically).
+	if d.config["ipv4.address"] == "none" && d.config["ipv6.address"] == "none" {
 		return nil
 	}
+
+	hasStaticIP := ourNICIPs["ipv4.address"] != nil || ourNICIPs["ipv6.address"] != nil
 
 	ourNICMAC, _ := net.ParseMAC(d.config["hwaddr"])
 	if ourNICMAC == nil {
@@ -648,9 +650,15 @@ func (d *nicOVN) checkAddressConflict() error {
 			return nil
 		}
 
+		// Skip NICs without IP allocation, their port has no address or DNS record to conflict with.
+		if nicConfig["ipv4.address"] == "none" && nicConfig["ipv6.address"] == "none" {
+			return nil
+		}
+
 		// Check there isn't another instance with the same DNS name connected to managed network.
-		sameLogicalInstanceNestedNIC := sameLogicalInstance && (d.config["nested"] != "" || nicConfig["nested"] != "")
-		if d.network != nil && !sameLogicalInstanceNestedNIC && nicCheckDNSNameConflict(d.inst.Name(), inst.Name) {
+		// NICs of the same instance can share its name when nested or when using dynamic addresses.
+		sameLogicalInstanceSharedName := sameLogicalInstance && (d.config["nested"] != "" || nicConfig["nested"] != "" || !hasStaticIP)
+		if d.network != nil && d.network.Config()["dns.mode"] != "none" && !sameLogicalInstanceSharedName && nicCheckDNSNameConflict(d.inst.Name(), inst.Name) {
 			if sameLogicalInstance {
 				return api.StatusErrorf(http.StatusConflict, "Instance DNS name %q conflict between %q and %q because both are connected to same network", strings.ToLower(inst.Name), d.name, nicName)
 			}
