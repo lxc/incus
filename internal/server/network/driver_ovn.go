@@ -1122,6 +1122,14 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		}
 	}
 
+	// A new uplink also has to allow what is already on our logical router.
+	if n.config["network"] != uplink.Name {
+		err = n.validateRouterForUplink(uplink)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Check any existing network forward target addresses are suitable for this network's subnet.
 	var forwards map[int64]*api.NetworkForward
 	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -5712,6 +5720,144 @@ func (n *ovn) ovnNICExternalRoutes(ovnProjectNetworksWithOurUplink map[string][]
 	}
 
 	return externalRoutes, nil
+}
+
+// validateRouterForUplink checks the NIC external routes and listen addresses on our logical router against a new uplink.
+func (n *ovn) validateRouterForUplink(uplink *api.Network) error {
+	// Our own external subnets come from the config being validated, so only our name is needed to find our NICs.
+	routerNetworks := map[string][]*api.Network{n.project: {{Name: n.name}}}
+
+	externalSubnets, err := n.ovnNICExternalRoutes(routerNetworks)
+	if err != nil {
+		return err
+	}
+
+	// Load the listen addresses of our forwards and load balancers.
+	listenAddresses := []string{}
+	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		networkID := n.ID()
+
+		dbForwards, err := dbCluster.GetNetworkForwards(ctx, tx.Tx(), dbCluster.NetworkForwardFilter{NetworkID: &networkID})
+		if err != nil {
+			return fmt.Errorf("Failed loading network forwards: %w", err)
+		}
+
+		for _, dbForward := range dbForwards {
+			listenAddresses = append(listenAddresses, dbForward.ListenAddress)
+		}
+
+		dbLoadBalancers, err := dbCluster.GetNetworkLoadBalancers(ctx, tx.Tx(), dbCluster.NetworkLoadBalancerFilter{NetworkID: &networkID})
+		if err != nil {
+			return fmt.Errorf("Failed loading network load balancers: %w", err)
+		}
+
+		for _, dbLoadBalancer := range dbLoadBalancers {
+			listenAddresses = append(listenAddresses, dbLoadBalancer.ListenAddress)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, listenAddress := range listenAddresses {
+		listenAddressNet, err := ParseIPToNet(listenAddress)
+		if err != nil {
+			return fmt.Errorf("Failed parsing %q: %w", listenAddress, err)
+		}
+
+		externalSubnets = append(externalSubnets, externalSubnetUsage{
+			subnet:         *listenAddressNet,
+			networkProject: n.project,
+			networkName:    n.name,
+			usageType:      subnetUsageNetworkForward,
+		})
+	}
+
+	if len(externalSubnets) == 0 {
+		return nil
+	}
+
+	externalSubnetsInUse, err := n.getExternalSubnetInUse(uplink.Name)
+	if err != nil {
+		return err
+	}
+
+	// Load the restricted subnets of the projects involved.
+	restrictedSubnets := map[string][]*net.IPNet{}
+	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		for _, externalSubnet := range externalSubnets {
+			for _, projectName := range []string{externalSubnet.networkProject, externalSubnet.instanceProject} {
+				_, found := restrictedSubnets[projectName]
+				if projectName == "" || found {
+					continue
+				}
+
+				dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
+				if err != nil {
+					return err
+				}
+
+				p, err := dbProject.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				restrictedSubnets[projectName], err = n.projectRestrictedSubnets(p, uplink.Name)
+				if err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("Failed to load project network restrictions: %w", err)
+	}
+
+	ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
+	ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
+
+	for _, externalSubnet := range externalSubnets {
+		for _, projectName := range []string{externalSubnet.networkProject, externalSubnet.instanceProject} {
+			if projectName == "" {
+				continue
+			}
+
+			err = n.validateExternalSubnet(uplink, restrictedSubnets[projectName], &externalSubnet.subnet)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Skip overlap checks if the subnet's protocol has anycast mode enabled on the uplink.
+		if externalSubnet.subnet.IP.To4() == nil {
+			if ipv6UplinkAnycast {
+				continue
+			}
+		} else if ipv4UplinkAnycast {
+			continue
+		}
+
+		for _, externalSubnetUser := range externalSubnetsInUse {
+			// Skip what is on our own logical router.
+			onRouter := slices.ContainsFunc(routerNetworks[externalSubnetUser.networkProject], func(routerNetwork *api.Network) bool {
+				return routerNetwork.Name == externalSubnetUser.networkName
+			})
+
+			if onRouter {
+				continue
+			}
+
+			if SubnetContains(&externalSubnetUser.subnet, &externalSubnet.subnet) || SubnetContains(&externalSubnet.subnet, &externalSubnetUser.subnet) {
+				return fmt.Errorf("External subnet %q overlaps with another network or NIC", externalSubnet.subnet.String())
+			}
+		}
+	}
+
+	return nil
 }
 
 // ovnProjectNetworksWithUplink accepts a map of all networks in all projects and returns a filtered map of OVN
