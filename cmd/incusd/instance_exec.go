@@ -70,10 +70,10 @@ func (s *execWs) metadata() any {
 		}
 	}
 
+	// The environment isn't included as it may hold secrets.
 	return jmap.Map{
 		"fds":         fds,
 		"command":     s.req.Command,
-		"environment": s.req.Environment,
 		"interactive": s.req.Interactive,
 	}
 }
