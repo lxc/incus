@@ -1479,7 +1479,7 @@ func createStoragePoolBucketFromBackup(s *state.State, r *http.Request, requestP
 	var budget int64
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		budget, err = project.GetSpaceBudget(tx, projectName)
+		budget, err = project.GetSpaceBudget(tx, projectName, pool)
 		if err != nil {
 			return err
 		}
@@ -1487,7 +1487,7 @@ func createStoragePoolBucketFromBackup(s *state.State, r *http.Request, requestP
 		return nil
 	})
 	if err != nil {
-		return response.InternalError(err)
+		return response.SmartError(err)
 	}
 
 	// Stream uploaded backup data into temporary file.

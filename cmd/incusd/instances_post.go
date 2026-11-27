@@ -717,7 +717,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 	var budget int64
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		budget, err = project.GetSpaceBudget(tx, projectName)
+		budget, err = project.GetSpaceBudget(tx, projectName, pool)
 		if err != nil {
 			return err
 		}
@@ -725,7 +725,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		return nil
 	})
 	if err != nil {
-		return response.InternalError(err)
+		return response.SmartError(err)
 	}
 
 	// Stream uploaded backup data into temporary file.
