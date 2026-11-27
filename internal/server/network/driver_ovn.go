@@ -1547,6 +1547,26 @@ func (n *ovn) UplinkName() string {
 	return n.config["network"]
 }
 
+// bgpSetup initializes BGP peers and prefixes.
+func (n *ovn) bgpSetup(oldConfig map[string]string) error {
+	// An isolated network has no uplink to validate its external subnets against, so export nothing.
+	if n.UplinkName() == "none" {
+		return n.bgpClear(n.config)
+	}
+
+	return n.common.bgpSetup(oldConfig)
+}
+
+// forwardBGPSetupPrefixes exports external forward addresses as prefixes.
+func (n *ovn) forwardBGPSetupPrefixes() error {
+	// Don't export anything for an isolated network.
+	if n.UplinkName() == "none" {
+		return n.state.BGP.RemovePrefixByOwner(fmt.Sprintf("network_%d_forward", n.id))
+	}
+
+	return n.common.forwardBGPSetupPrefixes()
+}
+
 // parentProjectName returns the project holding the named parent network, which may be shared from the default project.
 func (n *ovn) parentProjectName(parentName string) (string, error) {
 	parentProject, _, err := project.NetworkProjectForName(n.state.DB.Cluster, n.project, parentName)
@@ -5107,6 +5127,11 @@ func (n *ovn) Start() error {
 
 					// Fire a lifecycle event if the load balancer health state changed.
 					n.loadBalancerHealthEvent(lb, listenAddr.String(), online)
+
+					// Don't export anything for an isolated network.
+					if n.UplinkName() == "none" {
+						continue
+					}
 
 					// Prepare advertisement.
 					ipVersion := uint(4)
@@ -10330,6 +10355,11 @@ func (n *ovn) loadBalancerHealthEvent(lb ovnNB.LoadBalancer, listenAddress strin
 
 // loadBalancerBGPSetupPrefixes exports external load balancer addresses as prefixes.
 func (n *ovn) loadBalancerBGPSetupPrefixes() error {
+	// Don't export anything for an isolated network.
+	if n.UplinkName() == "none" {
+		return n.state.BGP.RemovePrefixByOwner(fmt.Sprintf("network_%d_load_balancer", n.id))
+	}
+
 	listenAddresses := []string{}
 
 	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
