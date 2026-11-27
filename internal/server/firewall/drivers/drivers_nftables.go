@@ -36,6 +36,9 @@ const nftablesChainSeparator = "."
 // nftablesMinVersion We need at least 0.9.1 as this was when the arp ether saddr filters were added.
 const nftablesMinVersion = "0.9.1"
 
+// nftablesNetACLChains are the network chains used by ACL rules, in the order they can be removed.
+var nftablesNetACLChains = []string{"aclin", "aclout", "aclfwd", "acl"}
+
 // Nftables is an implementation of Incus firewall using nftables.
 type Nftables struct{}
 
@@ -230,7 +233,20 @@ func (d Nftables) networkSetupForwardingPolicy(networkName string, ip4Allow *boo
 		tplFields["ip6Action"] = ip6Action
 	}
 
-	err := d.applyNftConfig(nftablesNetForwardingPolicy, tplFields)
+	// Replace any existing chain in the same transaction so the network is never left without its policy.
+	existingChains, err := d.findChains([]string{"inet", "ip", "ip6"}, networkName, "fwd")
+	if err != nil {
+		return err
+	}
+
+	preamble := []string{}
+	for _, chain := range existingChains {
+		preamble = append(preamble, fmt.Sprintf("flush chain %s %s %s", chain.Family, nftablesNamespace, chain.Name), fmt.Sprintf("delete chain %s %s %s", chain.Family, nftablesNamespace, chain.Name))
+	}
+
+	tplFields["preamble"] = preamble
+
+	err = d.applyNftConfig(nftablesNetForwardingPolicy, tplFields)
 	if err != nil {
 		return fmt.Errorf("Failed adding forwarding policy rules for network %q (%s): %w", networkName, tplFields["family"], err)
 	}
@@ -328,6 +344,12 @@ func (d Nftables) NetworkSetup(networkName string, opts Opts) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		// Remove the ACL chains that NetworkClear kept in place.
+		err := d.removeChains([]string{"inet"}, networkName, nftablesNetACLChains...)
+		if err != nil {
+			return fmt.Errorf("Failed clearing ACL rules for network %q: %w", networkName, err)
+		}
 	}
 
 	if opts.SNATV4 != nil || opts.SNATV6 != nil {
@@ -366,19 +388,30 @@ func (d Nftables) NetworkSetup(networkName string, opts Opts) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		// Remove the forwarding policy chain that NetworkClear kept in place.
+		err := d.removeChains([]string{"inet", "ip", "ip6"}, networkName, "fwd")
+		if err != nil {
+			return fmt.Errorf("Failed clearing forwarding policy rules for network %q: %w", networkName, err)
+		}
 	}
 
 	return nil
 }
 
 // NetworkClear removes the Incus network related chains.
-// The delete and ipeVersions arguments have no effect for nftables driver.
-func (d Nftables) NetworkClear(networkName string, _ bool, _ []uint) error {
+// The ipVersions argument has no effect for nftables driver.
+func (d Nftables) NetworkClear(networkName string, remove bool, _ []uint) error {
 	removeChains := []string{
-		"fwd", "pstrt", "in", "out", // Chains used for network operation rules.
-		"aclin", "aclout", "aclfwd", "acl", // Chains used by ACL rules.
+		"pstrt", "in", "out", // Chains used for network operation rules.
 		"fwdprert", "fwdout", "fwdpstrt", // Chains used by Address Forward rules.
 		"egress", // Chains added for limits.priority option
+	}
+
+	// Only remove the chains restricting traffic when asked to, NetworkSetup otherwise replaces them in place.
+	if remove {
+		removeChains = append(removeChains, "fwd")
+		removeChains = append(removeChains, nftablesNetACLChains...)
 	}
 
 	// Remove chains created by network rules.
@@ -841,12 +874,12 @@ func (d Nftables) applyNftConfig(tpl *template.Template, tplFields map[string]an
 	return nil
 }
 
-// removeChains removes the specified chains from the specified families.
+// findChains returns the specified chains that exist in the specified families, in the order they were requested.
 // If not empty, chain suffix is appended to each chain name, separated with "_".
-func (d Nftables) removeChains(families []string, chainSuffix string, chains ...string) error {
+func (d Nftables) findChains(families []string, chainSuffix string, chains ...string) ([]nftGenericItem, error) {
 	ruleset, err := d.nftParseRuleset()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	fullChains := chains
@@ -867,13 +900,27 @@ func (d Nftables) removeChains(families []string, chainSuffix string, chains ...
 		}
 	}
 
-	// Delete the chains in the order specified in chains slice (to avoid dependency issues).
+	items := []nftGenericItem{}
 	for _, fullChain := range fullChains {
 		item, found := foundChains[fullChain]
-		if !found {
-			continue
+		if found {
+			items = append(items, item)
 		}
+	}
 
+	return items, nil
+}
+
+// removeChains removes the specified chains from the specified families.
+// If not empty, chain suffix is appended to each chain name, separated with "_".
+func (d Nftables) removeChains(families []string, chainSuffix string, chains ...string) error {
+	items, err := d.findChains(families, chainSuffix, chains...)
+	if err != nil {
+		return err
+	}
+
+	// Delete the chains in the order specified in chains slice (to avoid dependency issues).
+	for _, item := range items {
 		_, err = subprocess.RunCommand("nft", "flush", "chain", item.Family, nftablesNamespace, item.Name, ";", "delete", "chain", item.Family, nftablesNamespace, item.Name)
 		if err != nil {
 			return fmt.Errorf("Failed deleting nftables chain %q (%s): %w", item.Name, item.Family, err)
