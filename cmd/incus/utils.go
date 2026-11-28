@@ -998,3 +998,37 @@ func nbdListen(conf *config.Config, address string) (net.Listener, error) {
 
 	return net.Listen("unix", f.Name())
 }
+
+// nbdProxy relays the traffic between a local NBD client and the server.
+func nbdProxy(conn net.Conn, connect func() (net.Conn, error)) {
+	defer func() { _ = conn.Close() }()
+
+	fmt.Printf(i18n.G("NBD client connected %q")+"\n", conn.RemoteAddr())
+	defer fmt.Printf(i18n.G("NBD client disconnected %q")+"\n", conn.RemoteAddr())
+
+	// Get a connection to the server.
+	nbdConn, err := connect()
+	if err != nil {
+		fmt.Printf(i18n.G("NBD connection failed: %v")+"\n", err)
+		return
+	}
+
+	defer func() { _ = nbdConn.Close() }()
+
+	// Proxy the traffic.
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		_, _ = util.SafeCopy(nbdConn, conn)
+		_ = nbdConn.Close()
+		_ = conn.Close()
+	})
+
+	wg.Go(func() {
+		_, _ = util.SafeCopy(conn, nbdConn)
+		_ = nbdConn.Close()
+		_ = conn.Close()
+	})
+
+	wg.Wait()
+}
