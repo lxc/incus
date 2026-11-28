@@ -276,7 +276,7 @@ a local NBD server, with each disk reachable as an NBD export named after
 its Incus device name.`,
 	))
 
-	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on (TCP address or unix socket path)"))
 
 	cmd.RunE = c.run
 
