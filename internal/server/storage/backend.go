@@ -3883,6 +3883,38 @@ func (b *backend) CreateInstanceSnapshot(inst instance.Instance, src instance.In
 		freeze = false
 	}
 
+	// QEMU can also redirect the writes of a running VM to temporary overlays for the duration of the snapshot.
+	// This avoids the pause and gets all disks snapshotted at the same point in time.
+	if batch == nil && src.Type() == instancetype.VM && src.IsRunning() && !src.IsFrozen() && !inst.IsStateful() {
+		rootDiskName, _, err := internalInstance.GetRootDiskDevice(src.ExpandedDevices().CloneNative())
+		if err != nil {
+			return err
+		}
+
+		devNames := []string{rootDiskName}
+		_ = src.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
+			devNames = append(devNames, dev.Name)
+			return nil
+		})
+
+		// A qcow2 disk can't get its new overlay while behind a temporary one.
+		qcow2Disks, _, err := b.qcow2SnapshotDisks(src, srcDBVol)
+		if err == nil && qcow2Disks == 0 && (freeze || len(devNames) > 1) {
+			mergeWrites, err := src.RedirectDiskWrites(devNames)
+			if err == nil {
+				// Runs before the reverter so the disks are whole again before any snapshot is removed.
+				defer mergeWrites()
+
+				// Attempt to sync the config filesystem.
+				_ = linux.SyncFS(src.RootfsPath())
+
+				freeze = false
+			} else if !errors.Is(err, instance.ErrNotImplemented) {
+				l.Warn("Failed redirecting disk writes, pausing the instance instead", logger.Ctx{"err": err})
+			}
+		}
+	}
+
 	if freeze {
 		// Freeze the processes.
 		err = src.Freeze()
@@ -4005,13 +4037,29 @@ func (b *backend) CreateInstanceSnapshot(inst instance.Instance, src instance.In
 // qcow2SnapshotBatchable returns whether the root and dependent disks of a VM are all qcow2 so they can be
 // snapshotted in a single batch.
 func (b *backend) qcow2SnapshotBatchable(inst instance.Instance, rootVol *db.StorageVolume) bool {
-	if inst.Type() != instancetype.VM || rootVol.Config["block.type"] != drivers.BlockVolumeTypeQcow2 {
+	if inst.Type() != instancetype.VM {
 		return false
+	}
+
+	qcow2Disks, otherDisks, err := b.qcow2SnapshotDisks(inst, rootVol)
+
+	return err == nil && qcow2Disks > 0 && otherDisks == 0
+}
+
+// qcow2SnapshotDisks returns how many of the root and dependent disks of an instance are qcow2 and how many aren't.
+func (b *backend) qcow2SnapshotDisks(inst instance.Instance, rootVol *db.StorageVolume) (int, int, error) {
+	qcow2Disks := 0
+	otherDisks := 0
+
+	if rootVol.Config["block.type"] == drivers.BlockVolumeTypeQcow2 {
+		qcow2Disks++
+	} else {
+		otherDisks++
 	}
 
 	storageProjectName, err := project.StorageVolumeProject(b.state.DB.Cluster, inst.Project().Name, db.StoragePoolVolumeTypeCustom)
 	if err != nil {
-		return false
+		return 0, 0, err
 	}
 
 	err = inst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
@@ -4026,14 +4074,19 @@ func (b *backend) qcow2SnapshotBatchable(inst instance.Instance, rootVol *db.Sto
 			return err
 		}
 
-		if vol.ContentType != db.StoragePoolVolumeContentTypeNameBlock || vol.Config["block.type"] != drivers.BlockVolumeTypeQcow2 {
-			return errors.New("Not a qcow2 volume")
+		if vol.ContentType == db.StoragePoolVolumeContentTypeNameBlock && vol.Config["block.type"] == drivers.BlockVolumeTypeQcow2 {
+			qcow2Disks++
+		} else {
+			otherDisks++
 		}
 
 		return nil
 	})
+	if err != nil {
+		return 0, 0, err
+	}
 
-	return err == nil
+	return qcow2Disks, otherDisks, nil
 }
 
 // RenameInstanceSnapshot renames an instance snapshot.
