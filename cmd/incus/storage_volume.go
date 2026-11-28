@@ -2618,7 +2618,7 @@ func (c *cmdStorageVolumeNBD) Command() *cobra.Command {
 		`NBD access to a block storage volume`,
 	))
 
-	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on (TCP address or unix socket path)"))
 	cli.AddBoolFlag(cmd.Flags(), &c.flagWritable, "writable", i18n.G("Get write access to the disk"))
 
 	cmd.RunE = c.Run

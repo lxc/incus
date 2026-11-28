@@ -955,6 +955,17 @@ func randName(prefix string, length int, suffix string) string {
 // nbdListen sets up the local NBD listener, defaulting to a private unix socket.
 func nbdListen(conf *config.Config, address string) (net.Listener, error) {
 	if address != "" {
+		// Anything with a path separator is a unix socket path.
+		if strings.ContainsAny(address, `/\`) {
+			// Clear the socket of a previous run.
+			info, err := os.Lstat(address)
+			if err == nil && info.Mode()&os.ModeSocket != 0 {
+				_ = os.Remove(address)
+			}
+
+			return net.Listen("unix", address)
+		}
+
 		return net.Listen("tcp", address)
 	}
 
