@@ -3,6 +3,8 @@ package device
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
@@ -202,6 +204,26 @@ func (d *gpuMIG) Start() (*deviceConfig.RunConfig, error) {
 		runConf.GPUDevice = append(runConf.GPUDevice, []deviceConfig.RunConfigItem{
 			{Key: GPUNvidiaDeviceKey, Value: d.buildMIGDeviceName(gpu)},
 		}...)
+
+		// Allow the devices mounted by the NVIDIA runtime.
+		runConf.CGroups = append(runConf.CGroups, deviceConfig.RunConfigItem{
+			Key:   "devices.allow",
+			Value: fmt.Sprintf("c %s rwm", gpu.Nvidia.CardDevice),
+		})
+
+		nvidiaDevices, err := nvidiaNonCardDevices()
+		if err != nil {
+			return nil, err
+		}
+
+		runConf.CGroups = append(runConf.CGroups, nvidiaNonCardCGroups(nvidiaDevices)...)
+
+		capsRules, err := d.capsCGroups(gpuID)
+		if err != nil {
+			return nil, err
+		}
+
+		runConf.CGroups = append(runConf.CGroups, capsRules...)
 	}
 
 	if pciAddress == "" {
@@ -209,6 +231,66 @@ func (d *gpuMIG) Start() (*deviceConfig.RunConfig, error) {
 	}
 
 	return &runConf, nil
+}
+
+// capsCGroups returns the device cgroup rules allowing the capability devices of the MIG device.
+func (d *gpuMIG) capsCGroups(gpuID string) ([]deviceConfig.RunConfigItem, error) {
+	// Get the major number of the capability devices.
+	devices, err := os.ReadFile("/proc/devices")
+	if err != nil {
+		return nil, err
+	}
+
+	major := ""
+	for line := range strings.SplitSeq(string(devices), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == "nvidia-caps" {
+			major = fields[0]
+			break
+		}
+	}
+
+	// Older drivers don't use capability devices.
+	if major == "" {
+		return nil, nil
+	}
+
+	minors, err := os.ReadFile("/proc/driver/nvidia-caps/mig-minors")
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+
+		return nil, err
+	}
+
+	// The instances can't be told from the UUID, so allow all those of the GPU.
+	giPrefix := fmt.Sprintf("gpu%s/gi", gpuID)
+	giAccess := fmt.Sprintf("gpu%s/gi%s/access", gpuID, d.config["mig.gi"])
+	ciAccess := fmt.Sprintf("gpu%s/gi%s/ci%s/access", gpuID, d.config["mig.gi"], d.config["mig.ci"])
+
+	rules := []deviceConfig.RunConfigItem{}
+	for line := range strings.SplitSeq(string(minors), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+
+		if d.config["mig.uuid"] != "" {
+			if !strings.HasPrefix(fields[0], giPrefix) {
+				continue
+			}
+		} else if fields[0] != giAccess && fields[0] != ciAccess {
+			continue
+		}
+
+		rules = append(rules, deviceConfig.RunConfigItem{
+			Key:   "devices.allow",
+			Value: fmt.Sprintf("c %s:%s rwm", major, fields[1]),
+		})
+	}
+
+	return rules, nil
 }
 
 // Stop is run when the device is removed from the instance.
