@@ -3712,6 +3712,109 @@ func (d *qemu) RegisterDevices() {
 		if err != nil {
 			d.logger.Error("Failed mirroring UEFI variables", logger.Ctx{"err": err})
 		}
+
+		// A temporary snapshot can only be left over from an earlier daemon, unless an operation runs now.
+		if operationlock.Get(d.Project().Name, d.Name()) == nil {
+			d.recoverEphemeralSnapshots()
+		}
+	}
+}
+
+// recoverEphemeralSnapshots merges the temporary disk snapshots that an earlier daemon left on a running VM.
+// A live migration redirects the guest writes to an ephemeral snapshot whose file is already unlinked, and only
+// the migration merges it back. If the daemon stopped during the migration, the guest keeps writing to that
+// snapshot: its writes are lost when the VM stops, and every later migration fails on the existing node.
+func (d *qemu) recoverEphemeralSnapshots() {
+	monitor, err := d.qmpConnect()
+	if err != nil {
+		return
+	}
+
+	nodes, err := monitor.QueryNamedBlockNodes()
+	if err != nil {
+		d.logger.Warn("Failed listing block nodes to find left over temporary snapshots", logger.Ctx{"err": err})
+		return
+	}
+
+	// A temporary snapshot is named after the disk's node or its top qcow2 layer.
+	snapshots := []string{}
+	for _, dev := range d.expandedDevices.Sorted() {
+		if dev.Config["type"] != "disk" {
+			continue
+		}
+
+		nodeName := d.blockNodeName(linux.PathNameEncode(dev.Name))
+		for _, layer := range filterAndSortQcow2Blockdevs(nodes, nodeName) {
+			snapshot := ephemeralSnapshotName(layer)
+			if slices.Contains(nodes, snapshot) {
+				snapshots = append(snapshots, snapshot)
+			}
+		}
+	}
+
+	if len(snapshots) == 0 {
+		return
+	}
+
+	// A paused VM may be the source of a live migration that its target already runs.
+	// Resuming it for the merge would run the instance twice, so leave that decision to the user.
+	status, err := monitor.Status()
+	if err != nil {
+		d.logger.Error("Failed checking the instance status to merge left over temporary disk snapshots", logger.Ctx{"snapshots": snapshots, "err": err})
+		return
+	}
+
+	if status != "running" {
+		d.logger.Error("Not merging left over temporary disk snapshots, the instance isn't running", logger.Ctx{"snapshots": snapshots, "status": status})
+		return
+	}
+
+	for _, snapshot := range snapshots {
+		l := d.logger.AddContext(logger.Ctx{"snapshot": snapshot})
+		l.Warn("Found left over temporary disk snapshot")
+
+		// Stop a migration transfer or a backup job that still uses the snapshot, as it blocks the merge.
+		err = monitor.BlockJobCancelWait(snapshot)
+		if err != nil {
+			l.Debug("No block job to cancel on left over temporary disk snapshot", logger.Ctx{"err": err})
+		}
+
+		nbdNode := strings.TrimSuffix(snapshot, "-snap") + "-nbd"
+		if slices.Contains(nodes, nbdNode) {
+			time.Sleep(time.Second) // Wait for the cancelled job to release it.
+
+			err = monitor.RemoveBlockDevice(nbdNode)
+			if err != nil {
+				l.Warn("Failed removing left over NBD migration target", logger.Ctx{"node": nbdNode, "err": err})
+			}
+		}
+
+		// The guest writes to the snapshot if it is the top node of a device. Otherwise it is a
+		// copy-before-write overlay of a backup or export, which holds no guest data.
+		inserted, err := monitor.InsertedBlockNodes()
+		if err != nil {
+			l.Error("Failed checking if the guest uses the left over temporary disk snapshot", logger.Ctx{"err": err})
+			continue
+		}
+
+		if slices.Contains(inserted, snapshot) {
+			err = d.mergeEphemeralSnapshot(monitor, snapshot)
+			if err != nil {
+				l.Error("Failed merging left over temporary disk snapshot, the guest writes stay in it until it is merged", logger.Ctx{"err": err})
+				continue
+			}
+
+			l.Warn("Merged left over temporary disk snapshot back into the disk")
+			continue
+		}
+
+		err = d.removeEphemeralOverlay(monitor, snapshot)
+		if err != nil {
+			l.Error("Failed removing left over temporary snapshot overlay", logger.Ctx{"err": err})
+			continue
+		}
+
+		l.Warn("Removed left over temporary snapshot overlay")
 	}
 }
 
