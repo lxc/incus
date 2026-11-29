@@ -2195,6 +2195,9 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		return err
 	}
 
+	// Remove host side NIC devices left over from a run that didn't stop cleanly.
+	d.cleanupStaleNICs()
+
 	// Rotate the log files.
 	for _, logfile := range []string{d.LogFilePath(), d.ConsoleBufferLogPath(), d.QMPLogFilePath()} {
 		if util.PathExists(logfile) {
@@ -9430,6 +9433,33 @@ func (d *qemu) cleanupDevices() {
 	}
 }
 
+// cleanupStaleNICs stops the NIC devices that still have a host interface although the instance doesn't run.
+// The stop hooks of the NIC devices remove the host interface, so it only stays when QEMU and incusd stopped
+// together, for example when incusd stops during an incoming live migration. The interface then keeps the MAC
+// address of the instance and blocks the next start of the device.
+// A migrated instance also brings the host interface names of its source, so check that the interface exists.
+func (d *qemu) cleanupStaleNICs() {
+	for _, entry := range d.expandedDevices.Reversed() {
+		hostName := d.localConfig["volatile."+entry.Name+".host_name"]
+		if entry.Config["type"] != "nic" || hostName == "" || !network.InterfaceExists(hostName) {
+			continue
+		}
+
+		dev, err := d.deviceLoad(d, entry.Name, entry.Config, false)
+		if dev == nil {
+			d.logger.Warn("Failed loading device to remove its left over host side state", logger.Ctx{"device": entry.Name, "err": err})
+			continue
+		}
+
+		d.logger.Warn("Removing left over host side state of device", logger.Ctx{"device": entry.Name, "hostName": hostName})
+
+		err = d.deviceStop(dev, false, "")
+		if err != nil {
+			d.logger.Error("Failed removing left over host side state of device", logger.Ctx{"device": entry.Name, "err": err})
+		}
+	}
+}
+
 func (d *qemu) init() error {
 	// Compute the expanded config and device list.
 	err := d.expandConfig()
@@ -9517,6 +9547,11 @@ func (d *qemu) delete(force bool, cleanupDependencies bool) error {
 
 	// Run device removal function for each device while the instance volume still exists.
 	if !d.IsSnapshot() {
+		// Remove host side NIC devices left over from a run that didn't stop cleanly.
+		if !d.IsRunning() {
+			d.cleanupStaleNICs()
+		}
+
 		d.devicesRemove(d, cleanupDependencies)
 	}
 
