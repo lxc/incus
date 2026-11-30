@@ -1017,7 +1017,7 @@ func (d *linstor) waitResourceDefinitionSynced(resourceDefinitionName string) er
 	ctx, cancel := context.WithTimeout(context.TODO(), 5*time.Minute)
 	defer cancel()
 
-	for {
+	for attempt := 0; ; attempt++ {
 		status, err := linstor.Client.ResourceDefinitions.SyncStatus(ctx, resourceDefinitionName)
 		if err != nil {
 			return fmt.Errorf("Unable to get sync status of resource definition %q: %w", resourceDefinitionName, err)
@@ -1030,9 +1030,14 @@ func (d *linstor) waitResourceDefinitionSynced(resourceDefinitionName string) er
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("Timed out waiting for resource definition %q to sync", resourceDefinitionName)
-		case <-time.After(time.Second):
+		case <-time.After(linstorPollDelay(attempt)):
 		}
 	}
+}
+
+// linstorPollDelay returns the delay before the next poll, backing off from 100ms to a second.
+func linstorPollDelay(attempt int) time.Duration {
+	return min(100*time.Millisecond<<min(attempt, 4), time.Second)
 }
 
 func (d *linstor) copyVolume(vol Volume, srcVol Volume) error {
@@ -1098,7 +1103,7 @@ func (d *linstor) copyVolume(vol Volume, srcVol Volume) error {
 	// underlying storage backend being used. For LVM-thin and ZFS the cloning is optimized and should
 	// be considerably faster than for LVM, which uses `dd`.
 loop:
-	for {
+	for attempt := 0; ; attempt++ {
 		cloneStatus, err := linstor.Client.ResourceDefinitions.CloneStatus(context.TODO(), srcResourceDefinition.Name, targetResourceDefinitionName)
 		if err != nil {
 			return fmt.Errorf("Unable to get clone operation status: %w", err)
@@ -1110,7 +1115,7 @@ loop:
 		case clonestatus.Complete:
 			break loop
 		case clonestatus.Cloning:
-			time.Sleep(1 * time.Second)
+			time.Sleep(linstorPollDelay(attempt))
 		case clonestatus.Failed:
 			return errors.New("Clone operation failed")
 		}
