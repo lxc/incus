@@ -1555,6 +1555,10 @@ test_security_regression_guestapi_image() {
     incus project create secreg-gimg -c features.images=true -c features.profiles=false
     incus image copy testimage local: --project default --target-project secreg-gimg --alias secreg-base
     incus init secreg-base secreg-gpub --project secreg-gimg
+
+    # Two unmodified instances published in the same second get the same fingerprint.
+    echo secreg-other | incus file push - secreg-gpub/secreg-other --project secreg-gimg
+
     incus publish secreg-gpub --project secreg-gimg --alias secreg-other --public
     incus delete secreg-gpub --project secreg-gimg
     # The guest-API export matches on the exact (full) fingerprint.
