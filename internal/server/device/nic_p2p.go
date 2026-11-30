@@ -398,6 +398,13 @@ func (d *nicP2P) Stop() (*deviceConfig.RunConfig, error) {
 	return &runConf, nil
 }
 
+// Remove is run when the device is removed from the instance or the instance is deleted.
+func (d *nicP2P) Remove(cleanupDependencies bool) error {
+	d.removeStaleHostInterface()
+
+	return nil
+}
+
 // postStop is run after the device is removed from the instance.
 func (d *nicP2P) postStop() error {
 	defer func() {
