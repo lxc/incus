@@ -258,8 +258,10 @@ func (d *nicMACVLAN) Start() (*deviceConfig.RunConfig, error) {
 	// Decide which parent we should use based on VLAN setting.
 	actualParentName := network.GetHostDevice(d.config["parent"], d.config["vlan"])
 
-	// Record the temporary device name used for deletion later.
-	saveData["host_name"], err = d.generateHostName("mac", d.config["hwaddr"])
+	// Reuse the recorded name so that an interface left over from an unclean stop gets replaced.
+	saveData["host_name"] = d.volatileGet()["host_name"]
+
+	err = d.generateAndPersistHostName(saveData, "mac")
 	if err != nil {
 		return nil, err
 	}
