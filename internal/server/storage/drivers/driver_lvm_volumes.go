@@ -1219,11 +1219,15 @@ func (d *lvm) MountVolume(vol Volume, op *operations.Operation) error {
 			}
 
 			// VM config volumes are small and unmounted while stopped, so repair them when needed.
-			if vol.volType == VolumeTypeVM {
+			if vol.volType == VolumeTypeVM && !vol.mountReadOnly {
 				fsckIfErrors(volDevPath, fsType)
 			}
 
 			mountFlags, mountOptions := linux.ResolveMountOptions(strings.Split(vol.ConfigBlockMountOptions(), ","))
+			if vol.mountReadOnly {
+				mountFlags |= unix.MS_RDONLY
+			}
+
 			err = TryMount(volDevPath, mountPath, fsType, mountFlags, mountOptions)
 			if err != nil {
 				return fmt.Errorf("Failed to mount LVM logical volume: %w", err)

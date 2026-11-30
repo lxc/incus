@@ -131,6 +131,7 @@ type Volume struct {
 	driver               Driver
 	mountCustomPath      string // Mount the filesystem volume at a custom location.
 	mountFilesystemProbe bool   // Probe filesystem type when mounting volume (when needed).
+	mountReadOnly        bool   // Mount the filesystem volume read-only.
 	mountFullFilesystem  bool   // Whether the whole volume, including snapshots data, should be mounted. It is used by the VM config filesystem.
 	hasSource            bool   // Whether the volume is created from a source volume.
 	isDeleted            bool   // Whether we're dealing with a hidden volume (kept until all references are gone).
@@ -585,6 +586,9 @@ func (v Volume) NewVMBlockFilesystemVolume() Volume {
 	// Propagate filesystem probe mode of parent volume.
 	vol.SetMountFilesystemProbe(v.mountFilesystemProbe)
 
+	// Propagate read-only mode of parent volume.
+	vol.SetMountReadOnly(v.mountReadOnly)
+
 	return vol
 }
 
@@ -793,6 +797,11 @@ func (v Volume) ConfigSizeFromSource(srcVol Volume) (string, error) {
 // SetMountFilesystemProbe enables or disables the probing mode when mounting the filesystem volume.
 func (v *Volume) SetMountFilesystemProbe(probe bool) {
 	v.mountFilesystemProbe = probe
+}
+
+// SetMountReadOnly enables or disables read-only mode when mounting the filesystem volume.
+func (v *Volume) SetMountReadOnly(readOnly bool) {
+	v.mountReadOnly = readOnly
 }
 
 // SetHasSource indicates whether the Volume is created from a source.
