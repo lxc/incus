@@ -1387,6 +1387,17 @@ func (d *nicBridged) Remove(cleanupDependencies bool) error {
 		bridgeName = d.config["network"]
 	}
 
+	// Detach an interface left over from an unclean stop (required for openvswitch particularly).
+	hostName := d.staleHostInterface()
+	if bridgeName != "" && hostName != "" {
+		err := network.DetachInterface(d.state, bridgeName, hostName)
+		if err != nil {
+			d.logger.Warn("Failed detaching left over host interface", logger.Ctx{"interface": hostName, "err": err})
+		}
+	}
+
+	d.removeStaleHostInterface()
+
 	if bridgeName != "" {
 		dnsmasq.ConfigMutex.Lock()
 		defer dnsmasq.ConfigMutex.Unlock()
