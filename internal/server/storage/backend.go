@@ -3475,6 +3475,16 @@ func (b *backend) SetInstanceQuota(inst instance.Instance, size string, vmStateS
 
 // MountInstance mounts the instance's root volume.
 func (b *backend) MountInstance(inst instance.Instance, op *operations.Operation) (*MountInfo, error) {
+	return b.mountInstance(inst, false, op)
+}
+
+// MountInstanceReadOnly is the same as MountInstance but mounts a not yet mounted filesystem read-only.
+// This is only effective on remote storage drivers using block volumes.
+func (b *backend) MountInstanceReadOnly(inst instance.Instance, op *operations.Operation) (*MountInfo, error) {
+	return b.mountInstance(inst, true, op)
+}
+
+func (b *backend) mountInstance(inst instance.Instance, readOnly bool, op *operations.Operation) (*MountInfo, error) {
 	l := b.logger.AddContext(logger.Ctx{"project": inst.Project().Name, "instance": inst.Name()})
 	l.Debug("MountInstance started")
 	defer l.Debug("MountInstance finished")
@@ -3516,6 +3526,8 @@ func (b *backend) MountInstance(inst instance.Instance, op *operations.Operation
 		contentType := InstanceContentType(inst)
 		vol = b.GetVolume(volType, contentType, volStorageName, nil)
 	}
+
+	vol.SetMountReadOnly(readOnly)
 
 	err = b.driver.MountVolume(vol, op)
 	if err != nil {
