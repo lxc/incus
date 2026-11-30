@@ -523,21 +523,15 @@ func (c *ClusterTx) instanceProfilesFill(ctx context.Context, snapshotsMode bool
 	}
 
 	if len(profilesByID) > 0 {
-		// Get all profiles.
-		profiles, err := cluster.GetProfiles(ctx, c.Tx())
-		if err != nil {
-			return fmt.Errorf("Failed loading profiles: %w", err)
+		// Only load the profiles referenced by the instances in the list.
+		profileIDs := make([]int, 0, len(profilesByID))
+		for profileID := range profilesByID {
+			profileIDs = append(profileIDs, profileID)
 		}
 
-		// Only keep the profiles that are actually referenced by the instances in the list.
-		referencedProfiles := make([]cluster.Profile, 0, len(profilesByID))
-		for _, profile := range profiles {
-			_, ok := profilesByID[profile.ID]
-			if !ok {
-				continue
-			}
-
-			referencedProfiles = append(referencedProfiles, profile)
+		referencedProfiles, err := cluster.GetProfilesByID(ctx, c.Tx(), profileIDs)
+		if err != nil {
+			return fmt.Errorf("Failed loading profiles: %w", err)
 		}
 
 		// Get the configs of the referenced profiles.
