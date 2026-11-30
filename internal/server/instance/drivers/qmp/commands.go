@@ -1380,6 +1380,31 @@ func (m *Monitor) QueryNamedBlockNodes() ([]string, error) {
 	return result, nil
 }
 
+// InsertedBlockNodes returns the top block node of each block device that has a medium inserted.
+func (m *Monitor) InsertedBlockNodes() ([]string, error) {
+	var resp struct {
+		Return []struct {
+			Inserted *struct {
+				NodeName string `json:"node-name"`
+			} `json:"inserted"`
+		} `json:"return"`
+	}
+
+	err := m.Run("query-block", nil, &resp)
+	if err != nil {
+		return nil, err
+	}
+
+	result := []string{}
+	for _, r := range resp.Return {
+		if r.Inserted != nil && r.Inserted.NodeName != "" {
+			result = append(result, r.Inserted.NodeName)
+		}
+	}
+
+	return result, nil
+}
+
 // ChangeBackingFile changes backing file name for node.
 func (m *Monitor) ChangeBackingFile(deviceNodeName string, imageNodeName string, backingFilename string) error {
 	var args struct {

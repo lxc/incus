@@ -3716,6 +3716,160 @@ func (d *qemu) RegisterDevices() {
 		if err != nil {
 			d.logger.Error("Failed mirroring UEFI variables", logger.Ctx{"err": err})
 		}
+
+		d.recoverEphemeralSnapshots()
+	}
+}
+
+// recoverEphemeralSnapshots merges the temporary disk snapshots that an earlier daemon left on a running VM.
+// A live migration redirects the guest writes to an ephemeral snapshot whose file is already unlinked, and only
+// the migration merges it back. If the daemon stopped during the migration, the guest keeps writing to that
+// snapshot: its writes are lost when the VM stops, and every later migration fails on the existing node.
+func (d *qemu) recoverEphemeralSnapshots() {
+	monitor, err := d.qmpConnect()
+	if err != nil {
+		return
+	}
+
+	nodes, err := monitor.QueryNamedBlockNodes()
+	if err != nil {
+		d.logger.Warn("Failed listing block nodes to find left over temporary snapshots", logger.Ctx{"err": err})
+		return
+	}
+
+	// A temporary snapshot is named after the disk's node or its top qcow2 layer.
+	snapshots := []string{}
+	for _, dev := range d.expandedDevices.Sorted() {
+		if dev.Config["type"] != "disk" {
+			continue
+		}
+
+		nodeName := d.blockNodeName(linux.PathNameEncode(dev.Name))
+		for _, layer := range filterAndSortQcow2Blockdevs(nodes, nodeName) {
+			snapshot := ephemeralSnapshotName(layer)
+			if slices.Contains(nodes, snapshot) {
+				snapshots = append(snapshots, snapshot)
+			}
+		}
+	}
+
+	if len(snapshots) == 0 {
+		return
+	}
+
+	// A temporary snapshot can only be left over from an earlier daemon, unless an operation runs now.
+	op, err := operationlock.Create(d.Project().Name, d.Name(), nil, operationlock.ActionUpdate, false, false)
+	if err != nil {
+		return
+	}
+
+	// Merging can take minutes, so don't hold the daemon startup for it.
+	go func() {
+		defer op.Done(nil)
+
+		d.mergeLeftOverSnapshots(monitor, nodes, snapshots)
+	}()
+}
+
+// mergeLeftOverSnapshots merges or removes the given left over temporary disk snapshots.
+func (d *qemu) mergeLeftOverSnapshots(monitor *qmp.Monitor, nodes []string, snapshots []string) {
+	// The target can't run the guest before the migration completes, so abort it to get the guest back.
+	migrateStatus, err := monitor.QueryMigrate()
+	if err == nil && slices.Contains([]string{"setup", "active", "pre-switchover", "device", "wait-unplug"}, migrateStatus.Status) {
+		d.logger.Warn("Cancelling left over migration", logger.Ctx{"status": migrateStatus.Status})
+
+		err = monitor.MigrateCancel()
+		if err != nil {
+			d.logger.Warn("Failed cancelling left over migration", logger.Ctx{"err": err})
+		}
+
+		// Wait for QEMU to hand the guest back.
+		for range 20 {
+			migrateStatus, err = monitor.QueryMigrate()
+			if err != nil || migrateStatus.Status == "cancelled" || migrateStatus.Status == "completed" {
+				break
+			}
+
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+
+	// A VM that is still paused may be the source of a live migration that its target already runs.
+	// Resuming it for the merge would run the instance twice, so leave that decision to the user.
+	status, err := monitor.Status()
+	if err != nil {
+		d.logger.Error("Failed checking the instance status to merge left over temporary disk snapshots", logger.Ctx{"snapshots": snapshots, "err": err})
+		return
+	}
+
+	if status != "running" {
+		d.logger.Error("Not merging left over temporary disk snapshots, the instance isn't running", logger.Ctx{"snapshots": snapshots, "status": status})
+		return
+	}
+
+	// An NBD session of the earlier daemon keeps exporting its snapshot, which blocks the removal.
+	exports, err := monitor.QueryNBDBlockExports()
+	if err == nil && slices.ContainsFunc(exports, func(export qmp.BlockExport) bool { return slices.Contains(snapshots, export.NodeName) }) {
+		d.logger.Warn("Stopping left over NBD server")
+
+		err = monitor.NBDServerStop()
+		if err != nil {
+			d.logger.Warn("Failed stopping left over NBD server", logger.Ctx{"err": err})
+		}
+	}
+
+	for _, snapshot := range snapshots {
+		l := d.logger.AddContext(logger.Ctx{"snapshot": snapshot})
+		l.Warn("Found left over temporary disk snapshot")
+
+		// Stop a migration transfer or a backup job that still uses the snapshot, as it blocks the merge.
+		err = monitor.BlockJobCancelWait(snapshot)
+		if err != nil {
+			l.Debug("No block job to cancel on left over temporary disk snapshot", logger.Ctx{"err": err})
+		}
+
+		nbdNode := strings.TrimSuffix(snapshot, "-snap") + "-nbd"
+		if slices.Contains(nodes, nbdNode) {
+			time.Sleep(time.Second) // Wait for the cancelled job to release it.
+
+			err = monitor.RemoveBlockDevice(nbdNode)
+			if err != nil {
+				l.Warn("Failed removing left over NBD migration target", logger.Ctx{"node": nbdNode, "err": err})
+			}
+		}
+
+		// The guest writes to the snapshot if it is the top node of a device. Otherwise it is a
+		// copy-before-write overlay of a backup or export, which holds no guest data.
+		inserted, err := monitor.InsertedBlockNodes()
+		if err != nil {
+			l.Error("Failed checking if the guest uses the left over temporary disk snapshot", logger.Ctx{"err": err})
+			continue
+		}
+
+		if slices.Contains(inserted, snapshot) {
+			err = d.mergeEphemeralSnapshot(monitor, snapshot)
+			if err != nil {
+				l.Error("Failed merging left over temporary disk snapshot, the guest writes stay in it until it is merged", logger.Ctx{"err": err})
+				continue
+			}
+
+			l.Warn("Merged left over temporary disk snapshot back into the disk")
+			continue
+		}
+
+		err = d.removeEphemeralOverlay(monitor, snapshot)
+		if err != nil {
+			l.Error("Failed removing left over temporary snapshot overlay", logger.Ctx{"err": err})
+			continue
+		}
+
+		l.Warn("Removed left over temporary snapshot overlay")
+	}
+
+	// The migration keeps QEMU around on guest shutdown, so restore the default.
+	err = monitor.SetAction(map[string]string{"shutdown": "poweroff"})
+	if err != nil {
+		d.logger.Warn("Failed restoring the shutdown action", logger.Ctx{"err": err})
 	}
 }
 
