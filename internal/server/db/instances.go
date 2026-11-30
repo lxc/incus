@@ -296,15 +296,25 @@ func (c *ClusterTx) GetNICConflictCandidateIDs(ctx context.Context, member strin
 	return query.SelectIntegers(ctx, c.tx, stmt, args...)
 }
 
+// GetLocalInstanceIDsWithConfig returns the IDs of the instances on the local member that may have the given
+// config key set, either directly or through a profile. Overrides aren't applied, so check the expanded config.
+func (c *ClusterTx) GetLocalInstanceIDsWithConfig(ctx context.Context, key string) ([]int, error) {
+	stmt := `
+SELECT instances.id FROM instances
+  WHERE instances.node_id = ? AND (
+    EXISTS (SELECT 1 FROM instances_config WHERE instances_config.instance_id = instances.id AND instances_config.key = ? AND instances_config.value != '')
+    OR EXISTS (SELECT 1 FROM instances_profiles JOIN profiles_config ON profiles_config.profile_id = instances_profiles.profile_id WHERE instances_profiles.instance_id = instances.id AND profiles_config.key = ? AND profiles_config.value != '')
+  )`
+
+	return query.SelectIntegers(ctx, c.tx, stmt, c.nodeID, key, key)
+}
+
 // ErrInstanceListStop used as return value from InstanceList's instanceFunc when prematurely stopping the search.
 var ErrInstanceListStop = errors.New("search stopped")
 
 // InstanceList loads all instances across all projects and for each instance runs the instanceFunc passing in the
 // instance and it's project and profiles. Accepts optional filter arguments to specify a subset of instances.
 func (c *ClusterTx) InstanceList(ctx context.Context, instanceFunc func(inst InstanceArgs, project api.Project) error, filters ...cluster.InstanceFilter) error {
-	projectsByName := make(map[string]*api.Project)
-	var instances map[int]InstanceArgs
-
 	emptyFilter := cluster.InstanceFilter{}
 	validFilters := []cluster.InstanceFilter{}
 	for _, filter := range filters {
@@ -317,6 +327,29 @@ func (c *ClusterTx) InstanceList(ctx context.Context, instanceFunc func(inst Ins
 		}
 	}
 
+	// Get all instances using supplied filter.
+	dbInstances, err := cluster.GetInstances(ctx, c.tx, validFilters...)
+	if err != nil {
+		return fmt.Errorf("Failed loading instances: %w", err)
+	}
+
+	return c.instanceList(ctx, instanceFunc, dbInstances)
+}
+
+// InstanceListByID is the same as InstanceList but for the instances with the given database IDs.
+func (c *ClusterTx) InstanceListByID(ctx context.Context, instanceFunc func(inst InstanceArgs, project api.Project) error, instanceIDs []int) error {
+	dbInstances, err := cluster.GetInstancesByID(ctx, c.tx, instanceIDs)
+	if err != nil {
+		return fmt.Errorf("Failed loading instances: %w", err)
+	}
+
+	return c.instanceList(ctx, instanceFunc, dbInstances)
+}
+
+// instanceList runs instanceFunc on each of the given instances along with its project.
+func (c *ClusterTx) instanceList(ctx context.Context, instanceFunc func(inst InstanceArgs, project api.Project) error, dbInstances []cluster.Instance) error {
+	projectsByName := make(map[string]*api.Project)
+
 	// Retrieve required info from the database in single transaction for performance.
 	// Get all projects.
 	projects, err := cluster.GetProjects(ctx, c.tx)
@@ -324,14 +357,8 @@ func (c *ClusterTx) InstanceList(ctx context.Context, instanceFunc func(inst Ins
 		return fmt.Errorf("Failed loading projects: %w", err)
 	}
 
-	// Get all instances using supplied filter.
-	dbInstances, err := cluster.GetInstances(ctx, c.tx, validFilters...)
-	if err != nil {
-		return fmt.Errorf("Failed loading instances: %w", err)
-	}
-
 	// Fill instances with config, devices and profiles.
-	instances, err = c.InstancesToInstanceArgs(ctx, true, dbInstances...)
+	instances, err := c.InstancesToInstanceArgs(ctx, true, dbInstances...)
 	if err != nil {
 		return err
 	}

@@ -522,6 +522,56 @@ func TestGetNICConflictCandidateIDs(t *testing.T) {
 	assert.Equal(t, []int{3}, ids)
 }
 
+func TestGetLocalInstanceIDsWithConfig(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	nodeID1 := int64(1) // This is the default local member
+
+	nodeID2, err := tx.CreateNode("node2", "1.2.3.4:666")
+	require.NoError(t, err)
+
+	addContainer(t, tx, nodeID1, "c1")
+	addContainer(t, tx, nodeID1, "c2")
+	addContainer(t, tx, nodeID2, "c3")
+	addContainer(t, tx, nodeID1, "c4")
+	addContainer(t, tx, nodeID1, "c5")
+
+	addContainerConfig(t, tx, "c1", "snapshots.schedule", "@daily")
+	addContainerConfig(t, tx, "c3", "snapshots.schedule", "@daily")
+	addContainerConfig(t, tx, "c5", "snapshots.schedule", "")
+
+	_, err = tx.Tx().Exec("INSERT INTO profiles(name, project_id, description) VALUES ('p1', 1, '')")
+	require.NoError(t, err)
+
+	_, err = tx.Tx().Exec("INSERT INTO profiles_config(profile_id, key, value) VALUES ((SELECT id FROM profiles WHERE name = 'p1'), 'snapshots.schedule', '@hourly')")
+	require.NoError(t, err)
+
+	_, err = tx.Tx().Exec("INSERT INTO instances_profiles(instance_id, profile_id, apply_order) VALUES (?, (SELECT id FROM profiles WHERE name = 'p1'), 1)", getContainerID(t, tx, "c4"))
+	require.NoError(t, err)
+
+	ids, err := tx.GetLocalInstanceIDsWithConfig(context.Background(), "snapshots.schedule")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int{1, 4}, ids)
+
+	names := []string{}
+	err = tx.InstanceListByID(context.Background(), func(inst db.InstanceArgs, p api.Project) error {
+		names = append(names, inst.Name)
+		if inst.Name == "c4" {
+			assert.Len(t, inst.Profiles, 1)
+			assert.Equal(t, "@hourly", inst.Profiles[0].Config["snapshots.schedule"])
+		}
+
+		return nil
+	}, ids)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"c1", "c4"}, names)
+
+	ids, err = tx.GetLocalInstanceIDsWithConfig(context.Background(), "snapshots.expiry")
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+}
+
 func TestGetInstancePool(t *testing.T) {
 	dbCluster, cleanup := db.NewTestCluster(t)
 	defer cleanup()
