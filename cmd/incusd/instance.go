@@ -816,10 +816,18 @@ func pruneExpiredAndAutoCreateInstanceSnapshotsTask(d *Daemon) (task.Func, task.
 		}
 
 		// Get list of instances on the local member that are due to have snapshots creating.
-		filter := dbCluster.InstanceFilter{Node: &s.ServerName}
-
 		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
-			return tx.InstanceList(ctx, func(dbInst db.InstanceArgs, p api.Project) error {
+			// Only load the instances that may have a schedule.
+			instanceIDs, err := tx.GetLocalInstanceIDsWithConfig(ctx, "snapshots.schedule")
+			if err != nil {
+				return err
+			}
+
+			if len(instanceIDs) == 0 {
+				return nil
+			}
+
+			return tx.InstanceListByID(ctx, func(dbInst db.InstanceArgs, p api.Project) error {
 				err = project.AllowSnapshotCreation(&p)
 				if err != nil {
 					return nil
@@ -850,7 +858,7 @@ func pruneExpiredAndAutoCreateInstanceSnapshotsTask(d *Daemon) (task.Func, task.
 				instances = append(instances, inst)
 
 				return nil
-			}, filter)
+			}, instanceIDs)
 		})
 		if err != nil {
 			logger.Error("Failed getting instance snapshot schedule info", logger.Ctx{"err": err})
