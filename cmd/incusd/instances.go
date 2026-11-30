@@ -707,6 +707,12 @@ func instanceShutdown(s *state.State, inst instance.Instance, forceCh <-chan str
 		shutdown := func() {
 			err := inst.Shutdown(timeout)
 			if err != nil {
+				// The instance shut down, so the failure isn't a reason to force it.
+				if instanceIsStopped(inst) {
+					logger.Warn("Failed completing instance shutdown", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "err": err})
+					return
+				}
+
 				logger.Warn("Failed shutting down instance, forcefully stopping", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "timeout": timeout, "err": err})
 				markForced(fmt.Sprintf("Didn't shut down within %s during server shutdown", timeout))
 				err = inst.Stop(false)
@@ -845,6 +851,12 @@ func instanceShutdownOrForceStop(s *state.State, inst instance.Instance, during 
 	timeout := time.Duration(val) * time.Second
 
 	err = inst.Shutdown(timeout)
+	if err != nil && instanceIsStopped(inst) {
+		// The instance shut down, so the failure isn't a reason to force it.
+		logger.Warn("Failed completing instance shutdown", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "err": err})
+		err = nil
+	}
+
 	if err != nil {
 		logger.Warn("Failed shutting down instance, forcing stop", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "timeout": timeout, "err": err})
 		instanceForcedStopWarn(s, inst, fmt.Sprintf("Didn't shut down within %s during %s", timeout, during))
@@ -860,6 +872,11 @@ func instanceShutdownOrForceStop(s *state.State, inst instance.Instance, during 
 	instanceForcedStopResolve(s, inst)
 
 	return nil
+}
+
+// instanceIsStopped returns whether the instance is fully stopped.
+func instanceIsStopped(inst instance.Instance) bool {
+	return strings.EqualFold(inst.State(), api.Stopped.String())
 }
 
 // instanceForcedStopWarn records that the instance had to be forcefully stopped.

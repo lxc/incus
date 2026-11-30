@@ -620,6 +620,20 @@ func (d *Daemon) getTrustedCertificates() (map[certificate.Type]map[string]x509.
 // Returns whether trusted or not, the username (or certificate fingerprint) of the trusted client, and the type of
 // client that has been authenticated (cluster, unix, or tls).
 func (d *Daemon) Authenticate(w http.ResponseWriter, r *http.Request) (bool, string, string, map[string]any, error) {
+	// Reuse the result when the request was already authenticated.
+	protocol, okProtocol := r.Context().Value(request.CtxProtocol).(string)
+	username, okUsername := r.Context().Value(request.CtxUsername).(string)
+	if okProtocol && okUsername {
+		var claims map[string]any
+
+		val, ok := r.Context().Value(request.CtxClaims).(map[string]any)
+		if ok {
+			claims = val
+		}
+
+		return true, username, protocol, claims, nil
+	}
+
 	trustedCerts, err := d.getTrustedCertificates()
 	if err != nil {
 		return false, "", "", nil, err

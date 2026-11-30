@@ -2303,13 +2303,14 @@ func (d *zfs) SetVolumeQuota(vol Volume, size string, allowUnsafeResize bool, op
 // It keeps retrying every half a second until the context is canceled or expires.
 func (d *zfs) tryGetVolumeDiskPathFromDataset(ctx context.Context, dataset string) (string, error) {
 	for {
-		if ctx.Err() != nil {
-			return "", fmt.Errorf("Failed to locate zvol for %q: %w", dataset, ctx.Err())
-		}
-
 		diskPath, err := d.getVolumeDiskPathFromDataset(dataset)
 		if err == nil {
 			return diskPath, nil
+		}
+
+		// Checked after a first attempt as the context is cancelled during daemon shutdown.
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("Failed to locate zvol for %q: %w", dataset, ctx.Err())
 		}
 
 		time.Sleep(500 * time.Millisecond)
