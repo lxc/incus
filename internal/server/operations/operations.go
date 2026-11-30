@@ -260,11 +260,12 @@ func (op *Operation) Request() *http.Request {
 }
 
 func (op *Operation) done() {
+	op.lock.Lock()
 	if op.readonly {
+		op.lock.Unlock()
 		return
 	}
 
-	op.lock.Lock()
 	op.readonly = true
 	op.onRun = nil
 	op.onCancel = nil
@@ -303,7 +304,7 @@ func (op *Operation) done() {
 			// Operations can be deleted from the database before the operation clean up go routine has
 			// run in cases where the project that the operation(s) are associated to is deleted first.
 			// So don't log warning if operation not found.
-			op.logger.Warn("Failed to delete operation", logger.Ctx{"status": op.status, "err": err})
+			op.logger.Warn("Failed to delete operation", logger.Ctx{"status": op.Status(), "err": err})
 		}
 	}()
 }
@@ -632,6 +633,9 @@ func (op *Operation) render(connectSecrets bool) (string, *api.Operation, error)
 func (op *Operation) Wait(ctx context.Context) error {
 	select {
 	case <-op.finished.Done():
+		op.lock.Lock()
+		defer op.lock.Unlock()
+
 		return op.err
 	case <-ctx.Done():
 		return ctx.Err()
@@ -793,6 +797,9 @@ func (op *Operation) Project() string {
 
 // Status returns the operation status.
 func (op *Operation) Status() api.StatusCode {
+	op.lock.Lock()
+	defer op.lock.Unlock()
+
 	return op.status
 }
 
