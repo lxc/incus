@@ -162,6 +162,7 @@ type Endpoints struct {
 	servers   map[kind]*http.Server // HTTP servers by endpoint type.
 	cert      *localtls.CertInfo    // Keypair and CA to use for TLS.
 	inherited map[kind]bool         // Store whether the listener came through socket activation
+	retries   map[kind]string       // Addresses with a pending background retry
 
 	systemdListenFDsStart int // First socket activation FD, for tests.
 }
@@ -184,6 +185,7 @@ func (e *Endpoints) up(config *Config) error {
 
 	e.cert = config.Cert
 	e.inherited = map[kind]bool{}
+	e.retries = map[kind]string{}
 
 	var err error
 
@@ -253,19 +255,11 @@ func (e *Endpoints) up(config *Config) error {
 
 					return networkAddressErr
 				}
-
-				e.serve(cluster)
 			}
 		} else if networkAddressErr != nil {
-			logger.Error("Cannot currently listen on https socket, re-trying once in 30s...", logger.Ctx{"err": networkAddressErr})
-
-			go func() {
-				time.Sleep(30 * time.Second)
-				err := e.NetworkUpdateAddress(config.NetworkAddress)
-				if err != nil {
-					logger.Error("Still unable to listen on https socket", logger.Ctx{"err": err})
-				}
-			}()
+			e.retryListener(network, config.NetworkAddress, networkAddressErr, func() error {
+				return e.NetworkUpdateAddress(config.NetworkAddress)
+			})
 		}
 	}
 
@@ -291,17 +285,17 @@ func (e *Endpoints) up(config *Config) error {
 
 			return err
 		}
-
-		e.serve(cluster)
 	}
 
 	if config.DebugAddress != "" {
-		e.listeners[pprof], err = pprofCreateListener(config.DebugAddress)
+		listener, err := pprofCreateListener(config.DebugAddress)
 		if err != nil {
-			return err
+			e.retryListener(pprof, config.DebugAddress, err, func() error {
+				return e.PprofUpdateAddress(config.DebugAddress)
+			})
+		} else {
+			e.listeners[pprof] = listener
 		}
-
-		e.serve(pprof)
 	}
 
 	for kind := range e.listeners {
@@ -312,29 +306,73 @@ func (e *Endpoints) up(config *Config) error {
 }
 
 // UpMetrics brings up metrics listener on specified address.
-func (e *Endpoints) UpMetrics(listenAddress string) error {
-	var err error
-	e.listeners[metrics], err = metricsCreateListener(listenAddress, e.cert)
+func (e *Endpoints) UpMetrics(listenAddress string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	listener, err := metricsCreateListener(listenAddress, e.cert)
 	if err != nil {
-		return fmt.Errorf("Failed starting metrics listener: %w", err)
+		e.retryListener(metrics, listenAddress, err, func() error {
+			return e.MetricsUpdateAddress(listenAddress, e.NetworkCert())
+		})
+
+		return
 	}
 
+	e.listeners[metrics] = listener
 	e.serve(metrics)
-
-	return nil
 }
 
-// UpStorageBuckets brings up storage buvkets listener on specified address.
-func (e *Endpoints) UpStorageBuckets(listenAddress string) error {
-	var err error
-	e.listeners[storageBuckets], err = storageBucketsCreateListener(listenAddress, e.cert)
+// UpStorageBuckets brings up storage buckets listener on specified address.
+func (e *Endpoints) UpStorageBuckets(listenAddress string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	listener, err := storageBucketsCreateListener(listenAddress, e.cert)
 	if err != nil {
-		return fmt.Errorf("Failed starting storage buckets listener: %w", err)
+		e.retryListener(storageBuckets, listenAddress, err, func() error {
+			return e.StorageBucketsUpdateAddress(listenAddress, e.NetworkCert())
+		})
+
+		return
 	}
 
+	e.listeners[storageBuckets] = listener
 	e.serve(storageBuckets)
+}
 
-	return nil
+// retryListener logs a non-fatal listener failure and retries it once in the background.
+// The caller must hold e.mu.
+func (e *Endpoints) retryListener(kind kind, address string, err error, retry func() error) {
+	logger.Error("Cannot currently listen on socket, re-trying once in 30s...", logger.Ctx{"type": kind.String(), "address": address, "err": err})
+
+	e.retries[kind] = address
+
+	go func() {
+		time.Sleep(30 * time.Second)
+
+		// Skip the retry if the address was changed in the meantime.
+		e.mu.Lock()
+		pending, ok := e.retries[kind]
+		delete(e.retries, kind)
+		e.mu.Unlock()
+
+		if !ok || pending != address {
+			return
+		}
+
+		err := retry()
+		if err != nil {
+			logger.Error("Still unable to listen on socket", logger.Ctx{"type": kind.String(), "address": address, "err": err})
+		}
+	}()
+}
+
+// cancelRetry drops any pending background retry for the listener.
+func (e *Endpoints) cancelRetry(kind kind) {
+	e.mu.Lock()
+	delete(e.retries, kind)
+	e.mu.Unlock()
 }
 
 // Down brings down all endpoints and stops serving HTTP requests.

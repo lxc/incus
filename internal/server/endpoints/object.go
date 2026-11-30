@@ -53,6 +53,8 @@ func (e *Endpoints) StorageBucketsUpdateAddress(address string, cert *localtls.C
 		address = internalUtil.CanonicalNetworkAddress(address, ports.HTTPSStorageBucketsDefaultPort)
 	}
 
+	e.cancelRetry(storageBuckets)
+
 	oldAddress := e.StorageBucketsAddress()
 	if address == oldAddress {
 		return nil
@@ -97,10 +99,12 @@ func (e *Endpoints) StorageBucketsUpdateAddress(address string, cert *localtls.C
 		listener, err := getListener(address)
 		if err != nil {
 			// Attempt to revert to the previous address
-			listener, err1 := getListener(oldAddress)
-			if err1 == nil {
-				e.listeners[storageBuckets] = *listener
-				e.serve(storageBuckets)
+			if oldAddress != "" {
+				listener, err1 := getListener(oldAddress)
+				if err1 == nil {
+					e.listeners[storageBuckets] = *listener
+					e.serve(storageBuckets)
+				}
 			}
 
 			return err
