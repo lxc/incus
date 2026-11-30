@@ -3713,10 +3713,7 @@ func (d *qemu) RegisterDevices() {
 			d.logger.Error("Failed mirroring UEFI variables", logger.Ctx{"err": err})
 		}
 
-		// A temporary snapshot can only be left over from an earlier daemon, unless an operation runs now.
-		if operationlock.Get(d.Project().Name, d.Name()) == nil {
-			d.recoverEphemeralSnapshots()
-		}
+		d.recoverEphemeralSnapshots()
 	}
 }
 
@@ -3756,6 +3753,22 @@ func (d *qemu) recoverEphemeralSnapshots() {
 		return
 	}
 
+	// A temporary snapshot can only be left over from an earlier daemon, unless an operation runs now.
+	op, err := operationlock.Create(d.Project().Name, d.Name(), nil, operationlock.ActionUpdate, false, false)
+	if err != nil {
+		return
+	}
+
+	// Merging can take minutes, so don't hold the daemon startup for it.
+	go func() {
+		defer op.Done(nil)
+
+		d.mergeLeftOverSnapshots(monitor, nodes, snapshots)
+	}()
+}
+
+// mergeLeftOverSnapshots merges or removes the given left over temporary disk snapshots.
+func (d *qemu) mergeLeftOverSnapshots(monitor *qmp.Monitor, nodes []string, snapshots []string) {
 	// The target can't run the guest before the migration completes, so abort it to get the guest back.
 	migrateStatus, err := monitor.QueryMigrate()
 	if err == nil && slices.Contains([]string{"setup", "active", "pre-switchover", "device", "wait-unplug"}, migrateStatus.Status) {
