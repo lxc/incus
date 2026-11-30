@@ -443,6 +443,12 @@ func (d *nicMACVLAN) postStop() error {
 	return nil
 }
 
+// Remove is run when the device is removed from the instance or the instance is deleted.
+func (d *nicMACVLAN) Remove(cleanupDependencies bool) error {
+	// Clear what an unclean stop left behind, this is a no-op after a clean one.
+	return d.postStop()
+}
+
 // UpdatableFields returns a list of fields that can be updated without triggering a device remove & add.
 func (d *nicMACVLAN) UpdatableFields(oldDevice Type) []string {
 	// Check old and new device types match.
