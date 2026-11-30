@@ -126,6 +126,10 @@ func main() {
 	forkfileCmd := cmdForkfile{global: &globalCmd}
 	app.AddCommand(forkfileCmd.command())
 
+	// forkfreeze sub-command
+	forkfreezeCmd := cmdForkfreeze{global: &globalCmd}
+	app.AddCommand(forkfreezeCmd.command())
+
 	// forkqemu sub-command
 	forkqemuCmd := cmdForkqemu{global: &globalCmd}
 	app.AddCommand(forkqemuCmd.command())
