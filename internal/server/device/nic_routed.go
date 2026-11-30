@@ -1220,6 +1220,13 @@ func (d *nicRouted) Stop() (*deviceConfig.RunConfig, error) {
 	return &runConf, nil
 }
 
+// Remove is run when the device is removed from the instance or the instance is deleted.
+func (d *nicRouted) Remove(cleanupDependencies bool) error {
+	d.removeStaleHostInterface()
+
+	return nil
+}
+
 // postStop is run after the device is removed from the instance.
 func (d *nicRouted) postStop() error {
 	defer func() {
