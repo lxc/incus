@@ -189,8 +189,8 @@ func (d *qemu) saveBootState(bs qemuBootState) error {
 	return d.VolatileSet(volatileSet)
 }
 
-// savePCIPorts records how the PCIe ports differ from what a regular start sets up.
-func (d *qemu) savePCIPorts(monitor *qmp.Monitor) error {
+// saveDeviceAddresses records where the devices sit so that a stateful restore can put them back.
+func (d *qemu) saveDeviceAddresses(monitor *qmp.Monitor) error {
 	if d.localConfig["volatile.vm.boot_state"] == "" {
 		return nil
 	}
@@ -200,9 +200,19 @@ func (d *qemu) savePCIPorts(monitor *qmp.Monitor) error {
 		return err
 	}
 
+	changed, err := d.updatePCIPorts(monitor, bs)
+	if err != nil || !changed {
+		return err
+	}
+
+	return d.saveBootState(*bs)
+}
+
+// updatePCIPorts sets how the PCIe ports differ from what a regular start sets up in the boot state.
+func (d *qemu) updatePCIPorts(monitor *qmp.Monitor, bs *qemuBootState) (bool, error) {
 	devices, err := monitor.QueryPCI()
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	// Get the devices sitting on each port.
@@ -309,11 +319,11 @@ func (d *qemu) savePCIPorts(monitor *qmp.Monitor) error {
 	}
 
 	if slices.Equal(vacated, bs.PCIVacated) && maps.EqualFunc(hotplug, bs.PCIHotplug, slices.Equal[[]int]) {
-		return nil
+		return false, nil
 	}
 
 	bs.PCIHotplug = hotplug
 	bs.PCIVacated = vacated
 
-	return d.saveBootState(*bs)
+	return true, nil
 }

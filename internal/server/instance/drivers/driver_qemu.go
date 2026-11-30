@@ -607,9 +607,9 @@ func (d *qemu) getMonitorEventHandler() func(event string, data map[string]any) 
 
 			devID, ok := data["device"].(string)
 			if ok && strings.HasPrefix(devID, qemuDeviceIDPrefix) {
-				err = d.savePCIPorts(monitor)
+				err = d.saveDeviceAddresses(monitor)
 				if err != nil {
-					d.logger.Warn("Failed recording PCIe ports", logger.Ctx{"err": err})
+					d.logger.Warn("Failed recording device addresses", logger.Ctx{"err": err})
 				}
 
 				break
@@ -1872,8 +1872,8 @@ func (d *qemu) saveState(monitor *qmp.Monitor) error {
 		return err
 	}
 
-	// The same goes for the PCIe ports the devices sit on.
-	err = d.savePCIPorts(monitor)
+	// The same goes for where the devices sit.
+	err = d.saveDeviceAddresses(monitor)
 	if err != nil {
 		return err
 	}
@@ -3820,14 +3820,14 @@ func (d *qemu) deviceStart(dev device.Device, instanceRunning bool) (*deviceConf
 				return nil, err
 			}
 
-			// Record the port the device was plugged into, the device itself is in place by now.
+			// Record where the device was plugged in, the device itself is in place by now.
 			monitor, err := d.qmpConnect()
 			if err == nil {
-				err = d.savePCIPorts(monitor)
+				err = d.saveDeviceAddresses(monitor)
 			}
 
 			if err != nil {
-				l.Warn("Failed recording PCIe ports", logger.Ctx{"err": err})
+				l.Warn("Failed recording device addresses", logger.Ctx{"err": err})
 			}
 		}
 	}
@@ -4271,14 +4271,14 @@ func (d *qemu) deviceStop(dev device.Device, instanceRunning bool, _ string) err
 			}
 		}
 
-		// Record the port the device was unplugged from, the device itself is gone by now.
+		// Record where the device was unplugged from, the device itself is gone by now.
 		monitor, err := d.qmpConnect()
 		if err == nil {
-			err = d.savePCIPorts(monitor)
+			err = d.saveDeviceAddresses(monitor)
 		}
 
 		if err != nil {
-			l.Warn("Failed recording PCIe ports", logger.Ctx{"err": err})
+			l.Warn("Failed recording device addresses", logger.Ctx{"err": err})
 		}
 	}
 
