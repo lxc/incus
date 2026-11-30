@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-26 22:21-0500\n"
+"POT-Creation-Date: 2026-11-30 18:10-0500\n"
 "PO-Revision-Date: 2026-04-21 02:57+0000\n"
 "Last-Translator: Alberto Donato <ack@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Italian <https://hosted.weblate.org/projects/incus/cli/it/>\n"
@@ -119,7 +119,7 @@ msgstr ""
 "###   source: /home/chb/mnt/lxd_test/default.img\n"
 "###   zfs.pool_name: default"
 
-#: cmd/incus/low_level.go:494
+#: cmd/incus/low_level.go:454
 #, fuzzy
 msgid ""
 "### This is a YAML representation of the UEFI variable.\n"
@@ -705,7 +705,7 @@ msgstr ""
 msgid "'%s' isn't a supported file type"
 msgstr "'%s' non è un tipo di file supportato."
 
-#: cmd/incus/low_level.go:751
+#: cmd/incus/low_level.go:711
 msgid "(binary data)"
 msgstr ""
 
@@ -714,17 +714,17 @@ msgstr ""
 msgid "(default layout: %s)"
 msgstr ""
 
-#: cmd/incus/low_level.go:756
+#: cmd/incus/low_level.go:716
 #, c-format
 msgid "(error: %w)"
 msgstr ""
 
-#: cmd/incus/low_level.go:743
+#: cmd/incus/low_level.go:703
 msgid "(no timestamp)"
 msgstr ""
 
-#: cmd/incus/low_level.go:1613 cmd/incus/low_level.go:1621
-#: cmd/incus/low_level.go:1641 cmd/incus/low_level.go:1649
+#: cmd/incus/low_level.go:1573 cmd/incus/low_level.go:1581
+#: cmd/incus/low_level.go:1601 cmd/incus/low_level.go:1609
 #, fuzzy
 msgid "(not a certificate)"
 msgstr "Accetta certificato"
@@ -765,12 +765,12 @@ msgstr "- Porta %d (%s)"
 msgid "--all cannot be used together with other arguments"
 msgstr ""
 
-#: cmd/incus/low_level.go:883 cmd/incus/low_level.go:907
+#: cmd/incus/low_level.go:843 cmd/incus/low_level.go:867
 #, c-format
 msgid "--attributes cannot be used with --format=%s"
 msgstr ""
 
-#: cmd/incus/low_level.go:1219
+#: cmd/incus/low_level.go:1179
 msgid "--bundle cannot be used with --type"
 msgstr ""
 
@@ -829,7 +829,7 @@ msgstr ""
 msgid "--override-boot only works with a single instance"
 msgstr "non tutti i profili dell'origine esistono nella destinazione"
 
-#: cmd/incus/low_level.go:1753
+#: cmd/incus/low_level.go:1713
 msgid "--owner and --type require --all to be set"
 msgstr ""
 
@@ -866,7 +866,7 @@ msgstr ""
 msgid "--target cannot be used with instances"
 msgstr ""
 
-#: cmd/incus/low_level.go:911
+#: cmd/incus/low_level.go:871
 #, c-format
 msgid "--timestamp cannot be used with --format=%s"
 msgstr ""
@@ -884,7 +884,7 @@ msgstr ""
 msgid "=> Query %d:"
 msgstr ""
 
-#: cmd/incus/low_level.go:1326
+#: cmd/incus/low_level.go:1286
 msgid ""
 "A PK certificate is already enrolled; remove it first to enroll a new one"
 msgstr ""
@@ -937,7 +937,7 @@ msgstr ""
 msgid "ARCHITECTURE"
 msgstr "ARCHITETTURA"
 
-#: cmd/incus/low_level.go:698
+#: cmd/incus/low_level.go:658
 msgid "ATTRIBUTES"
 msgstr ""
 
@@ -975,7 +975,7 @@ msgstr ""
 msgid "Action %q isn't supported by this tool"
 msgstr "'%s' non è un tipo di file supportato."
 
-#: cmd/incus/low_level.go:1167 cmd/incus/low_level.go:1168
+#: cmd/incus/low_level.go:1127 cmd/incus/low_level.go:1128
 msgid "Add Secure Boot signatures"
 msgstr ""
 
@@ -1305,7 +1305,7 @@ msgid ""
 "choice)"
 msgstr ""
 
-#: cmd/incus/low_level.go:698
+#: cmd/incus/low_level.go:658
 msgid "Attributes"
 msgstr ""
 
@@ -1448,7 +1448,7 @@ msgstr ""
 msgid "Bucket description"
 msgstr ""
 
-#: cmd/incus/low_level.go:852
+#: cmd/incus/low_level.go:812
 msgid "Bulk NVRAM variable update is only supported for non-binary formats"
 msgstr ""
 
@@ -1601,7 +1601,7 @@ msgstr ""
 msgid "Cancelable"
 msgstr ""
 
-#: cmd/incus/low_level.go:1103
+#: cmd/incus/low_level.go:1063
 msgid "Cannot add signature without --bundle"
 msgstr ""
 
@@ -1642,7 +1642,7 @@ msgstr ""
 msgid "Cannot set key: %s"
 msgstr ""
 
-#: cmd/incus/low_level.go:1099 cmd/incus/low_level.go:1226
+#: cmd/incus/low_level.go:1059 cmd/incus/low_level.go:1186
 msgid "Cannot store a signature in PK, KEK or dbt"
 msgstr ""
 
@@ -1923,7 +1923,7 @@ msgstr ""
 msgid "Connection to the instance failed: %v"
 msgstr "errore di processamento degli alias %s\n"
 
-#: cmd/incus/low_level.go:1171
+#: cmd/incus/low_level.go:1131
 msgid ""
 "Consider the input as a certificate and signature bundle instead of a "
 "certificate chain"
@@ -2102,12 +2102,12 @@ msgstr ""
 msgid "Create a dirty bitmap on a storage volume"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:104
+#: cmd/incus/low_level.go:105
 #, fuzzy
 msgid "Create a dirty bitmap on a virtual machine"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:105
+#: cmd/incus/low_level.go:106
 #, fuzzy
 msgid ""
 "Create a dirty bitmap on the root and dependent disks of a running virtual "
@@ -2253,7 +2253,7 @@ msgstr ""
 msgid "Create storage pools"
 msgstr ""
 
-#: cmd/incus/low_level.go:112 cmd/incus/storage_volume_bitmap.go:75
+#: cmd/incus/low_level.go:113 cmd/incus/storage_volume_bitmap.go:75
 #, fuzzy
 msgid "Create the bitmap in the disabled state"
 msgstr "Creazione del container in corso"
@@ -2764,7 +2764,7 @@ msgstr ""
 msgid "Don't show progress information"
 msgstr ""
 
-#: cmd/incus/low_level.go:1174
+#: cmd/incus/low_level.go:1134
 msgid ""
 "Don’t import the file as a certificate but rather compute and import its "
 "digest (sha256|sha384|sha512)"
@@ -2846,7 +2846,7 @@ msgstr "Creazione del container in corso"
 msgid "Edit image properties"
 msgstr ""
 
-#: cmd/incus/low_level.go:476 cmd/incus/low_level.go:477
+#: cmd/incus/low_level.go:436 cmd/incus/low_level.go:437
 #, fuzzy
 msgid "Edit instance UEFI variables"
 msgstr "Il nome del container è: %s"
@@ -3193,11 +3193,11 @@ msgid ""
 "`2006/01/02 15:04 MST` format)"
 msgstr ""
 
-#: cmd/incus/low_level.go:1348 cmd/incus/low_level.go:1349
+#: cmd/incus/low_level.go:1308 cmd/incus/low_level.go:1309
 msgid "Export Secure Boot signatures"
 msgstr ""
 
-#: cmd/incus/low_level.go:214
+#: cmd/incus/low_level.go:215
 #, fuzzy
 msgid "Export a virtual machine's memory state"
 msgstr "Creazione del container in corso"
@@ -3243,7 +3243,7 @@ msgstr "Creazione del container in corso"
 msgid "Export storage buckets as tarball."
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:215
+#: cmd/incus/low_level.go:216
 msgid ""
 "Export the current memory state of a running virtual machine into a dump "
 "file.\n"
@@ -3289,8 +3289,8 @@ msgstr ""
 
 #: cmd/incus/config_trust.go:380 cmd/incus/config_trust.go:381
 #: cmd/incus/image.go:1075 cmd/incus/image.go:1076 cmd/incus/image_alias.go:184
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1560
-#: cmd/incus/low_level.go:1561
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1520
+#: cmd/incus/low_level.go:1521
 msgid "FINGERPRINT"
 msgstr ""
 
@@ -3403,7 +3403,7 @@ msgstr "Accetta certificato"
 msgid "Failed parsing validation response: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:1209 cmd/incus/low_level.go:1503
+#: cmd/incus/low_level.go:1169 cmd/incus/low_level.go:1463
 #, fuzzy, c-format
 msgid "Failed reading input file: %w"
 msgstr "Impossible leggere da stdin: %s"
@@ -3424,7 +3424,7 @@ msgid "Failed starting sshfs: %w"
 msgstr "Accetta certificato"
 
 #: cmd/incus/low_level.go:330 cmd/incus/port_forward.go:128
-#: cmd/incus/storage_volume.go:2673 cmd/incus/utils.go:643
+#: cmd/incus/storage_volume.go:2675 cmd/incus/utils.go:643
 #, fuzzy, c-format
 msgid "Failed to accept incoming connection: %w"
 msgstr "Accetta certificato"
@@ -3494,7 +3494,7 @@ msgstr "Accetta certificato"
 msgid "Failed to create backup: %v"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:144 cmd/incus/storage_volume_bitmap.go:118
+#: cmd/incus/low_level.go:145 cmd/incus/storage_volume_bitmap.go:118
 #, fuzzy, c-format
 msgid "Failed to create bitmap: %w"
 msgstr "Accetta certificato"
@@ -3534,12 +3534,12 @@ msgstr "Accetta certificato"
 msgid "Failed to delete pre-copy snapshot %q of instance %q: %s"
 msgstr "Il nome del container è: %s"
 
-#: cmd/incus/low_level.go:921 cmd/incus/low_level.go:1004
+#: cmd/incus/low_level.go:881 cmd/incus/low_level.go:964
 #, fuzzy, c-format
 msgid "Failed to delete variable %s:%s: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:247
+#: cmd/incus/low_level.go:248
 #, fuzzy, c-format
 msgid "Failed to dump instance memory: %w"
 msgstr "Il nome del container è: %s"
@@ -3564,12 +3564,12 @@ msgstr ""
 msgid "Failed to get bitmap: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:638 cmd/incus/low_level.go:663
+#: cmd/incus/low_level.go:598 cmd/incus/low_level.go:623
 #, fuzzy, c-format
 msgid "Failed to get instance UEFI variable: %w"
 msgstr "Il nome del container è: %s"
 
-#: cmd/incus/low_level.go:775
+#: cmd/incus/low_level.go:735
 #, fuzzy, c-format
 msgid "Failed to get instance UEFI variables: %w"
 msgstr "Il nome del container è: %s"
@@ -3584,7 +3584,7 @@ msgstr "Il nome del container è: %s"
 msgid "Failed to list bitmaps: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:313 cmd/incus/port_forward.go:114
+#: cmd/incus/low_level.go:314 cmd/incus/port_forward.go:114
 #: cmd/incus/storage_volume.go:2663 cmd/incus/utils.go:628
 #, fuzzy, c-format
 msgid "Failed to listen for connection: %w"
@@ -3611,7 +3611,7 @@ msgstr "Accetta certificato"
 msgid "Failed to open target file %q: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:1093
+#: cmd/incus/low_level.go:1053
 #, fuzzy, c-format
 msgid "Failed to parse PEM certificate: %w"
 msgstr "Accetta certificato"
@@ -3621,7 +3621,7 @@ msgstr "Accetta certificato"
 msgid "Failed to parse dump response: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:1134
+#: cmd/incus/low_level.go:1094
 msgid "Failed to parse input file as either PEM or DER certificate"
 msgstr ""
 
@@ -3630,7 +3630,7 @@ msgstr ""
 msgid "Failed to parse the preseed: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:934
+#: cmd/incus/low_level.go:894
 #, fuzzy, c-format
 msgid "Failed to parse variable %s:%s: %w"
 msgstr "Accetta certificato"
@@ -3671,7 +3671,7 @@ msgstr "Accetta certificato"
 msgid "Failed to render the config: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:196
+#: cmd/incus/low_level.go:197
 #, fuzzy, c-format
 msgid "Failed to repair instance: %w"
 msgstr "Il nome del container è: %s"
@@ -3714,12 +3714,12 @@ msgstr "Accetta certificato"
 msgid "Failed to retrieve list of storage pools: %w"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:569
+#: cmd/incus/low_level.go:529
 #, fuzzy, c-format
 msgid "Failed to set UEFI variable %s:%s: %s"
 msgstr "Il nome del container è: %s"
 
-#: cmd/incus/low_level.go:902
+#: cmd/incus/low_level.go:862
 #, fuzzy, c-format
 msgid "Failed to set UEFI variable %s:%s: %w"
 msgstr "Il nome del container è: %s"
@@ -3763,7 +3763,7 @@ msgstr "Accetta certificato"
 msgid "Failure domain"
 msgstr ""
 
-#: cmd/incus/low_level.go:700
+#: cmd/incus/low_level.go:660
 msgid "Familiar GUID name or GUID if none"
 msgstr ""
 
@@ -3782,13 +3782,13 @@ msgid "Fetch instance backup file: %w"
 msgstr "Creazione del container in corso"
 
 #: cmd/incus/config_trust.go:381 cmd/incus/image.go:1076
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1561
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1521
 #, fuzzy
 msgid "Fingerprint (long)"
 msgstr "Creazione del container in corso"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/image.go:1075
-#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1560
+#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1520
 #, fuzzy
 msgid "Fingerprint (short)"
 msgstr "Creazione del container in corso"
@@ -3833,11 +3833,11 @@ msgstr ""
 msgid "Force deleting files, directories, and subdirectories"
 msgstr ""
 
-#: cmd/incus/low_level.go:1466
+#: cmd/incus/low_level.go:1426
 msgid "Force overwriting existing ESL"
 msgstr ""
 
-#: cmd/incus/low_level.go:1351
+#: cmd/incus/low_level.go:1311
 msgid "Force overwriting existing PEM file"
 msgstr ""
 
@@ -3897,7 +3897,7 @@ msgid ""
 "session"
 msgstr ""
 
-#: cmd/incus/low_level.go:607 cmd/incus/low_level.go:822
+#: cmd/incus/low_level.go:567 cmd/incus/low_level.go:782
 msgid "Format (base64|binary|efivarfs|hex|json|yaml)"
 msgstr ""
 
@@ -3938,7 +3938,7 @@ msgid ""
 "compact,header"
 msgstr ""
 
-#: cmd/incus/low_level.go:225
+#: cmd/incus/low_level.go:226
 msgid ""
 "Format of memory dump (e.g. elf, win-dmp, kdump-zlib, kdump-raw-zlib, ...)"
 msgstr ""
@@ -4009,11 +4009,11 @@ msgstr ""
 msgid "GRANULARITY"
 msgstr ""
 
-#: cmd/incus/low_level.go:688 cmd/incus/low_level.go:699
+#: cmd/incus/low_level.go:648 cmd/incus/low_level.go:659
 msgid "GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:700
+#: cmd/incus/low_level.go:660
 msgid "GUID NAME"
 msgstr ""
 
@@ -4160,7 +4160,7 @@ msgstr ""
 msgid "Get the key as an instance property"
 msgstr ""
 
-#: cmd/incus/low_level.go:603 cmd/incus/low_level.go:604
+#: cmd/incus/low_level.go:563 cmd/incus/low_level.go:564
 msgid "Get values for UEFI variables"
 msgstr ""
 
@@ -4270,7 +4270,7 @@ msgstr ""
 msgid "Granularity"
 msgstr ""
 
-#: cmd/incus/low_level.go:110 cmd/incus/storage_volume_bitmap.go:73
+#: cmd/incus/low_level.go:111 cmd/incus/storage_volume_bitmap.go:73
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr ""
 
@@ -4348,7 +4348,7 @@ msgstr ""
 msgid "INHERITED"
 msgstr ""
 
-#: cmd/incus/low_level.go:704
+#: cmd/incus/low_level.go:664
 msgid "INTERPRETED VALUE"
 msgstr ""
 
@@ -4408,7 +4408,7 @@ msgstr ""
 msgid "ISSUE DATE"
 msgstr ""
 
-#: cmd/incus/low_level.go:1562 cmd/incus/low_level.go:1563
+#: cmd/incus/low_level.go:1522 cmd/incus/low_level.go:1523
 msgid "ISSUER"
 msgstr ""
 
@@ -4461,7 +4461,7 @@ msgstr ""
 msgid "Ignore the instance state"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:1121
+#: cmd/incus/low_level.go:1081
 #, c-format
 msgid "Ignored %s block"
 msgstr ""
@@ -4504,7 +4504,7 @@ msgstr ""
 msgid "Immediately attach to the console"
 msgstr ""
 
-#: cmd/incus/low_level.go:1463 cmd/incus/low_level.go:1464
+#: cmd/incus/low_level.go:1423 cmd/incus/low_level.go:1424
 msgid "Import Secure Boot signatures"
 msgstr ""
 
@@ -4594,7 +4594,7 @@ msgstr ""
 msgid "Incus - Command line client"
 msgstr ""
 
-#: cmd/incus/low_level.go:542
+#: cmd/incus/low_level.go:502
 #, c-format
 msgid "Incus does not know how to dissect %s:%s"
 msgstr ""
@@ -4615,7 +4615,7 @@ msgstr ""
 msgid "Input data file (\"-\" for stdin)"
 msgstr ""
 
-#: cmd/incus/low_level.go:1138
+#: cmd/incus/low_level.go:1098
 #, fuzzy
 msgid "Input file contains no certificate"
 msgstr "Accetta certificato"
@@ -4664,11 +4664,11 @@ msgstr ""
 msgid "Instance snapshot name is: %s"
 msgstr "Il nome del container è: %s"
 
-#: cmd/incus/low_level.go:704
+#: cmd/incus/low_level.go:664
 msgid "Interpreted value"
 msgstr ""
 
-#: cmd/incus/low_level.go:781
+#: cmd/incus/low_level.go:741
 #, fuzzy, c-format
 msgid "Invalid GUID: %s"
 msgstr "Proprietà errata: %s"
@@ -4754,7 +4754,7 @@ msgstr "Il nome del container è: %s"
 msgid "Invalid format %q"
 msgstr "Proprietà errata: %s"
 
-#: cmd/incus/low_level.go:658 cmd/incus/low_level.go:949
+#: cmd/incus/low_level.go:618 cmd/incus/low_level.go:909
 #: cmd/incus/monitor.go:78
 #, fuzzy, c-format
 msgid "Invalid format: %s"
@@ -4849,12 +4849,12 @@ msgstr ""
 msgid "Issue date"
 msgstr ""
 
-#: cmd/incus/low_level.go:1563
+#: cmd/incus/low_level.go:1523
 #, fuzzy
 msgid "Issuer (long, for certificates)"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:1562
+#: cmd/incus/low_level.go:1522
 #, fuzzy
 msgid "Issuer (short, for certificates)"
 msgstr "Accetta certificato"
@@ -4953,11 +4953,11 @@ msgstr ""
 msgid "List DHCP leases"
 msgstr ""
 
-#: cmd/incus/low_level.go:1556 cmd/incus/low_level.go:1557
+#: cmd/incus/low_level.go:1516 cmd/incus/low_level.go:1517
 msgid "List Secure Boot signatures"
 msgstr ""
 
-#: cmd/incus/low_level.go:694 cmd/incus/low_level.go:695
+#: cmd/incus/low_level.go:654 cmd/incus/low_level.go:655
 msgid "List UEFI GUIDs and variables"
 msgstr ""
 
@@ -5341,12 +5341,12 @@ msgstr ""
 msgid "Low-level cluster administration commands"
 msgstr ""
 
-#: cmd/incus/low_level.go:45
+#: cmd/incus/low_level.go:46
 #, fuzzy
 msgid "Low-level commands"
 msgstr "Comandi:"
 
-#: cmd/incus/low_level.go:46
+#: cmd/incus/low_level.go:47
 #, fuzzy
 msgid "Low-level commands for instances"
 msgstr "Creazione del container in corso"
@@ -5438,12 +5438,12 @@ msgstr ""
 msgid "Make the image public"
 msgstr ""
 
-#: cmd/incus/low_level.go:397 cmd/incus/low_level.go:398
+#: cmd/incus/low_level.go:357 cmd/incus/low_level.go:358
 #, fuzzy
 msgid "Manage NVRAM on virtual machines"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:1049 cmd/incus/low_level.go:1050
+#: cmd/incus/low_level.go:1009 cmd/incus/low_level.go:1010
 #, fuzzy
 msgid "Manage Secure Boot on virtual machines"
 msgstr "Creazione del container in corso"
@@ -5479,7 +5479,7 @@ msgstr ""
 msgid "Manage devices"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:77 cmd/incus/low_level.go:78
+#: cmd/incus/low_level.go:78 cmd/incus/low_level.go:79
 #, fuzzy
 msgid "Manage dirty bitmaps on virtual machines"
 msgstr "Creazione del container in corso"
@@ -5822,7 +5822,7 @@ msgstr ""
 msgid "More than one file to download, but target is not a directory"
 msgstr ""
 
-#: cmd/incus/low_level.go:848 cmd/incus/low_level.go:991
+#: cmd/incus/low_level.go:808 cmd/incus/low_level.go:951
 msgid ""
 "More than one variable was passed but the server is missing the required "
 "\"instance_nvram_bulk_update\" API extension"
@@ -5929,12 +5929,12 @@ msgstr ""
 msgid "NBD access to a block storage volume"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:270
+#: cmd/incus/low_level.go:271
 #, fuzzy
 msgid "NBD access to a virtual machine's root and dependent disks"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:271
+#: cmd/incus/low_level.go:272
 msgid ""
 "NBD access to a virtual machine's root and dependent disks\n"
 "\n"
@@ -5943,22 +5943,22 @@ msgid ""
 "its Incus device name."
 msgstr ""
 
-#: cmd/incus/low_level.go:336 cmd/incus/storage_volume.go:2678
+#: cmd/incus/utils.go:1006
 #, c-format
 msgid "NBD client connected %q"
 msgstr ""
 
-#: cmd/incus/low_level.go:337 cmd/incus/storage_volume.go:2679
+#: cmd/incus/utils.go:1007
 #, c-format
 msgid "NBD client disconnected %q"
 msgstr ""
 
-#: cmd/incus/low_level.go:353 cmd/incus/storage_volume.go:2684
+#: cmd/incus/utils.go:1012
 #, c-format
 msgid "NBD connection failed: %v"
 msgstr ""
 
-#: cmd/incus/low_level.go:318 cmd/incus/storage_volume.go:2668
+#: cmd/incus/low_level.go:319 cmd/incus/storage_volume.go:2668
 #, c-format
 msgid "NBD listening on %v"
 msgstr ""
@@ -6287,7 +6287,7 @@ msgstr ""
 msgid "No cluster join token for member %s on remote: %s"
 msgstr ""
 
-#: cmd/incus/utils.go:967
+#: cmd/incus/utils.go:978
 msgid "No configuration directory available, an address must be specified"
 msgstr ""
 
@@ -6354,7 +6354,7 @@ msgstr ""
 msgid "No matching storage pool found"
 msgstr "Il nome del container è: %s"
 
-#: cmd/incus/low_level.go:1819
+#: cmd/incus/low_level.go:1779
 msgid "No signature matches"
 msgstr ""
 
@@ -6419,11 +6419,11 @@ msgstr ""
 msgid "OVN:"
 msgstr ""
 
-#: cmd/incus/low_level.go:1564
+#: cmd/incus/low_level.go:1524
 msgid "OWNER GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:1565
+#: cmd/incus/low_level.go:1525
 msgid "OWNER GUID NAME"
 msgstr ""
 
@@ -6447,7 +6447,7 @@ msgstr ""
 msgid "Only managed networks can be modified"
 msgstr ""
 
-#: cmd/incus/low_level.go:1253 cmd/incus/low_level.go:1517
+#: cmd/incus/low_level.go:1213 cmd/incus/low_level.go:1477
 #, c-format
 msgid "Only one PK certificate can be enrolled; got %d"
 msgstr ""
@@ -6457,11 +6457,11 @@ msgid ""
 "Only one of --storage-create-device or --storage-create-loop can be specified"
 msgstr ""
 
-#: cmd/incus/low_level.go:1721
+#: cmd/incus/low_level.go:1681
 msgid "Only remove signatures of the given type"
 msgstr ""
 
-#: cmd/incus/low_level.go:1720
+#: cmd/incus/low_level.go:1680
 msgid "Only remove signatures owned by the given owner"
 msgstr ""
 
@@ -6491,11 +6491,11 @@ msgstr ""
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 
-#: cmd/incus/low_level.go:1564
+#: cmd/incus/low_level.go:1524
 msgid "Owner GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:1565
+#: cmd/incus/low_level.go:1525
 msgid "Owner familiar GUID name or GUID if none"
 msgstr ""
 
@@ -6717,7 +6717,7 @@ msgstr ""
 #: cmd/incus/config.go:270 cmd/incus/config.go:345
 #: cmd/incus/config_metadata.go:149 cmd/incus/config_template.go:233
 #: cmd/incus/config_trust.go:338 cmd/incus/image.go:491
-#: cmd/incus/low_level.go:570 cmd/incus/network.go:762
+#: cmd/incus/low_level.go:530 cmd/incus/network.go:762
 #: cmd/incus/network_acl.go:651 cmd/incus/network_address_set.go:514
 #: cmd/incus/network_forward.go:644 cmd/incus/network_integration.go:297
 #: cmd/incus/network_load_balancer.go:624 cmd/incus/network_peer.go:646
@@ -6969,7 +6969,7 @@ msgstr ""
 msgid "Query virtual machine images"
 msgstr ""
 
-#: cmd/incus/low_level.go:702 cmd/incus/low_level.go:1566
+#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
 msgid "RAW VALUE"
 msgstr ""
 
@@ -6997,7 +6997,7 @@ msgstr ""
 msgid "ROLES"
 msgstr ""
 
-#: cmd/incus/low_level.go:702 cmd/incus/low_level.go:1566
+#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
 msgid "Raw value"
 msgstr ""
 
@@ -7147,7 +7147,7 @@ msgid ""
 "networks, ...) (yes/no): "
 msgstr ""
 
-#: cmd/incus/low_level.go:1715 cmd/incus/low_level.go:1716
+#: cmd/incus/low_level.go:1675 cmd/incus/low_level.go:1676
 msgid "Remove Secure Boot signatures"
 msgstr ""
 
@@ -7186,7 +7186,7 @@ msgstr "non tutti i profili dell'origine esistono nella destinazione"
 msgid "Remove all rules that match"
 msgstr ""
 
-#: cmd/incus/low_level.go:1719
+#: cmd/incus/low_level.go:1679
 msgid "Remove all signatures"
 msgstr ""
 
@@ -7440,7 +7440,7 @@ msgstr ""
 msgid "Run a local API proxy for the remote"
 msgstr ""
 
-#: cmd/incus/low_level.go:160
+#: cmd/incus/low_level.go:161
 msgid ""
 "Run a low-level repair action on an instance.\n"
 "\n"
@@ -7450,7 +7450,7 @@ msgid ""
 "  rebuild-nvram            Rebuild the virtual machine's UEFI NVRAM"
 msgstr ""
 
-#: cmd/incus/low_level.go:159
+#: cmd/incus/low_level.go:160
 msgid "Run a repair action on an instance"
 msgstr ""
 
@@ -7538,7 +7538,7 @@ msgstr ""
 msgid "STP"
 msgstr ""
 
-#: cmd/incus/low_level.go:1567 cmd/incus/low_level.go:1568
+#: cmd/incus/low_level.go:1527 cmd/incus/low_level.go:1528
 msgid "SUBJECT"
 msgstr ""
 
@@ -7857,24 +7857,24 @@ msgstr ""
 msgid "Set the key as an instance property"
 msgstr ""
 
-#: cmd/incus/low_level.go:1172 cmd/incus/low_level.go:1467
+#: cmd/incus/low_level.go:1132 cmd/incus/low_level.go:1427
 msgid "Set the signature owner"
 msgstr ""
 
-#: cmd/incus/low_level.go:821
+#: cmd/incus/low_level.go:781
 msgid "Set the variable attributes (requires `--format=base64|binary|hex`)"
 msgstr ""
 
-#: cmd/incus/low_level.go:823
+#: cmd/incus/low_level.go:783
 msgid ""
 "Set the variable timestamp (requires `--format=base64|binary|efivarfs|hex`)"
 msgstr ""
 
-#: cmd/incus/low_level.go:817
+#: cmd/incus/low_level.go:777
 msgid "Set values for UEFI variables"
 msgstr ""
 
-#: cmd/incus/low_level.go:818
+#: cmd/incus/low_level.go:778
 msgid "Set values for UEFI variables."
 msgstr ""
 
@@ -7890,7 +7890,7 @@ msgstr ""
 msgid "Setup loop based storage with SIZE in GiB"
 msgstr ""
 
-#: cmd/incus/low_level.go:1823
+#: cmd/incus/low_level.go:1783
 msgid "Several signatures match the given fingerprint"
 msgstr ""
 
@@ -8153,7 +8153,7 @@ msgstr ""
 msgid "Show warning"
 msgstr ""
 
-#: cmd/incus/low_level.go:1569
+#: cmd/incus/low_level.go:1529
 msgid "Signature type"
 msgstr ""
 
@@ -8176,7 +8176,7 @@ msgstr "Aggiornamento automatico: %s"
 msgid "Size: %s"
 msgstr "Aggiornamento automatico: %s"
 
-#: cmd/incus/low_level.go:1173
+#: cmd/incus/low_level.go:1133
 msgid "Skip duplicate signatures"
 msgstr ""
 
@@ -8239,8 +8239,8 @@ msgstr ""
 msgid "Source:"
 msgstr ""
 
-#: cmd/incus/low_level.go:279 cmd/incus/storage_volume.go:2621
-msgid "Specific address to listen on"
+#: cmd/incus/low_level.go:280 cmd/incus/storage_volume.go:2621
+msgid "Specific address to listen on (TCP address or unix socket path)"
 msgstr ""
 
 #: cmd/incus/list.go:115
@@ -8403,7 +8403,7 @@ msgstr ""
 msgid "Storage volume snapshot %s deleted from %s"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:111 cmd/incus/storage_volume_bitmap.go:74
+#: cmd/incus/low_level.go:112 cmd/incus/storage_volume_bitmap.go:74
 #, fuzzy
 msgid "Store the bitmap on disk"
 msgstr "Creazione del container in corso"
@@ -8413,12 +8413,12 @@ msgstr "Creazione del container in corso"
 msgid "Store the instance state"
 msgstr "Creazione del container in corso"
 
-#: cmd/incus/low_level.go:1568
+#: cmd/incus/low_level.go:1528
 #, fuzzy
 msgid "Subject (long, for certificates)"
 msgstr "Accetta certificato"
 
-#: cmd/incus/low_level.go:1567
+#: cmd/incus/low_level.go:1527
 #, fuzzy
 msgid "Subject (short, for certificates)"
 msgstr "Accetta certificato"
@@ -8479,7 +8479,7 @@ msgstr ""
 msgid "TARGET"
 msgstr ""
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:663
 msgid "TIMESTAMP"
 msgstr ""
 
@@ -8498,7 +8498,7 @@ msgstr "Creazione del container in corso"
 
 #: cmd/incus/config_device.go:319 cmd/incus/config_trust.go:378
 #: cmd/incus/image.go:1081 cmd/incus/image_alias.go:186 cmd/incus/list.go:113
-#: cmd/incus/low_level.go:1569 cmd/incus/network.go:1033
+#: cmd/incus/low_level.go:1529 cmd/incus/network.go:1033
 #: cmd/incus/network.go:1156 cmd/incus/network_allocations.go:51
 #: cmd/incus/network_integration.go:391 cmd/incus/network_peer.go:91
 #: cmd/incus/operation.go:123 cmd/incus/storage_volume.go:1589
@@ -8520,7 +8520,7 @@ msgstr "Comandi:"
 msgid "Target isn't a cluster"
 msgstr ""
 
-#: cmd/incus/export.go:77 cmd/incus/low_level.go:1383
+#: cmd/incus/export.go:77 cmd/incus/low_level.go:1343
 #: cmd/incus/storage_bucket.go:1179 cmd/incus/storage_volume.go:2330
 #, fuzzy, c-format
 msgid "Target path %q already exists"
@@ -8624,16 +8624,16 @@ msgstr ""
 msgid "The following unknown volumes have been found:"
 msgstr ""
 
-#: cmd/incus/low_level.go:1534
+#: cmd/incus/low_level.go:1494
 msgid "The given ESL already exists; use --force to override"
 msgstr ""
 
-#: cmd/incus/low_level.go:1310
+#: cmd/incus/low_level.go:1270
 #, fuzzy
 msgid "The given certificate is already present in this ESL"
 msgstr "Certificato del client salvato dal server: "
 
-#: cmd/incus/low_level.go:1307
+#: cmd/incus/low_level.go:1267
 #, fuzzy
 msgid "The given signature is already present in this ESL"
 msgstr "Certificato del client salvato dal server: "
@@ -8903,7 +8903,7 @@ msgid ""
 "server default of 600, 0 for a forced stop)"
 msgstr ""
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:663
 msgid "Timestamp"
 msgstr ""
 
@@ -9027,12 +9027,12 @@ msgstr ""
 msgid "Type: %s"
 msgstr ""
 
-#: cmd/incus/low_level.go:1008
+#: cmd/incus/low_level.go:968
 #, c-format
 msgid "UEFI variable %s:%s deleted on %s"
 msgstr ""
 
-#: cmd/incus/low_level.go:1028
+#: cmd/incus/low_level.go:988
 #, c-format
 msgid "UEFI variables %s deleted on %s\n"
 msgstr ""
@@ -9105,20 +9105,20 @@ msgstr ""
 msgid "Unable to parse %s as valid JSON"
 msgstr ""
 
-#: cmd/incus/low_level.go:1282 cmd/incus/low_level.go:1403
-#: cmd/incus/low_level.go:1686 cmd/incus/low_level.go:1779
+#: cmd/incus/low_level.go:1242 cmd/incus/low_level.go:1363
+#: cmd/incus/low_level.go:1646 cmd/incus/low_level.go:1739
 #, c-format
 msgid "Unable to parse %s:%s as an EFI Signature List"
 msgstr ""
 
-#: cmd/incus/low_level.go:1276 cmd/incus/low_level.go:1396
-#: cmd/incus/low_level.go:1679 cmd/incus/low_level.go:1772
+#: cmd/incus/low_level.go:1236 cmd/incus/low_level.go:1356
+#: cmd/incus/low_level.go:1639 cmd/incus/low_level.go:1732
 #, c-format
 msgid "Unable to parse %s:%s as valid JSON"
 msgstr ""
 
-#: cmd/incus/low_level.go:1214 cmd/incus/low_level.go:1508
-#: cmd/incus/low_level.go:1786
+#: cmd/incus/low_level.go:1174 cmd/incus/low_level.go:1468
+#: cmd/incus/low_level.go:1746
 #, fuzzy, c-format
 msgid "Unable to parse owner %s: %w"
 msgstr "Accetta certificato"
@@ -9128,7 +9128,7 @@ msgstr "Accetta certificato"
 msgid "Unavailable remote server"
 msgstr "Aggiungi un nuovo server remoto"
 
-#: cmd/incus/low_level.go:887
+#: cmd/incus/low_level.go:847
 #, fuzzy
 msgid "Unexpected input size"
 msgstr "Architettura: %s"
@@ -9138,7 +9138,7 @@ msgstr "Architettura: %s"
 msgid "Unexpected mode %s; expected a “-”, “+” or “=” modifier"
 msgstr ""
 
-#: cmd/incus/low_level.go:1115
+#: cmd/incus/low_level.go:1075
 #, fuzzy, c-format
 msgid "Unexpected signature length %d"
 msgstr "Architettura: %s"
@@ -9206,12 +9206,12 @@ msgstr ""
 msgid "Unknown output type %q"
 msgstr ""
 
-#: cmd/incus/low_level.go:1241 cmd/incus/low_level.go:1443
+#: cmd/incus/low_level.go:1201 cmd/incus/low_level.go:1403
 #, c-format
 msgid "Unknown signature type %s"
 msgstr ""
 
-#: cmd/incus/low_level.go:966 cmd/incus/low_level.go:967
+#: cmd/incus/low_level.go:926 cmd/incus/low_level.go:927
 msgid "Unset UEFI variables"
 msgstr ""
 
@@ -9531,7 +9531,7 @@ msgstr "Il nome del container è: %s"
 msgid "User aborted delete operation"
 msgstr ""
 
-#: cmd/incus/low_level.go:701
+#: cmd/incus/low_level.go:661
 msgid "VARIABLE NAME"
 msgstr ""
 
@@ -9552,7 +9552,7 @@ msgstr ""
 msgid "VLAN:"
 msgstr ""
 
-#: cmd/incus/low_level.go:701
+#: cmd/incus/low_level.go:661
 msgid "Variable name"
 msgstr ""
 
@@ -9897,7 +9897,7 @@ msgstr ""
 msgid "[%s, %s]"
 msgstr ""
 
-#: cmd/incus/low_level.go:154
+#: cmd/incus/low_level.go:155
 msgid "action"
 msgstr ""
 
@@ -9928,7 +9928,7 @@ msgstr ""
 msgid "backup file"
 msgstr ""
 
-#: cmd/incus/low_level.go:99 cmd/incus/storage_volume_bitmap.go:63
+#: cmd/incus/low_level.go:100 cmd/incus/storage_volume_bitmap.go:63
 #: cmd/incus/storage_volume_bitmap.go:132
 #: cmd/incus/storage_volume_bitmap.go:270
 msgid "bitmap"
@@ -10293,7 +10293,7 @@ msgid ""
 "  List instances with their running state and user comment."
 msgstr ""
 
-#: cmd/incus/low_level.go:219
+#: cmd/incus/low_level.go:220
 msgid ""
 "incus low-level dump-memory vm1 memory-dump.elf --format=elf\n"
 "    Creates an ELF format memory dump of the vm1 instance."
