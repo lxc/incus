@@ -2274,6 +2274,11 @@ func projectHasRestriction(project *api.Project, restrictionKey string, blockVal
 
 // CheckClusterTargetRestriction check if user is allowed to use cluster member targeting.
 func CheckClusterTargetRestriction(authorizer auth.Authorizer, r *http.Request, project *api.Project, targetFlag string) error {
+	// Internal callers have no request and aren't subject to the restriction.
+	if r == nil {
+		return nil
+	}
+
 	if projectHasRestriction(project, "restricted.cluster.target", "block") && targetFlag != "" {
 		// Allow server administrators to move instances around even when restricted (node evacuation, ...)
 		err := authorizer.CheckPermission(r.Context(), r, auth.ObjectServer(), auth.EntitlementCanOverrideClusterTargetRestriction)
