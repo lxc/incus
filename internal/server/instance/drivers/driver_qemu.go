@@ -5855,6 +5855,15 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 					qemuDev["multifunction"] = multi
 				}
 
+				scsiID, ok := bs.SCSIIDs[drive.DevName]
+				if ok && busName == "virtio-scsi" {
+					if scsiID < 0 || scsiID > 255 {
+						return nil, fmt.Errorf("Invalid SCSI id %d for device %q in the boot state", scsiID, drive.DevName)
+					}
+
+					qemuDev["scsi-id"] = scsiID
+				}
+
 				if drive.TargetPath == "/" {
 					monHook, err = d.addRootDriveConfig(qemuDev, mountInfo, bootIndexes, drive)
 				} else if drive.FSType == "9p" {

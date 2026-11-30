@@ -43,6 +43,9 @@ type qemuBootState struct {
 
 	// PCIVacated holds the PCIe ports of the devices unplugged since boot.
 	PCIVacated []int `json:"pci_vacated,omitempty"`
+
+	// SCSIIDs holds the SCSI id of each virtio-scsi disk.
+	SCSIIDs map[string]int `json:"scsi_ids,omitempty"`
 }
 
 var qemuBootStateVersion = 1
@@ -200,12 +203,45 @@ func (d *qemu) saveDeviceAddresses(monitor *qmp.Monitor) error {
 		return err
 	}
 
-	changed, err := d.updatePCIPorts(monitor, bs)
-	if err != nil || !changed {
+	pciChanged, err := d.updatePCIPorts(monitor, bs)
+	if err != nil {
 		return err
 	}
 
+	scsiChanged, err := d.updateSCSIIDs(monitor, bs)
+	if err != nil {
+		return err
+	}
+
+	if !pciChanged && !scsiChanged {
+		return nil
+	}
+
 	return d.saveBootState(*bs)
+}
+
+// updateSCSIIDs sets the SCSI ids in the boot state, as hotplugged disks take the lowest free one.
+func (d *qemu) updateSCSIIDs(monitor *qmp.Monitor, bs *qemuBootState) (bool, error) {
+	ids, err := monitor.GetSCSIIDs("qemu_scsi.0")
+	if err != nil {
+		return false, err
+	}
+
+	scsiIDs := map[string]int{}
+	for deviceID, id := range ids {
+		name, ok := strings.CutPrefix(deviceID, qemuDeviceIDPrefix)
+		if ok {
+			scsiIDs[linux.PathNameDecode(name)] = id
+		}
+	}
+
+	if maps.Equal(scsiIDs, bs.SCSIIDs) {
+		return false, nil
+	}
+
+	bs.SCSIIDs = scsiIDs
+
+	return true, nil
 }
 
 // updatePCIPorts sets how the PCIe ports differ from what a regular start sets up in the boot state.
