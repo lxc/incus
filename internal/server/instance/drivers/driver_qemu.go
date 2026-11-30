@@ -3756,7 +3756,28 @@ func (d *qemu) recoverEphemeralSnapshots() {
 		return
 	}
 
-	// A paused VM may be the source of a live migration that its target already runs.
+	// The target can't run the guest before the migration completes, so abort it to get the guest back.
+	migrateStatus, err := monitor.QueryMigrate()
+	if err == nil && slices.Contains([]string{"setup", "active", "pre-switchover", "device", "wait-unplug"}, migrateStatus.Status) {
+		d.logger.Warn("Cancelling left over migration", logger.Ctx{"status": migrateStatus.Status})
+
+		err = monitor.MigrateCancel()
+		if err != nil {
+			d.logger.Warn("Failed cancelling left over migration", logger.Ctx{"err": err})
+		}
+
+		// Wait for QEMU to hand the guest back.
+		for range 20 {
+			migrateStatus, err = monitor.QueryMigrate()
+			if err != nil || migrateStatus.Status == "cancelled" || migrateStatus.Status == "completed" {
+				break
+			}
+
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+
+	// A VM that is still paused may be the source of a live migration that its target already runs.
 	// Resuming it for the merge would run the instance twice, so leave that decision to the user.
 	status, err := monitor.Status()
 	if err != nil {
@@ -3815,6 +3836,12 @@ func (d *qemu) recoverEphemeralSnapshots() {
 		}
 
 		l.Warn("Removed left over temporary snapshot overlay")
+	}
+
+	// The migration keeps QEMU around on guest shutdown, so restore the default.
+	err = monitor.SetAction(map[string]string{"shutdown": "poweroff"})
+	if err != nil {
+		d.logger.Warn("Failed restoring the shutdown action", logger.Ctx{"err": err})
 	}
 }
 
