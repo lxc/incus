@@ -1,6 +1,7 @@
 package drivers
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/lxc/incus/v7/internal/instancewriter"
 	"github.com/lxc/incus/v7/internal/linux"
@@ -592,29 +595,76 @@ func (d *common) isBlockBacked(vol Volume) bool {
 }
 
 // filesystemFreeze syncs and freezes a filesystem and returns an unfreeze function on success.
+// The freeze is held by a helper which thaws the filesystem should the daemon go away.
 func (d *common) filesystemFreeze(path string) (func() error, error) {
 	err := linux.SyncFS(path)
 	if err != nil {
 		return nil, fmt.Errorf("Failed syncing filesystem %q: %w", path, err)
 	}
 
-	_, err = subprocess.RunCommand("fsfreeze", "--freeze", path)
+	var stderr bytes.Buffer
+
+	cmd := exec.Command(d.state.OS.ExecPath, "forkfreeze", path)
+	cmd.Stderr = &stderr
+
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("Failed freezing filesystem %q: %w", path, err)
 	}
 
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("Failed freezing filesystem %q: %w", path, err)
+	}
+
+	err = cmd.Start()
+	if err != nil {
+		return nil, fmt.Errorf("Failed freezing filesystem %q: %w", path, err)
+	}
+
+	// Wait for the helper to report the filesystem as frozen.
+	_, err = io.ReadFull(stdout, make([]byte, 1))
+	if err != nil {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+
+		return nil, fmt.Errorf("Failed freezing filesystem %q: %s", path, strings.TrimSpace(stderr.String()))
+	}
+
 	d.logger.Info("Filesystem frozen", logger.Ctx{"path": path})
 
-	unfreezeFS := func() error {
-		_, err := subprocess.RunCommand("fsfreeze", "--unfreeze", path)
+	// Keep the helper from thawing the filesystem.
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				_, err := stdin.Write([]byte{0})
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	unfreezeFS := sync.OnceValue(func() error {
+		close(done)
+		_ = stdin.Close()
+
+		err := cmd.Wait()
 		if err != nil {
-			return fmt.Errorf("Failed unfreezing filesystem %q: %w", path, err)
+			return fmt.Errorf("Failed unfreezing filesystem %q: %s", path, strings.TrimSpace(stderr.String()))
 		}
 
 		d.logger.Info("Filesystem unfrozen", logger.Ctx{"path": path})
 
 		return nil
-	}
+	})
 
 	return unfreezeFS, nil
 }
