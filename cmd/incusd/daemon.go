@@ -2057,6 +2057,9 @@ func (d *Daemon) Stop(ctx context.Context, sig os.Signal) error {
 		logger.Info("Stopping daemon storage volumes")
 		done := make(chan struct{})
 		go func() {
+			// Don't leave diskless resources behind.
+			storageDrivers.LinstorFlushDetaches()
+
 			err := daemonStorageVolumesUnmount(s)
 			if err != nil {
 				logger.Error("Failed to unmount image and backup volumes", logger.Ctx{"err": err})
