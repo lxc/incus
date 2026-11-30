@@ -5,6 +5,8 @@ package cluster
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lxc/incus/v7/internal/server/device/config"
@@ -182,4 +184,21 @@ func GetAllInstanceConfigs(ctx context.Context, tx *sql.Tx) (map[int]map[string]
 // GetAllInstanceDevices returns a map of all instance devices, keyed by database ID.
 func GetAllInstanceDevices(ctx context.Context, tx *sql.Tx) (map[int][]Device, error) {
 	return GetDevices(ctx, tx, "instances", "instance")
+}
+
+// GetInstancesByID returns the instances with the given database IDs.
+func GetInstancesByID(ctx context.Context, tx *sql.Tx, instanceIDs []int) ([]Instance, error) {
+	if len(instanceIDs) == 0 {
+		return []Instance{}, nil
+	}
+
+	// Inline the integers as cowsql struggles with large numbers of query parameters.
+	values := make([]string, 0, len(instanceIDs))
+	for _, instanceID := range instanceIDs {
+		values = append(values, fmt.Sprintf("%d", instanceID))
+	}
+
+	q := fmt.Sprintf("SELECT %s FROM instances JOIN projects ON instances.project_id = projects.id JOIN nodes ON instances.node_id = nodes.id WHERE instances.id IN (%s) ORDER BY projects.id, instances.name", instanceColumns(), strings.Join(values, ","))
+
+	return getInstancesRaw(ctx, tx, q)
 }
