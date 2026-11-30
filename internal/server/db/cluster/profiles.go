@@ -5,7 +5,9 @@ package cluster
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/shared/api"
@@ -191,4 +193,21 @@ func GetReferencedProfileDevices(ctx context.Context, tx *sql.Tx, profiles []Pro
 	}
 
 	return GetDevices(ctx, tx, "profiles", "profile", DeviceFilter{ReferenceID: profileIDs})
+}
+
+// GetProfilesByID returns the profiles with the given database IDs.
+func GetProfilesByID(ctx context.Context, tx *sql.Tx, profileIDs []int) ([]Profile, error) {
+	if len(profileIDs) == 0 {
+		return []Profile{}, nil
+	}
+
+	// Inline the integers as cowsql struggles with large numbers of query parameters.
+	values := make([]string, 0, len(profileIDs))
+	for _, profileID := range profileIDs {
+		values = append(values, fmt.Sprintf("%d", profileID))
+	}
+
+	q := fmt.Sprintf("SELECT %s FROM profiles JOIN projects ON profiles.project_id = projects.id WHERE profiles.id IN (%s) ORDER BY projects.id, profiles.name", profileColumns(), strings.Join(values, ","))
+
+	return getProfilesRaw(ctx, tx, q)
 }
