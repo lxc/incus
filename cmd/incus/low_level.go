@@ -13,10 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -276,7 +277,7 @@ a local NBD server, with each disk reachable as an NBD export named after
 its Incus device name.`,
 	))
 
-	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on (TCP address or unix socket path)"))
 
 	cmd.RunE = c.run
 
@@ -320,8 +321,7 @@ func (c *cmdLowLevelNBD) run(cmd *cobra.Command, args []string) error {
 	// Track the active connections, the first one starts the NBD session and the
 	// following ones attach to it. The server stops the session when all of its
 	// connections are closed.
-	var connMu sync.Mutex
-	activeConns := 0
+	var activeConns atomic.Int32
 
 	for {
 		// Wait for a connection.
@@ -331,52 +331,12 @@ func (c *cmdLowLevelNBD) run(cmd *cobra.Command, args []string) error {
 		}
 
 		go func() {
-			defer func() { _ = nConn.Close() }()
+			reuse := activeConns.Add(1) > 1
+			defer activeConns.Add(-1)
 
-			fmt.Printf(i18n.G("NBD client connected %q")+"\n", nConn.RemoteAddr())
-			defer fmt.Printf(i18n.G("NBD client disconnected %q")+"\n", nConn.RemoteAddr())
-
-			connMu.Lock()
-			reuse := activeConns > 0
-			activeConns++
-			connMu.Unlock()
-
-			defer func() {
-				connMu.Lock()
-				activeConns--
-				connMu.Unlock()
-			}()
-
-			// Get a connection to the NBD session.
-			conn, err := d.GetInstanceNBDConn(instanceName, incus.InstanceNBDArgs{Reuse: reuse})
-			if err != nil {
-				fmt.Printf(i18n.G("NBD connection failed: %v")+"\n", err)
-				return
-			}
-
-			defer func() { _ = conn.Close() }()
-
-			// Proxy the traffic.
-			var wg sync.WaitGroup
-			wg.Add(2)
-
-			go func() {
-				defer wg.Done()
-
-				_, _ = util.SafeCopy(conn, nConn)
-				_ = conn.Close()
-				_ = nConn.Close()
-			}()
-
-			go func() {
-				defer wg.Done()
-
-				_, _ = util.SafeCopy(nConn, conn)
-				_ = conn.Close()
-				_ = nConn.Close()
-			}()
-
-			wg.Wait()
+			nbdProxy(nConn, func() (net.Conn, error) {
+				return d.GetInstanceNBDConn(instanceName, incus.InstanceNBDArgs{Reuse: reuse})
+			})
 		}()
 	}
 }

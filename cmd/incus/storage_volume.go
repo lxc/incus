@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -2618,7 +2618,7 @@ func (c *cmdStorageVolumeNBD) Command() *cobra.Command {
 		`NBD access to a block storage volume`,
 	))
 
-	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagAddress, "address", "", "", i18n.G("Specific address to listen on (TCP address or unix socket path)"))
 	cli.AddBoolFlag(cmd.Flags(), &c.flagWritable, "writable", i18n.G("Get write access to the disk"))
 
 	cmd.RunE = c.Run
@@ -2667,46 +2667,16 @@ func (c *cmdStorageVolumeNBD) Run(cmd *cobra.Command, args []string) error {
 
 	fmt.Printf(i18n.G("NBD listening on %v")+"\n", listener.Addr())
 
-	// Wait for a connection.
-	nConn, err := listener.Accept()
-	if err != nil {
-		return fmt.Errorf(i18n.G("Failed to accept incoming connection: %w"), err)
+	// Serve one client at a time, each one gets its own session.
+	for {
+		// Wait for a connection.
+		nConn, err := listener.Accept()
+		if err != nil {
+			return fmt.Errorf(i18n.G("Failed to accept incoming connection: %w"), err)
+		}
+
+		nbdProxy(nConn, func() (net.Conn, error) {
+			return d.GetStoragePoolVolumeBlockNBDConn(poolName, volType, volName, incus.StorageVolumeNBDPost{Writable: c.flagWritable})
+		})
 	}
-
-	defer logger.WarnOnError(nConn.Close, "Failed to close connection")
-
-	fmt.Printf(i18n.G("NBD client connected %q")+"\n", nConn.RemoteAddr())
-	defer fmt.Printf(i18n.G("NBD client disconnected %q")+"\n", nConn.RemoteAddr())
-
-	// Connect to NBD.
-	conn, err := d.GetStoragePoolVolumeBlockNBDConn(poolName, volType, volName, incus.StorageVolumeNBDPost{Writable: c.flagWritable})
-	if err != nil {
-		return fmt.Errorf(i18n.G("NBD connection failed: %v")+"\n", err)
-	}
-
-	defer logger.WarnOnError(conn.Close, "Failed to close connection")
-
-	// Proxy the traffic.
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	go func() {
-		defer wg.Done()
-
-		_, _ = util.SafeCopy(conn, nConn)
-		_ = conn.Close()
-		_ = nConn.Close()
-	}()
-
-	go func() {
-		defer wg.Done()
-
-		_, _ = util.SafeCopy(nConn, conn)
-		_ = conn.Close()
-		_ = nConn.Close()
-	}()
-
-	wg.Wait()
-
-	return nil
 }
