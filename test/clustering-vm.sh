@@ -387,16 +387,25 @@ if section_enabled moves; then
 
     log "Live migrate the shared storage VM across the members"
     incus config device add "${REMOTE}:v2" eth9 nic nictype=p2p
+
+    # Sorting before vol1, the hotplugged disk takes another SCSI id than a regular start gives it.
+    incus storage volume create "${REMOTE}:shared" vol0 --type=block size=64MiB
+    incus storage volume attach "${REMOTE}:shared" vol0 v2
+    write_volume_marker vol0 hotplug format
     for i in $(seq 2 "${MEMBERS}") 1; do
         incus move "${REMOTE}:v2" "${REMOTE}:v2" --target "$(member "${i}")"
         check_vm v2 "$(member "${i}")"
         check_volumes
+        check_volume_marker vol0 hotplug
     done
 
     # Unplugging the NIC added after boot must leave the boot time one alone.
     incus config device remove "${REMOTE}:v2" eth9
     incus exec "${REMOTE}:v2" -- test -e /sys/class/net/enp5s0
     ! incus exec "${REMOTE}:v2" -- test -e /sys/class/net/enp6s0 || false
+
+    incus storage volume detach "${REMOTE}:shared" vol0 v2
+    incus storage volume delete "${REMOTE}:shared" vol0
 
     log "Check the storage locks of the shared storage VM"
     incus storage volume create "${REMOTE}:shared" vol4 --type=block size=64MiB
@@ -802,18 +811,17 @@ if section_enabled copies; then
     incus storage volume delete "${REMOTE}:shared" vol9
 
     log "Restore a snapshot of the running VM with a dependent disk"
-    # Sorting after vol2 keeps the SCSI ids gapless once it is unplugged, which live migration still needs.
-    incus storage volume create "${REMOTE}:shared" vol9 --type=block size=64MiB
-    incus config device add "${REMOTE}:v2" vol9 disk pool=shared source=vol9 dependent=true
-    write_volume_marker vol9 dep format
+    incus storage volume create "${REMOTE}:shared" vol10 --type=block size=64MiB
+    incus config device add "${REMOTE}:v2" vol10 disk pool=shared source=vol10 dependent=true
+    write_volume_marker vol10 dep format
     incus snapshot create "${REMOTE}:v2" dep
-    write_volume_marker vol9 current
+    write_volume_marker vol10 current
     incus snapshot restore "${REMOTE}:v2" dep
     incus wait "${REMOTE}:v2" agent --timeout=600 --interval=2
-    check_volume_marker vol9 dep
+    check_volume_marker vol10 dep
     incus snapshot delete "${REMOTE}:v2" dep
-    incus config device remove "${REMOTE}:v2" vol9
-    incus storage volume delete "${REMOTE}:shared" vol9
+    incus config device remove "${REMOTE}:v2" vol10
+    incus storage volume delete "${REMOTE}:shared" vol10
     incus exec "${REMOTE}:v2" -- sh -c "echo live > /dev/shm/marker"
 
     log "Live migrate the shared storage VM after removing the dependent disk"
