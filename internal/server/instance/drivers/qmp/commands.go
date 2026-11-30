@@ -251,6 +251,60 @@ func (m *Monitor) MachineDefinition() (string, error) {
 	return strings.TrimSuffix(resp.Return, "-machine"), nil
 }
 
+// GetSCSIIDs returns the SCSI id of each disk and CD-ROM on the given SCSI bus, keyed by device ID.
+func (m *Monitor) GetSCSIIDs(bus string) (map[string]int, error) {
+	type qomRequest struct {
+		Path     string `json:"path"`
+		Property string `json:"property,omitempty"`
+	}
+
+	var list struct {
+		Return []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		} `json:"return"`
+	}
+
+	err := m.Run("qom-list", qomRequest{Path: "/machine/peripheral"}, &list)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := map[string]int{}
+	for _, dev := range list.Return {
+		if dev.Type != "child<scsi-hd>" && dev.Type != "child<scsi-cd>" {
+			continue
+		}
+
+		// USB disks are SCSI devices too, on a bus of their own.
+		var parent struct {
+			Return string `json:"return"`
+		}
+
+		err = m.Run("qom-get", qomRequest{Path: "/machine/peripheral/" + dev.Name, Property: "parent_bus"}, &parent)
+		if err != nil {
+			return nil, err
+		}
+
+		if !strings.HasSuffix(parent.Return, "/"+bus) {
+			continue
+		}
+
+		var resp struct {
+			Return int `json:"return"`
+		}
+
+		err = m.Run("qom-get", qomRequest{Path: "/machine/peripheral/" + dev.Name, Property: "scsi-id"}, &resp)
+		if err != nil {
+			return nil, err
+		}
+
+		ids[dev.Name] = resp.Return
+	}
+
+	return ids, nil
+}
+
 // MemoryConfiguration returns the current QEMU machine memory configuration (current, max, slots).
 func (m *Monitor) MemoryConfiguration() (int64, int64, int64, error) {
 	// Prepare the request.
