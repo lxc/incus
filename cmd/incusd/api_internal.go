@@ -999,6 +999,21 @@ func internalImportFromBackup(ctx context.Context, s *state.State, projectName s
 		return errors.New("No instance config in backup config")
 	}
 
+	// Drop the host interface names, those belong to the instance the backup was made from.
+	dropHostNames := func(config map[string]string) {
+		for key := range config {
+			if strings.HasPrefix(key, internalInstance.ConfigVolatilePrefix) && strings.HasSuffix(key, ".host_name") {
+				delete(config, key)
+			}
+		}
+	}
+
+	dropHostNames(backupConf.Container.Config)
+
+	for _, snap := range backupConf.Snapshots {
+		dropHostNames(snap.Config)
+	}
+
 	// Drop the volatile keys that restricted projects don't allow, the server regenerates them.
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 		err := project.StripRestrictedVolatileConfig(tx, projectName, instanceType, backupConf.Container.Config)
