@@ -366,21 +366,32 @@ func (o *Verifier) verifyTokens(ctx context.Context, r *http.Request, accessToke
 
 // isIDToken reports whether a verified JWT is an ID token rather than an access token.
 func isIDToken(token string, claims *oidc.AccessTokenClaims) bool {
-	// Only ID tokens carry the hash of the access token issued with them.
+	// Typed access tokens (RFC 9068) are never ID tokens.
+	tokenType := jwtType(token)
+	if strings.EqualFold(tokenType, "at+jwt") || strings.EqualFold(tokenType, "application/at+jwt") {
+		return false
+	}
+
+	// Otherwise only ID tokens carry the hash of the access token issued with them.
 	_, ok := claims.Claims["at_hash"]
 	if ok {
 		return true
 	}
 
 	// Some providers type the header instead.
+	return strings.EqualFold(tokenType, "ID")
+}
+
+// jwtType returns the type from the JWT header.
+func jwtType(token string) string {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return false
+		return ""
 	}
 
 	rawHeader, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return false
+		return ""
 	}
 
 	header := struct {
@@ -389,10 +400,10 @@ func isIDToken(token string, claims *oidc.AccessTokenClaims) bool {
 
 	err = json.Unmarshal(rawHeader, &header)
 	if err != nil {
-		return false
+		return ""
 	}
 
-	return header.Type == "ID"
+	return header.Type
 }
 
 func (o *Verifier) validateSubnet(r *http.Request, claim any) error {
