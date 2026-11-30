@@ -1571,8 +1571,32 @@ func (d *nicOVN) postStop() error {
 	return nil
 }
 
+// removeStaleHostPort removes the host interface and integration bridge port that an unclean stop left behind.
+func (d *nicOVN) removeStaleHostPort() {
+	hostName := d.staleHostInterface()
+	if hostName == "" {
+		return
+	}
+
+	vswitch, err := d.state.OVS()
+	if err == nil {
+		err = vswitch.DeleteBridgePort(context.TODO(), d.state.GlobalConfig.NetworkOVNIntegrationBridge(), hostName)
+	}
+
+	if err != nil {
+		d.logger.Warn("Failed detaching left over host interface", logger.Ctx{"interface": hostName, "err": err})
+	}
+
+	d.removeStaleHostInterface()
+}
+
 // Remove is run when the device is removed from the instance or the instance is deleted.
 func (d *nicOVN) Remove(cleanupDependencies bool) error {
+	// An accelerated NIC records a host device that must be kept.
+	if d.config["acceleration"] != "sriov" && d.config["acceleration"] != "vdpa" {
+		d.removeStaleHostPort()
+	}
+
 	// The network is nil when the device config failed validation (e.g. network still pending).
 	if d.network == nil {
 		return fmt.Errorf("Failed removing OVN port for NIC %q: network %q could not be loaded", d.name, d.config["network"])
