@@ -3790,6 +3790,17 @@ func (d *qemu) recoverEphemeralSnapshots() {
 		return
 	}
 
+	// An NBD session of the earlier daemon keeps exporting its snapshot, which blocks the removal.
+	exports, err := monitor.QueryNBDBlockExports()
+	if err == nil && slices.ContainsFunc(exports, func(export qmp.BlockExport) bool { return slices.Contains(snapshots, export.NodeName) }) {
+		d.logger.Warn("Stopping left over NBD server")
+
+		err = monitor.NBDServerStop()
+		if err != nil {
+			d.logger.Warn("Failed stopping left over NBD server", logger.Ctx{"err": err})
+		}
+	}
+
 	for _, snapshot := range snapshots {
 		l := d.logger.AddContext(logger.Ctx{"snapshot": snapshot})
 		l.Warn("Found left over temporary disk snapshot")
