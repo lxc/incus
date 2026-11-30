@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-26 14:55-0500\n"
+"POT-Creation-Date: 2026-11-30 11:52-0500\n"
 "PO-Revision-Date: 2026-11-24 19:14+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/incus/cli/sv/>\n"
@@ -106,7 +106,7 @@ msgstr ""
 "### config:\n"
 "###   size: \"61203283968\""
 
-#: cmd/incus/low_level.go:494
+#: cmd/incus/low_level.go:454
 #, fuzzy
 msgid ""
 "### This is a YAML representation of the UEFI variable.\n"
@@ -693,7 +693,7 @@ msgstr ""
 msgid "'%s' isn't a supported file type"
 msgstr "'%s' är inte en filtyp som stöds"
 
-#: cmd/incus/low_level.go:751
+#: cmd/incus/low_level.go:711
 msgid "(binary data)"
 msgstr "(binär data)"
 
@@ -702,17 +702,17 @@ msgstr "(binär data)"
 msgid "(default layout: %s)"
 msgstr ""
 
-#: cmd/incus/low_level.go:756
+#: cmd/incus/low_level.go:716
 #, c-format
 msgid "(error: %w)"
 msgstr "(fel: %w)"
 
-#: cmd/incus/low_level.go:743
+#: cmd/incus/low_level.go:703
 msgid "(no timestamp)"
 msgstr "(ingen tidsstämpel)"
 
-#: cmd/incus/low_level.go:1613 cmd/incus/low_level.go:1621
-#: cmd/incus/low_level.go:1641 cmd/incus/low_level.go:1649
+#: cmd/incus/low_level.go:1573 cmd/incus/low_level.go:1581
+#: cmd/incus/low_level.go:1601 cmd/incus/low_level.go:1609
 #, fuzzy
 msgid "(not a certificate)"
 msgstr "Ogiltigt certifikat"
@@ -753,12 +753,12 @@ msgstr "- Port %d (%s)"
 msgid "--all cannot be used together with other arguments"
 msgstr "--all kan inte användas tillsammans med andra argument"
 
-#: cmd/incus/low_level.go:883 cmd/incus/low_level.go:907
+#: cmd/incus/low_level.go:843 cmd/incus/low_level.go:867
 #, fuzzy, c-format
 msgid "--attributes cannot be used with --format=%s"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
 
-#: cmd/incus/low_level.go:1219
+#: cmd/incus/low_level.go:1179
 #, fuzzy
 msgid "--bundle cannot be used with --type"
 msgstr "--target kan inte användas med instanser"
@@ -820,7 +820,7 @@ msgstr "--target kan inte användas med instanser"
 msgid "--override-boot only works with a single instance"
 msgstr "--console fungerar endast med en enda instans"
 
-#: cmd/incus/low_level.go:1753
+#: cmd/incus/low_level.go:1713
 msgid "--owner and --type require --all to be set"
 msgstr ""
 
@@ -858,7 +858,7 @@ msgstr "--target kan endast användas med kluster"
 msgid "--target cannot be used with instances"
 msgstr "--target kan inte användas med instanser"
 
-#: cmd/incus/low_level.go:911
+#: cmd/incus/low_level.go:871
 #, fuzzy, c-format
 msgid "--timestamp cannot be used with --format=%s"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
@@ -878,7 +878,7 @@ msgstr "--no-profiles kan inte användas tillsammans med --refresh"
 msgid "=> Query %d:"
 msgstr "=> Fråga %d:"
 
-#: cmd/incus/low_level.go:1326
+#: cmd/incus/low_level.go:1286
 msgid ""
 "A PK certificate is already enrolled; remove it first to enroll a new one"
 msgstr ""
@@ -932,7 +932,7 @@ msgstr "APP"
 msgid "ARCHITECTURE"
 msgstr "ARKITEKTUR"
 
-#: cmd/incus/low_level.go:698
+#: cmd/incus/low_level.go:658
 msgid "ATTRIBUTES"
 msgstr "ATTRIBUTE"
 
@@ -970,7 +970,7 @@ msgstr "Åtgärden"
 msgid "Action %q isn't supported by this tool"
 msgstr "Åtgärden %q stöds inte av detta verktyg"
 
-#: cmd/incus/low_level.go:1167 cmd/incus/low_level.go:1168
+#: cmd/incus/low_level.go:1127 cmd/incus/low_level.go:1128
 msgid "Add Secure Boot signatures"
 msgstr ""
 
@@ -1324,7 +1324,7 @@ msgid ""
 "choice)"
 msgstr ""
 
-#: cmd/incus/low_level.go:698
+#: cmd/incus/low_level.go:658
 msgid "Attributes"
 msgstr ""
 
@@ -1473,7 +1473,7 @@ msgstr "Brygga:"
 msgid "Bucket description"
 msgstr "Beskrivning av bucket"
 
-#: cmd/incus/low_level.go:852
+#: cmd/incus/low_level.go:812
 msgid "Bulk NVRAM variable update is only supported for non-binary formats"
 msgstr ""
 
@@ -1628,7 +1628,7 @@ msgstr "Kan inte använda både --no-expiry och --expiry"
 msgid "Cancelable"
 msgstr ""
 
-#: cmd/incus/low_level.go:1103
+#: cmd/incus/low_level.go:1063
 msgid "Cannot add signature without --bundle"
 msgstr ""
 
@@ -1672,7 +1672,7 @@ msgstr "Kan inte ställa in --volume-only när du kopierar en ögonblicksbild"
 msgid "Cannot set key: %s"
 msgstr "Kan inte ställa in nyckel: %s"
 
-#: cmd/incus/low_level.go:1099 cmd/incus/low_level.go:1226
+#: cmd/incus/low_level.go:1059 cmd/incus/low_level.go:1186
 msgid "Cannot store a signature in PK, KEK or dbt"
 msgstr ""
 
@@ -1966,7 +1966,7 @@ msgstr "Ansluter till daemon (försök %d)"
 msgid "Connection to the instance failed: %v"
 msgstr "Anslutningen till instansen misslyckades: %v"
 
-#: cmd/incus/low_level.go:1171
+#: cmd/incus/low_level.go:1131
 msgid ""
 "Consider the input as a certificate and signature bundle instead of a "
 "certificate chain"
@@ -2163,12 +2163,12 @@ msgstr "Skapa en klustergrupp"
 msgid "Create a dirty bitmap on a storage volume"
 msgstr "Skapa nya anpassade lagringsvolymer"
 
-#: cmd/incus/low_level.go:104
+#: cmd/incus/low_level.go:105
 #, fuzzy
 msgid "Create a dirty bitmap on a virtual machine"
 msgstr "Skapa en virtuell maskin"
 
-#: cmd/incus/low_level.go:105
+#: cmd/incus/low_level.go:106
 #, fuzzy
 msgid ""
 "Create a dirty bitmap on the root and dependent disks of a running virtual "
@@ -2304,7 +2304,7 @@ msgstr "Skapa projekt"
 msgid "Create storage pools"
 msgstr "Skapa lagringspooler"
 
-#: cmd/incus/low_level.go:112 cmd/incus/storage_volume_bitmap.go:75
+#: cmd/incus/low_level.go:113 cmd/incus/storage_volume_bitmap.go:75
 #, fuzzy
 msgid "Create the bitmap in the disabled state"
 msgstr "Skapa nya instansfilmallar"
@@ -2795,7 +2795,7 @@ msgstr "Kräv inte användarens bekräftelse för att använda --force"
 msgid "Don't show progress information"
 msgstr "Visa inte information om framsteg"
 
-#: cmd/incus/low_level.go:1174
+#: cmd/incus/low_level.go:1134
 msgid ""
 "Don’t import the file as a certificate but rather compute and import its "
 "digest (sha256|sha384|sha512)"
@@ -2879,7 +2879,7 @@ msgstr "Redigera filer i lagringsvolymer"
 msgid "Edit image properties"
 msgstr "Redigera avbildsegenskaper"
 
-#: cmd/incus/low_level.go:476 cmd/incus/low_level.go:477
+#: cmd/incus/low_level.go:436 cmd/incus/low_level.go:437
 #, fuzzy
 msgid "Edit instance UEFI variables"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
@@ -3291,12 +3291,12 @@ msgstr ""
 "Utgångsdatum för den nya ögonblicksbilden (antingen ett tidsintervall som "
 "`1d 3H` eller ett datum i formatet `2006/01/02 15:04 MST`)"
 
-#: cmd/incus/low_level.go:1348 cmd/incus/low_level.go:1349
+#: cmd/incus/low_level.go:1308 cmd/incus/low_level.go:1309
 #, fuzzy
 msgid "Export Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
 
-#: cmd/incus/low_level.go:214
+#: cmd/incus/low_level.go:215
 msgid "Export a virtual machine's memory state"
 msgstr "Exportera en virtuell maskins minnestillstånd"
 
@@ -3338,7 +3338,7 @@ msgstr "Exportera lagringsbehållare"
 msgid "Export storage buckets as tarball."
 msgstr "Exportera lagringsbuckets som tarball."
 
-#: cmd/incus/low_level.go:215
+#: cmd/incus/low_level.go:216
 msgid ""
 "Export the current memory state of a running virtual machine into a dump "
 "file.\n"
@@ -3391,8 +3391,8 @@ msgstr "FILNAMN"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/config_trust.go:381
 #: cmd/incus/image.go:1075 cmd/incus/image.go:1076 cmd/incus/image_alias.go:184
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1560
-#: cmd/incus/low_level.go:1561
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1520
+#: cmd/incus/low_level.go:1521
 msgid "FINGERPRINT"
 msgstr "FINGERAVTRYCK"
 
@@ -3505,7 +3505,7 @@ msgstr "Misslyckades med att analysera SSH-värdnyckel: %w"
 msgid "Failed parsing validation response: %w"
 msgstr "Misslyckad analys av valideringssvar: %w"
 
-#: cmd/incus/low_level.go:1209 cmd/incus/low_level.go:1503
+#: cmd/incus/low_level.go:1169 cmd/incus/low_level.go:1463
 #, fuzzy, c-format
 msgid "Failed reading input file: %w"
 msgstr "Det gick inte att läsa från filen: %w"
@@ -3526,7 +3526,7 @@ msgid "Failed starting sshfs: %w"
 msgstr "Misslyckades med att starta sshfs: %w"
 
 #: cmd/incus/low_level.go:330 cmd/incus/port_forward.go:128
-#: cmd/incus/storage_volume.go:2673 cmd/incus/utils.go:643
+#: cmd/incus/storage_volume.go:2675 cmd/incus/utils.go:643
 #, c-format
 msgid "Failed to accept incoming connection: %w"
 msgstr "Det gick inte att acceptera inkommande anslutning: %w"
@@ -3596,7 +3596,7 @@ msgstr "Det gick inte att skapa alias %s: %w"
 msgid "Failed to create backup: %v"
 msgstr "Det gick inte att skapa säkerhetskopia: %v"
 
-#: cmd/incus/low_level.go:144 cmd/incus/storage_volume_bitmap.go:118
+#: cmd/incus/low_level.go:145 cmd/incus/storage_volume_bitmap.go:118
 #, fuzzy, c-format
 msgid "Failed to create bitmap: %w"
 msgstr "Det gick inte att skapa säkerhetskopia: %v"
@@ -3638,12 +3638,12 @@ msgstr ""
 msgid "Failed to delete pre-copy snapshot %q of instance %q: %s"
 msgstr "Det gick inte att uppdatera målinstansen '%s': %v"
 
-#: cmd/incus/low_level.go:921 cmd/incus/low_level.go:1004
+#: cmd/incus/low_level.go:881 cmd/incus/low_level.go:964
 #, fuzzy, c-format
 msgid "Failed to delete variable %s:%s: %w"
 msgstr "Det gick inte att analysera servrarna: %w"
 
-#: cmd/incus/low_level.go:247
+#: cmd/incus/low_level.go:248
 #, c-format
 msgid "Failed to dump instance memory: %w"
 msgstr "Misslyckades med att dumpa instansminnet: %w"
@@ -3668,12 +3668,12 @@ msgstr "Projektet kunde inte hittas: %w"
 msgid "Failed to get bitmap: %w"
 msgstr "Misslyckades med att begära dump: %w"
 
-#: cmd/incus/low_level.go:638 cmd/incus/low_level.go:663
+#: cmd/incus/low_level.go:598 cmd/incus/low_level.go:623
 #, c-format
 msgid "Failed to get instance UEFI variable: %w"
 msgstr "Det gick inte att hämta instansens UEFI-variabel: %w"
 
-#: cmd/incus/low_level.go:775
+#: cmd/incus/low_level.go:735
 #, c-format
 msgid "Failed to get instance UEFI variables: %w"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
@@ -3688,7 +3688,7 @@ msgstr "Det gick inte att ansluta till klustret: %w"
 msgid "Failed to list bitmaps: %w"
 msgstr "Misslyckades med att begära dump: %w"
 
-#: cmd/incus/low_level.go:313 cmd/incus/port_forward.go:114
+#: cmd/incus/low_level.go:314 cmd/incus/port_forward.go:114
 #: cmd/incus/storage_volume.go:2663 cmd/incus/utils.go:628
 #, c-format
 msgid "Failed to listen for connection: %w"
@@ -3715,7 +3715,7 @@ msgstr "Misslyckades med att öppna källfilen %q: %v"
 msgid "Failed to open target file %q: %w"
 msgstr "Misslyckades att öppna målfil %q: %w"
 
-#: cmd/incus/low_level.go:1093
+#: cmd/incus/low_level.go:1053
 #, fuzzy, c-format
 msgid "Failed to parse PEM certificate: %w"
 msgstr "Det gick inte att skapa certifikatet: %w"
@@ -3725,7 +3725,7 @@ msgstr "Det gick inte att skapa certifikatet: %w"
 msgid "Failed to parse dump response: %w"
 msgstr "Det gick inte att analysera dumpningssvaret: %w"
 
-#: cmd/incus/low_level.go:1134
+#: cmd/incus/low_level.go:1094
 msgid "Failed to parse input file as either PEM or DER certificate"
 msgstr ""
 
@@ -3734,7 +3734,7 @@ msgstr ""
 msgid "Failed to parse the preseed: %w"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/low_level.go:934
+#: cmd/incus/low_level.go:894
 #, fuzzy, c-format
 msgid "Failed to parse variable %s:%s: %w"
 msgstr "Det gick inte att analysera servrarna: %w"
@@ -3775,7 +3775,7 @@ msgstr "Det gick inte att byta namn på exportfilen: %w"
 msgid "Failed to render the config: %w"
 msgstr "Det gick inte att rendera konfigurationen: %w"
 
-#: cmd/incus/low_level.go:196
+#: cmd/incus/low_level.go:197
 #, fuzzy, c-format
 msgid "Failed to repair instance: %w"
 msgstr "Misslyckades med att dumpa instansminnet: %w"
@@ -3818,12 +3818,12 @@ msgstr "Det gick inte att hämta listan över nätverk: %w"
 msgid "Failed to retrieve list of storage pools: %w"
 msgstr "Det gick inte att hämta listan över lagringspooler: %w"
 
-#: cmd/incus/low_level.go:569
+#: cmd/incus/low_level.go:529
 #, fuzzy, c-format
 msgid "Failed to set UEFI variable %s:%s: %s"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
 
-#: cmd/incus/low_level.go:902
+#: cmd/incus/low_level.go:862
 #, fuzzy, c-format
 msgid "Failed to set UEFI variable %s:%s: %w"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
@@ -3867,7 +3867,7 @@ msgstr "Misslyckad valideringsbegäran: %w"
 msgid "Failure domain"
 msgstr ""
 
-#: cmd/incus/low_level.go:700
+#: cmd/incus/low_level.go:660
 msgid "Familiar GUID name or GUID if none"
 msgstr ""
 
@@ -3887,13 +3887,13 @@ msgid "Fetch instance backup file: %w"
 msgstr "Hämta säkerhetskopia av instans: %w"
 
 #: cmd/incus/config_trust.go:381 cmd/incus/image.go:1076
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1561
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1521
 #, fuzzy
 msgid "Fingerprint (long)"
 msgstr "Fingeravtryck: %s"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/image.go:1075
-#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1560
+#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1520
 #, fuzzy
 msgid "Fingerprint (short)"
 msgstr "Fingeravtryck: %s"
@@ -3940,12 +3940,12 @@ msgstr "Tvinga bort projektet och allt det innehåller."
 msgid "Force deleting files, directories, and subdirectories"
 msgstr "Tvinga borttagning av filer, kataloger och underkataloger"
 
-#: cmd/incus/low_level.go:1466
+#: cmd/incus/low_level.go:1426
 #, fuzzy
 msgid "Force overwriting existing ESL"
 msgstr "Tvinga överskrivning av befintlig säkerhetskopia"
 
-#: cmd/incus/low_level.go:1351
+#: cmd/incus/low_level.go:1311
 #, fuzzy
 msgid "Force overwriting existing PEM file"
 msgstr "Tvinga överskrivning av befintlig säkerhetskopia"
@@ -4028,7 +4028,7 @@ msgstr ""
 "Tvingar fram en anslutning till konsolen, även om det redan finns en aktiv "
 "session"
 
-#: cmd/incus/low_level.go:607 cmd/incus/low_level.go:822
+#: cmd/incus/low_level.go:567 cmd/incus/low_level.go:782
 msgid "Format (base64|binary|efivarfs|hex|json|yaml)"
 msgstr ""
 
@@ -4084,7 +4084,7 @@ msgstr ""
 "för att inaktivera rubriker och \",header\" för att aktivera dem om så "
 "önskas, t.ex. csv,header"
 
-#: cmd/incus/low_level.go:225
+#: cmd/incus/low_level.go:226
 msgid ""
 "Format of memory dump (e.g. elf, win-dmp, kdump-zlib, kdump-raw-zlib, ...)"
 msgstr ""
@@ -4167,11 +4167,11 @@ msgstr "Grafikkort:"
 msgid "GRANULARITY"
 msgstr ""
 
-#: cmd/incus/low_level.go:688 cmd/incus/low_level.go:699
+#: cmd/incus/low_level.go:648 cmd/incus/low_level.go:659
 msgid "GUID"
 msgstr "GUID"
 
-#: cmd/incus/low_level.go:700
+#: cmd/incus/low_level.go:660
 msgid "GUID NAME"
 msgstr "GUID-NAMN"
 
@@ -4325,7 +4325,7 @@ msgstr "Hämta nyckeln som en lagringsvolymegenskap"
 msgid "Get the key as an instance property"
 msgstr "Hämta nyckeln som en instansegenskap"
 
-#: cmd/incus/low_level.go:603 cmd/incus/low_level.go:604
+#: cmd/incus/low_level.go:563 cmd/incus/low_level.go:564
 msgid "Get values for UEFI variables"
 msgstr "Hämta värden för UEFI-variabler"
 
@@ -4436,7 +4436,7 @@ msgstr "Globala flaggor:"
 msgid "Granularity"
 msgstr ""
 
-#: cmd/incus/low_level.go:110 cmd/incus/storage_volume_bitmap.go:73
+#: cmd/incus/low_level.go:111 cmd/incus/storage_volume_bitmap.go:73
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr ""
 
@@ -4513,7 +4513,7 @@ msgstr ""
 msgid "INHERITED"
 msgstr ""
 
-#: cmd/incus/low_level.go:704
+#: cmd/incus/low_level.go:664
 msgid "INTERPRETED VALUE"
 msgstr "TOLKAT VÄRDE"
 
@@ -4573,7 +4573,7 @@ msgstr "IPv6-upplänksadress"
 msgid "ISSUE DATE"
 msgstr "UTGIVNINGSDATUM"
 
-#: cmd/incus/low_level.go:1562 cmd/incus/low_level.go:1563
+#: cmd/incus/low_level.go:1522 cmd/incus/low_level.go:1523
 #, fuzzy
 msgid "ISSUER"
 msgstr "UTGIVNINGSDATUM"
@@ -4634,7 +4634,7 @@ msgstr "Ignorera kopieringsfel för flyktiga filer"
 msgid "Ignore the instance state"
 msgstr "Ignorera instansens tillstånd"
 
-#: cmd/incus/low_level.go:1121
+#: cmd/incus/low_level.go:1081
 #, c-format
 msgid "Ignored %s block"
 msgstr ""
@@ -4676,7 +4676,7 @@ msgstr "Bilden har uppdaterats!"
 msgid "Immediately attach to the console"
 msgstr "Fäst omedelbart på konsolen"
 
-#: cmd/incus/low_level.go:1463 cmd/incus/low_level.go:1464
+#: cmd/incus/low_level.go:1423 cmd/incus/low_level.go:1424
 #, fuzzy
 msgid "Import Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
@@ -4768,7 +4768,7 @@ msgstr "Inkludera mindre vanliga kommandon"
 msgid "Incus - Command line client"
 msgstr "Incus - Kommandoradsklient"
 
-#: cmd/incus/low_level.go:542
+#: cmd/incus/low_level.go:502
 #, c-format
 msgid "Incus does not know how to dissect %s:%s"
 msgstr ""
@@ -4789,7 +4789,7 @@ msgstr "Inmatningsdata"
 msgid "Input data file (\"-\" for stdin)"
 msgstr ""
 
-#: cmd/incus/low_level.go:1138
+#: cmd/incus/low_level.go:1098
 #, fuzzy
 msgid "Input file contains no certificate"
 msgstr "Skapa klientcertifikatet"
@@ -4836,11 +4836,11 @@ msgstr ""
 msgid "Instance snapshot name is: %s"
 msgstr "Namnet på instansens ögonblicksbild är: %s"
 
-#: cmd/incus/low_level.go:704
+#: cmd/incus/low_level.go:664
 msgid "Interpreted value"
 msgstr ""
 
-#: cmd/incus/low_level.go:781
+#: cmd/incus/low_level.go:741
 #, c-format
 msgid "Invalid GUID: %s"
 msgstr "Ogiltigt GUID: %s"
@@ -4925,7 +4925,7 @@ msgstr "Ogiltigt utgångsdatum: %w"
 msgid "Invalid format %q"
 msgstr "Ogiltigt format %q"
 
-#: cmd/incus/low_level.go:658 cmd/incus/low_level.go:949
+#: cmd/incus/low_level.go:618 cmd/incus/low_level.go:909
 #: cmd/incus/monitor.go:78
 #, c-format
 msgid "Invalid format: %s"
@@ -5021,12 +5021,12 @@ msgstr "IsSM: %s (%s)"
 msgid "Issue date"
 msgstr "Inmatningsdata"
 
-#: cmd/incus/low_level.go:1563
+#: cmd/incus/low_level.go:1523
 #, fuzzy
 msgid "Issuer (long, for certificates)"
 msgstr "Ogiltigt certifikat"
 
-#: cmd/incus/low_level.go:1562
+#: cmd/incus/low_level.go:1522
 #, fuzzy
 msgid "Issuer (short, for certificates)"
 msgstr "Ogiltigt certifikat"
@@ -5126,11 +5126,11 @@ msgstr "Länkhastighet: %d Mbit/s (%s duplex)"
 msgid "List DHCP leases"
 msgstr "Lista DHCP-leasingavtal"
 
-#: cmd/incus/low_level.go:1556 cmd/incus/low_level.go:1557
+#: cmd/incus/low_level.go:1516 cmd/incus/low_level.go:1517
 msgid "List Secure Boot signatures"
 msgstr ""
 
-#: cmd/incus/low_level.go:694 cmd/incus/low_level.go:695
+#: cmd/incus/low_level.go:654 cmd/incus/low_level.go:655
 msgid "List UEFI GUIDs and variables"
 msgstr "Lista UEFI-GUID:er och -variabler"
 
@@ -5679,11 +5679,11 @@ msgstr ""
 msgid "Low-level cluster administration commands"
 msgstr "Kommandon för administration av låg nivåkluster"
 
-#: cmd/incus/low_level.go:45
+#: cmd/incus/low_level.go:46
 msgid "Low-level commands"
 msgstr "Lågnivåkommandon"
 
-#: cmd/incus/low_level.go:46
+#: cmd/incus/low_level.go:47
 msgid "Low-level commands for instances"
 msgstr "Lågnivåkommandon för instanser"
 
@@ -5773,11 +5773,11 @@ msgstr "Gör avbildningen publik"
 msgid "Make the image public"
 msgstr "Gör den här bilden offentlig"
 
-#: cmd/incus/low_level.go:397 cmd/incus/low_level.go:398
+#: cmd/incus/low_level.go:357 cmd/incus/low_level.go:358
 msgid "Manage NVRAM on virtual machines"
 msgstr "Hantera NVRAM på virtuella datorer"
 
-#: cmd/incus/low_level.go:1049 cmd/incus/low_level.go:1050
+#: cmd/incus/low_level.go:1009 cmd/incus/low_level.go:1010
 #, fuzzy
 msgid "Manage Secure Boot on virtual machines"
 msgstr "Hantera NVRAM på virtuella datorer"
@@ -5810,7 +5810,7 @@ msgstr "Hantera kommandoalias"
 msgid "Manage devices"
 msgstr "Hantera enheter"
 
-#: cmd/incus/low_level.go:77 cmd/incus/low_level.go:78
+#: cmd/incus/low_level.go:78 cmd/incus/low_level.go:79
 #, fuzzy
 msgid "Manage dirty bitmaps on virtual machines"
 msgstr "Hantera NVRAM på virtuella datorer"
@@ -6163,7 +6163,7 @@ msgstr "Fler än en enhet matchar, ange enhetens namn"
 msgid "More than one file to download, but target is not a directory"
 msgstr "Fler än en fil att hämta ner, men målet är inte en katalog"
 
-#: cmd/incus/low_level.go:848 cmd/incus/low_level.go:991
+#: cmd/incus/low_level.go:808 cmd/incus/low_level.go:951
 msgid ""
 "More than one variable was passed but the server is missing the required "
 "\"instance_nvram_bulk_update\" API extension"
@@ -6283,12 +6283,12 @@ msgstr "NAT"
 msgid "NBD access to a block storage volume"
 msgstr "NBD-åtkomst till en blocklagringsvolym"
 
-#: cmd/incus/low_level.go:270
+#: cmd/incus/low_level.go:271
 #, fuzzy
 msgid "NBD access to a virtual machine's root and dependent disks"
 msgstr "NBD-åtkomst till alla diskar på en virtuell maskin"
 
-#: cmd/incus/low_level.go:271
+#: cmd/incus/low_level.go:272
 #, fuzzy
 msgid ""
 "NBD access to a virtual machine's root and dependent disks\n"
@@ -6303,22 +6303,22 @@ msgstr ""
 " NBD-server, där varje disk kan nås som en NBD-export uppkallad efter \n"
 "dess Incus-enhetsnamn."
 
-#: cmd/incus/low_level.go:336 cmd/incus/storage_volume.go:2678
+#: cmd/incus/utils.go:1006
 #, c-format
 msgid "NBD client connected %q"
 msgstr "NBD-klient ansluten %q"
 
-#: cmd/incus/low_level.go:337 cmd/incus/storage_volume.go:2679
+#: cmd/incus/utils.go:1007
 #, c-format
 msgid "NBD client disconnected %q"
 msgstr "NBD-klienten frånkopplad %q"
 
-#: cmd/incus/low_level.go:353 cmd/incus/storage_volume.go:2684
+#: cmd/incus/utils.go:1012
 #, c-format
 msgid "NBD connection failed: %v"
 msgstr "NBD-anslutning misslyckades: %v"
 
-#: cmd/incus/low_level.go:318 cmd/incus/storage_volume.go:2668
+#: cmd/incus/low_level.go:319 cmd/incus/storage_volume.go:2668
 #, c-format
 msgid "NBD listening on %v"
 msgstr "NBD lyssnar på %v"
@@ -6651,7 +6651,7 @@ msgstr "Inget certifikat lägg till token för medlem %s på fjärr: %s"
 msgid "No cluster join token for member %s on remote: %s"
 msgstr "Ingen klusteranslutningstoken för medlem %s på fjärrplats: %s"
 
-#: cmd/incus/utils.go:967
+#: cmd/incus/utils.go:978
 msgid "No configuration directory available, an address must be specified"
 msgstr ""
 
@@ -6724,7 +6724,7 @@ msgstr "Inga matchande regler hittades"
 msgid "No matching storage pool found"
 msgstr "Ingen matchande backend hittades"
 
-#: cmd/incus/low_level.go:1819
+#: cmd/incus/low_level.go:1779
 msgid "No signature matches"
 msgstr ""
 
@@ -6792,11 +6792,11 @@ msgstr "OS-version"
 msgid "OVN:"
 msgstr "OVN:"
 
-#: cmd/incus/low_level.go:1564
+#: cmd/incus/low_level.go:1524
 msgid "OWNER GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:1565
+#: cmd/incus/low_level.go:1525
 #, fuzzy
 msgid "OWNER GUID NAME"
 msgstr "GUID-NAMN"
@@ -6822,7 +6822,7 @@ msgstr "Endast https:// stöds för fjärrimport av avbildningar"
 msgid "Only managed networks can be modified"
 msgstr "Endast hanterade nätverk kan modifieras"
 
-#: cmd/incus/low_level.go:1253 cmd/incus/low_level.go:1517
+#: cmd/incus/low_level.go:1213 cmd/incus/low_level.go:1477
 #, c-format
 msgid "Only one PK certificate can be enrolled; got %d"
 msgstr ""
@@ -6833,11 +6833,11 @@ msgid ""
 msgstr ""
 "Endast ett av --storage-create-device eller --storage-create-loop kan anges"
 
-#: cmd/incus/low_level.go:1721
+#: cmd/incus/low_level.go:1681
 msgid "Only remove signatures of the given type"
 msgstr ""
 
-#: cmd/incus/low_level.go:1720
+#: cmd/incus/low_level.go:1680
 msgid "Only remove signatures owned by the given owner"
 msgstr ""
 
@@ -6867,11 +6867,11 @@ msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 "Åsidosätt terminalläget (automatiskt, interaktivt eller icke-interaktivt)"
 
-#: cmd/incus/low_level.go:1564
+#: cmd/incus/low_level.go:1524
 msgid "Owner GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:1565
+#: cmd/incus/low_level.go:1525
 msgid "Owner familiar GUID name or GUID if none"
 msgstr ""
 
@@ -7092,7 +7092,7 @@ msgstr "Tryck på Ctrl+C för att avsluta"
 #: cmd/incus/config.go:270 cmd/incus/config.go:345
 #: cmd/incus/config_metadata.go:149 cmd/incus/config_template.go:233
 #: cmd/incus/config_trust.go:338 cmd/incus/image.go:491
-#: cmd/incus/low_level.go:570 cmd/incus/network.go:762
+#: cmd/incus/low_level.go:530 cmd/incus/network.go:762
 #: cmd/incus/network_acl.go:651 cmd/incus/network_address_set.go:514
 #: cmd/incus/network_forward.go:644 cmd/incus/network_integration.go:297
 #: cmd/incus/network_load_balancer.go:624 cmd/incus/network_peer.go:646
@@ -7347,7 +7347,7 @@ msgstr "Sökvägen måste börja med /"
 msgid "Query virtual machine images"
 msgstr "Fråga virtuella maskinavbildningar"
 
-#: cmd/incus/low_level.go:702 cmd/incus/low_level.go:1566
+#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
 msgid "RAW VALUE"
 msgstr "RÅVÄRDE"
 
@@ -7375,7 +7375,7 @@ msgstr "ROLL"
 msgid "ROLES"
 msgstr "ROLLER"
 
-#: cmd/incus/low_level.go:702 cmd/incus/low_level.go:1566
+#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
 #, fuzzy
 msgid "Raw value"
 msgstr "värde"
@@ -7538,7 +7538,7 @@ msgstr ""
 "Ta bort %s och allt som den innehåller (instanser, avbildningar, volymer, "
 "nätverk, ...) (ja/nej): "
 
-#: cmd/incus/low_level.go:1715 cmd/incus/low_level.go:1716
+#: cmd/incus/low_level.go:1675 cmd/incus/low_level.go:1676
 #, fuzzy
 msgid "Remove Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
@@ -7575,7 +7575,7 @@ msgstr "Ta bort alla profiler från instansen"
 msgid "Remove all rules that match"
 msgstr "Ta bort alla regler som matchar"
 
-#: cmd/incus/low_level.go:1719
+#: cmd/incus/low_level.go:1679
 #, fuzzy
 msgid "Remove all signatures"
 msgstr "Ta bort alias"
@@ -7823,7 +7823,7 @@ msgstr "Kör en lokal API-proxy"
 msgid "Run a local API proxy for the remote"
 msgstr "Kör en lokal API-proxy för fjärrkontrollen"
 
-#: cmd/incus/low_level.go:160
+#: cmd/incus/low_level.go:161
 msgid ""
 "Run a low-level repair action on an instance.\n"
 "\n"
@@ -7833,7 +7833,7 @@ msgid ""
 "  rebuild-nvram            Rebuild the virtual machine's UEFI NVRAM"
 msgstr ""
 
-#: cmd/incus/low_level.go:159
+#: cmd/incus/low_level.go:160
 #, fuzzy
 msgid "Run a repair action on an instance"
 msgstr "Kör mot alla instanser"
@@ -7921,7 +7921,7 @@ msgstr "LAGRINGSVOLYMER"
 msgid "STP"
 msgstr "STP"
 
-#: cmd/incus/low_level.go:1567 cmd/incus/low_level.go:1568
+#: cmd/incus/low_level.go:1527 cmd/incus/low_level.go:1528
 msgid "SUBJECT"
 msgstr ""
 
@@ -8231,26 +8231,26 @@ msgstr "Ställ in nyckeln som en lagringsvolymegenskap"
 msgid "Set the key as an instance property"
 msgstr "Ställ in nyckeln som en instansegenskap"
 
-#: cmd/incus/low_level.go:1172 cmd/incus/low_level.go:1467
+#: cmd/incus/low_level.go:1132 cmd/incus/low_level.go:1427
 #, fuzzy
 msgid "Set the signature owner"
 msgstr "Ställ in nyckeln som en lagringsegenskap"
 
-#: cmd/incus/low_level.go:821
+#: cmd/incus/low_level.go:781
 msgid "Set the variable attributes (requires `--format=base64|binary|hex`)"
 msgstr ""
 
-#: cmd/incus/low_level.go:823
+#: cmd/incus/low_level.go:783
 msgid ""
 "Set the variable timestamp (requires `--format=base64|binary|efivarfs|hex`)"
 msgstr ""
 
-#: cmd/incus/low_level.go:817
+#: cmd/incus/low_level.go:777
 #, fuzzy
 msgid "Set values for UEFI variables"
 msgstr "Hämta värden för UEFI-variabler"
 
-#: cmd/incus/low_level.go:818
+#: cmd/incus/low_level.go:778
 #, fuzzy
 msgid "Set values for UEFI variables."
 msgstr "Hämta värden för UEFI-variabler"
@@ -8267,7 +8267,7 @@ msgstr "Konfigurera enhetsbaserad lagring med DEVICE"
 msgid "Setup loop based storage with SIZE in GiB"
 msgstr "Konfigurera loopbaserad lagring med STORLEK i GiB"
 
-#: cmd/incus/low_level.go:1823
+#: cmd/incus/low_level.go:1783
 msgid "Several signatures match the given fingerprint"
 msgstr ""
 
@@ -8528,7 +8528,7 @@ msgstr "Visa användbar information om lagringspooler"
 msgid "Show warning"
 msgstr "Visa varning"
 
-#: cmd/incus/low_level.go:1569
+#: cmd/incus/low_level.go:1529
 #, fuzzy
 msgid "Signature type"
 msgstr "Okänd filtyp '%s'"
@@ -8552,7 +8552,7 @@ msgstr "Storlek: %.2fMiB"
 msgid "Size: %s"
 msgstr "Storlek: %s"
 
-#: cmd/incus/low_level.go:1173
+#: cmd/incus/low_level.go:1133
 msgid "Skip duplicate signatures"
 msgstr ""
 
@@ -8619,8 +8619,9 @@ msgstr ""
 msgid "Source:"
 msgstr "Källa:"
 
-#: cmd/incus/low_level.go:279 cmd/incus/storage_volume.go:2621
-msgid "Specific address to listen on"
+#: cmd/incus/low_level.go:280 cmd/incus/storage_volume.go:2621
+#, fuzzy
+msgid "Specific address to listen on (TCP address or unix socket path)"
 msgstr "Specifik adress att lyssna på"
 
 #: cmd/incus/list.go:115
@@ -8783,7 +8784,7 @@ msgstr "Lagringsvolymen har flyttats utan problem!"
 msgid "Storage volume snapshot %s deleted from %s"
 msgstr "Lagringsvolymsögonblicksbild %s raderad från %s"
 
-#: cmd/incus/low_level.go:111 cmd/incus/storage_volume_bitmap.go:74
+#: cmd/incus/low_level.go:112 cmd/incus/storage_volume_bitmap.go:74
 #, fuzzy
 msgid "Store the bitmap on disk"
 msgstr "Lagra instansens tillstånd"
@@ -8792,12 +8793,12 @@ msgstr "Lagra instansens tillstånd"
 msgid "Store the instance state"
 msgstr "Lagra instansens tillstånd"
 
-#: cmd/incus/low_level.go:1568
+#: cmd/incus/low_level.go:1528
 #, fuzzy
 msgid "Subject (long, for certificates)"
 msgstr "Ogiltigt certifikat"
 
-#: cmd/incus/low_level.go:1567
+#: cmd/incus/low_level.go:1527
 #, fuzzy
 msgid "Subject (short, for certificates)"
 msgstr "Ogiltigt certifikat"
@@ -8857,7 +8858,7 @@ msgstr "TAGET VID"
 msgid "TARGET"
 msgstr "MÅL"
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:663
 msgid "TIMESTAMP"
 msgstr "TIDSSTÄMPEL"
 
@@ -8877,7 +8878,7 @@ msgstr "PCI-enheter:"
 
 #: cmd/incus/config_device.go:319 cmd/incus/config_trust.go:378
 #: cmd/incus/image.go:1081 cmd/incus/image_alias.go:186 cmd/incus/list.go:113
-#: cmd/incus/low_level.go:1569 cmd/incus/network.go:1033
+#: cmd/incus/low_level.go:1529 cmd/incus/network.go:1033
 #: cmd/incus/network.go:1156 cmd/incus/network_allocations.go:51
 #: cmd/incus/network_integration.go:391 cmd/incus/network_peer.go:91
 #: cmd/incus/operation.go:123 cmd/incus/storage_volume.go:1589
@@ -8898,7 +8899,7 @@ msgstr "kommando"
 msgid "Target isn't a cluster"
 msgstr "Målet är inte ett kluster"
 
-#: cmd/incus/export.go:77 cmd/incus/low_level.go:1383
+#: cmd/incus/export.go:77 cmd/incus/low_level.go:1343
 #: cmd/incus/storage_bucket.go:1179 cmd/incus/storage_volume.go:2330
 #, c-format
 msgid "Target path %q already exists"
@@ -9028,16 +9029,16 @@ msgstr "Följande okända lagringspooler har hittats:"
 msgid "The following unknown volumes have been found:"
 msgstr "Följande okända volymer har hittats:"
 
-#: cmd/incus/low_level.go:1534
+#: cmd/incus/low_level.go:1494
 msgid "The given ESL already exists; use --force to override"
 msgstr ""
 
-#: cmd/incus/low_level.go:1310
+#: cmd/incus/low_level.go:1270
 #, fuzzy
 msgid "The given certificate is already present in this ESL"
 msgstr "Ett klientcertifikat finns redan"
 
-#: cmd/incus/low_level.go:1307
+#: cmd/incus/low_level.go:1267
 #, fuzzy
 msgid "The given signature is already present in this ESL"
 msgstr "Ett klientcertifikat finns redan"
@@ -9322,7 +9323,7 @@ msgid ""
 "server default of 600, 0 for a forced stop)"
 msgstr ""
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:663
 #, fuzzy
 msgid "Timestamp"
 msgstr "Tidsstämplar:"
@@ -9453,12 +9454,12 @@ msgstr "Typ av nätverkspeern (lokal eller fjärrstyrd)"
 msgid "Type: %s"
 msgstr "Typ: %s"
 
-#: cmd/incus/low_level.go:1008
+#: cmd/incus/low_level.go:968
 #, c-format
 msgid "UEFI variable %s:%s deleted on %s"
 msgstr "UEFI-variabel %s:%s borttagen den %s"
 
-#: cmd/incus/low_level.go:1028
+#: cmd/incus/low_level.go:988
 #, fuzzy, c-format
 msgid "UEFI variables %s deleted on %s\n"
 msgstr "UEFI-variabel %s:%s borttagen den %s"
@@ -9531,20 +9532,20 @@ msgstr "Det gick inte att analysera förinställningen: %w"
 msgid "Unable to parse %s as valid JSON"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/low_level.go:1282 cmd/incus/low_level.go:1403
-#: cmd/incus/low_level.go:1686 cmd/incus/low_level.go:1779
+#: cmd/incus/low_level.go:1242 cmd/incus/low_level.go:1363
+#: cmd/incus/low_level.go:1646 cmd/incus/low_level.go:1739
 #, c-format
 msgid "Unable to parse %s:%s as an EFI Signature List"
 msgstr ""
 
-#: cmd/incus/low_level.go:1276 cmd/incus/low_level.go:1396
-#: cmd/incus/low_level.go:1679 cmd/incus/low_level.go:1772
+#: cmd/incus/low_level.go:1236 cmd/incus/low_level.go:1356
+#: cmd/incus/low_level.go:1639 cmd/incus/low_level.go:1732
 #, c-format
 msgid "Unable to parse %s:%s as valid JSON"
 msgstr ""
 
-#: cmd/incus/low_level.go:1214 cmd/incus/low_level.go:1508
-#: cmd/incus/low_level.go:1786
+#: cmd/incus/low_level.go:1174 cmd/incus/low_level.go:1468
+#: cmd/incus/low_level.go:1746
 #, fuzzy, c-format
 msgid "Unable to parse owner %s: %w"
 msgstr "Det gick inte att analysera förinställningen: %w"
@@ -9553,7 +9554,7 @@ msgstr "Det gick inte att analysera förinställningen: %w"
 msgid "Unavailable remote server"
 msgstr "Fjärrserver otillgänglig"
 
-#: cmd/incus/low_level.go:887
+#: cmd/incus/low_level.go:847
 #, fuzzy
 msgid "Unexpected input size"
 msgstr "oväntat %s"
@@ -9563,7 +9564,7 @@ msgstr "oväntat %s"
 msgid "Unexpected mode %s; expected a “-”, “+” or “=” modifier"
 msgstr ""
 
-#: cmd/incus/low_level.go:1115
+#: cmd/incus/low_level.go:1075
 #, fuzzy, c-format
 msgid "Unexpected signature length %d"
 msgstr "oväntat %s"
@@ -9631,12 +9632,12 @@ msgstr "Okänd nyckel: %s"
 msgid "Unknown output type %q"
 msgstr "Okänd utdatatyp %q"
 
-#: cmd/incus/low_level.go:1241 cmd/incus/low_level.go:1443
+#: cmd/incus/low_level.go:1201 cmd/incus/low_level.go:1403
 #, fuzzy, c-format
 msgid "Unknown signature type %s"
 msgstr "Okänd filtyp '%s'"
 
-#: cmd/incus/low_level.go:966 cmd/incus/low_level.go:967
+#: cmd/incus/low_level.go:926 cmd/incus/low_level.go:927
 msgid "Unset UEFI variables"
 msgstr "Ta bort UEFI-variabler"
 
@@ -9945,7 +9946,7 @@ msgstr "Användaren avbröt konfigurationen"
 msgid "User aborted delete operation"
 msgstr "Användaren avbröt raderingsåtgärden"
 
-#: cmd/incus/low_level.go:701
+#: cmd/incus/low_level.go:661
 msgid "VARIABLE NAME"
 msgstr "VARIABELNAMN"
 
@@ -9966,7 +9967,7 @@ msgstr "VLAN-filtrering"
 msgid "VLAN:"
 msgstr "VLAN:"
 
-#: cmd/incus/low_level.go:701
+#: cmd/incus/low_level.go:661
 #, fuzzy
 msgid "Variable name"
 msgstr "variabel"
@@ -10356,7 +10357,7 @@ msgstr ""
 msgid "[%s, %s]"
 msgstr ""
 
-#: cmd/incus/low_level.go:154
+#: cmd/incus/low_level.go:155
 #, fuzzy
 msgid "action"
 msgstr "Åtgärden"
@@ -10385,7 +10386,7 @@ msgstr "backend"
 msgid "backup file"
 msgstr "backup-fil"
 
-#: cmd/incus/low_level.go:99 cmd/incus/storage_volume_bitmap.go:63
+#: cmd/incus/low_level.go:100 cmd/incus/storage_volume_bitmap.go:63
 #: cmd/incus/storage_volume_bitmap.go:132
 #: cmd/incus/storage_volume_bitmap.go:270
 msgid "bitmap"
@@ -10876,7 +10877,7 @@ msgstr ""
 "list -c ns,user.comment:comment Lista\n"
 "instanser med deras körningsstatus och användarkommentar."
 
-#: cmd/incus/low_level.go:219
+#: cmd/incus/low_level.go:220
 msgid ""
 "incus low-level dump-memory vm1 memory-dump.elf --format=elf\n"
 "    Creates an ELF format memory dump of the vm1 instance."

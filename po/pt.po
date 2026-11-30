@@ -7,12 +7,12 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-26 17:53-0500\n"
+"POT-Creation-Date: 2026-11-30 11:52-0500\n"
 "PO-Revision-Date: 2026-11-27 08:26+0000\n"
 "Last-Translator: Américo Monteiro <a-"
 "monteiro@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/>"
-"\n"
+"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/"
+">\n"
 "Language: pt\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -111,7 +111,7 @@ msgstr ""
 "### config:\n"
 "###   size: \"61203283968\""
 
-#: cmd/incus/low_level.go:494
+#: cmd/incus/low_level.go:454
 msgid ""
 "### This is a YAML representation of the UEFI variable.\n"
 "### Any line starting with a '# will be ignored."
@@ -697,7 +697,7 @@ msgstr "%s; esqueceu-se de um espaço em %s?\n"
 msgid "'%s' isn't a supported file type"
 msgstr "'%s' não é um tipo de ficheiro suportado"
 
-#: cmd/incus/low_level.go:751
+#: cmd/incus/low_level.go:711
 msgid "(binary data)"
 msgstr "(dados binários)"
 
@@ -706,17 +706,17 @@ msgstr "(dados binários)"
 msgid "(default layout: %s)"
 msgstr "(disposição predefinida: %s)"
 
-#: cmd/incus/low_level.go:756
+#: cmd/incus/low_level.go:716
 #, c-format
 msgid "(error: %w)"
 msgstr "(erro: %w)"
 
-#: cmd/incus/low_level.go:743
+#: cmd/incus/low_level.go:703
 msgid "(no timestamp)"
 msgstr "(sem marca temporal)"
 
-#: cmd/incus/low_level.go:1613 cmd/incus/low_level.go:1621
-#: cmd/incus/low_level.go:1641 cmd/incus/low_level.go:1649
+#: cmd/incus/low_level.go:1573 cmd/incus/low_level.go:1581
+#: cmd/incus/low_level.go:1601 cmd/incus/low_level.go:1609
 msgid "(not a certificate)"
 msgstr "(não é um certificado)"
 
@@ -756,12 +756,12 @@ msgstr "- Porto %d (%s)"
 msgid "--all cannot be used together with other arguments"
 msgstr "--all não pode ser usado juntamente com outros argumentos"
 
-#: cmd/incus/low_level.go:883 cmd/incus/low_level.go:907
+#: cmd/incus/low_level.go:843 cmd/incus/low_level.go:867
 #, c-format
 msgid "--attributes cannot be used with --format=%s"
 msgstr "--attributes não pode ser usado com --format=%s"
 
-#: cmd/incus/low_level.go:1219
+#: cmd/incus/low_level.go:1179
 msgid "--bundle cannot be used with --type"
 msgstr "--bundle não pode ser usado com --type"
 
@@ -822,7 +822,7 @@ msgstr "--override-boot não pode ser usado com instâncias congeladas"
 msgid "--override-boot only works with a single instance"
 msgstr "--override-boot só funciona com uma única instância"
 
-#: cmd/incus/low_level.go:1753
+#: cmd/incus/low_level.go:1713
 msgid "--owner and --type require --all to be set"
 msgstr "--owner e-type requer --all para ser definido"
 
@@ -859,7 +859,7 @@ msgstr "--target só pode ser usado com agrupamentos"
 msgid "--target cannot be used with instances"
 msgstr "--target não pode ser usado com instâncias"
 
-#: cmd/incus/low_level.go:911
+#: cmd/incus/low_level.go:871
 #, c-format
 msgid "--timestamp cannot be used with --format=%s"
 msgstr "--timestamp não pode ser usado com --format=%s"
@@ -877,7 +877,7 @@ msgstr "--tls-p12 não pode ser usado com --tls-cert ou --tls-key"
 msgid "=> Query %d:"
 msgstr "=> Consultar %d:"
 
-#: cmd/incus/low_level.go:1326
+#: cmd/incus/low_level.go:1286
 msgid ""
 "A PK certificate is already enrolled; remove it first to enroll a new one"
 msgstr ""
@@ -931,7 +931,7 @@ msgstr "APLICAÇÃO"
 msgid "ARCHITECTURE"
 msgstr "ARQUITECTURA"
 
-#: cmd/incus/low_level.go:698
+#: cmd/incus/low_level.go:658
 msgid "ATTRIBUTES"
 msgstr "ATRIBUTOS"
 
@@ -969,7 +969,7 @@ msgstr "Ação"
 msgid "Action %q isn't supported by this tool"
 msgstr "Acção %q não é suportada por esta ferramenta"
 
-#: cmd/incus/low_level.go:1167 cmd/incus/low_level.go:1168
+#: cmd/incus/low_level.go:1127 cmd/incus/low_level.go:1128
 msgid "Add Secure Boot signatures"
 msgstr "Adicionar assinaturas de Arranque Seguro"
 
@@ -1322,7 +1322,7 @@ msgstr ""
 "A tentar arrancar uma opção de arranque específica (definir para `ask` para "
 "uma escolha interativa)"
 
-#: cmd/incus/low_level.go:698
+#: cmd/incus/low_level.go:658
 msgid "Attributes"
 msgstr "Atributos"
 
@@ -1467,7 +1467,7 @@ msgstr "Ponte:"
 msgid "Bucket description"
 msgstr "Descrição de bucket"
 
-#: cmd/incus/low_level.go:852
+#: cmd/incus/low_level.go:812
 msgid "Bulk NVRAM variable update is only supported for non-binary formats"
 msgstr ""
 "Atualização da variável NVRAM a granel só é suportado para formatos não-"
@@ -1622,7 +1622,7 @@ msgstr "Não pode usar ambos --no-expiry e --expiry"
 msgid "Cancelable"
 msgstr "Cancelável"
 
-#: cmd/incus/low_level.go:1103
+#: cmd/incus/low_level.go:1063
 msgid "Cannot add signature without --bundle"
 msgstr "Não pode adicionar assinatura sem --bundle"
 
@@ -1667,7 +1667,7 @@ msgstr "Não pode definir --volume-only quando copia um instantâneo"
 msgid "Cannot set key: %s"
 msgstr "Não pode definir a chave: %s"
 
-#: cmd/incus/low_level.go:1099 cmd/incus/low_level.go:1226
+#: cmd/incus/low_level.go:1059 cmd/incus/low_level.go:1186
 msgid "Cannot store a signature in PK, KEK or dbt"
 msgstr "Incapaz de armazenar uma assinatura em PK, KEK ou dbt"
 
@@ -1964,7 +1964,7 @@ msgstr "A ligar ao daemon (tentativa %d)"
 msgid "Connection to the instance failed: %v"
 msgstr "Ligação à instância falhou: %v"
 
-#: cmd/incus/low_level.go:1171
+#: cmd/incus/low_level.go:1131
 msgid ""
 "Consider the input as a certificate and signature bundle instead of a "
 "certificate chain"
@@ -2161,11 +2161,11 @@ msgstr "Criar um grupo de agrupamento"
 msgid "Create a dirty bitmap on a storage volume"
 msgstr "Criar um mapa de bits sujo num volume de armazenamento"
 
-#: cmd/incus/low_level.go:104
+#: cmd/incus/low_level.go:105
 msgid "Create a dirty bitmap on a virtual machine"
 msgstr "Criar um mapa de bits sujo numa máquina virtual"
 
-#: cmd/incus/low_level.go:105
+#: cmd/incus/low_level.go:106
 msgid ""
 "Create a dirty bitmap on the root and dependent disks of a running virtual "
 "machine"
@@ -2303,7 +2303,7 @@ msgstr "Criar projetos"
 msgid "Create storage pools"
 msgstr "Criar pools de armazenamento"
 
-#: cmd/incus/low_level.go:112 cmd/incus/storage_volume_bitmap.go:75
+#: cmd/incus/low_level.go:113 cmd/incus/storage_volume_bitmap.go:75
 msgid "Create the bitmap in the disabled state"
 msgstr "Criar o mapa de bits em estado de desativado"
 
@@ -2798,7 +2798,7 @@ msgstr "Não requer confirmação do utilizador para usar --force"
 msgid "Don't show progress information"
 msgstr "Não mostra informações de progresso"
 
-#: cmd/incus/low_level.go:1174
+#: cmd/incus/low_level.go:1134
 msgid ""
 "Don’t import the file as a certificate but rather compute and import its "
 "digest (sha256|sha384|sha512)"
@@ -2882,7 +2882,7 @@ msgstr "Edita ficheiros em volumes de armazenamento"
 msgid "Edit image properties"
 msgstr "Edita propriedades de imagem"
 
-#: cmd/incus/low_level.go:476 cmd/incus/low_level.go:477
+#: cmd/incus/low_level.go:436 cmd/incus/low_level.go:437
 msgid "Edit instance UEFI variables"
 msgstr "Editar variáveis UEFI da instância"
 
@@ -3296,11 +3296,11 @@ msgstr ""
 "Expiração para o novo instantâneo (seja em tempo de vida como `1d 3H` ou uma "
 "data em formato `2006/01/02 15:04 MST`)"
 
-#: cmd/incus/low_level.go:1348 cmd/incus/low_level.go:1349
+#: cmd/incus/low_level.go:1308 cmd/incus/low_level.go:1309
 msgid "Export Secure Boot signatures"
 msgstr "Exporta assinaturas de Arranque Seguro"
 
-#: cmd/incus/low_level.go:214
+#: cmd/incus/low_level.go:215
 msgid "Export a virtual machine's memory state"
 msgstr "Exporta estado de memória de uma máquina virtual"
 
@@ -3342,7 +3342,7 @@ msgstr "Exporta bucket de armazenamento"
 msgid "Export storage buckets as tarball."
 msgstr "Exporta buckets de armazenamento como tarball."
 
-#: cmd/incus/low_level.go:215
+#: cmd/incus/low_level.go:216
 msgid ""
 "Export the current memory state of a running virtual machine into a dump "
 "file.\n"
@@ -3392,8 +3392,8 @@ msgstr "NOME DE FICHEIRO"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/config_trust.go:381
 #: cmd/incus/image.go:1075 cmd/incus/image.go:1076 cmd/incus/image_alias.go:184
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1560
-#: cmd/incus/low_level.go:1561
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1520
+#: cmd/incus/low_level.go:1521
 msgid "FINGERPRINT"
 msgstr "IMPRESSÃO DIGITAL"
 
@@ -3509,7 +3509,7 @@ msgstr "Falhou ao analisar chave SSH de máquina: %w"
 msgid "Failed parsing validation response: %w"
 msgstr "Falhou ao analisar resposta de validação: %w"
 
-#: cmd/incus/low_level.go:1209 cmd/incus/low_level.go:1503
+#: cmd/incus/low_level.go:1169 cmd/incus/low_level.go:1463
 #, c-format
 msgid "Failed reading input file: %w"
 msgstr "Falhou ao ler o ficheiro de entrada: %w"
@@ -3530,7 +3530,7 @@ msgid "Failed starting sshfs: %w"
 msgstr "Falhou ao iniciar sshfs: %w"
 
 #: cmd/incus/low_level.go:330 cmd/incus/port_forward.go:128
-#: cmd/incus/storage_volume.go:2673 cmd/incus/utils.go:643
+#: cmd/incus/storage_volume.go:2675 cmd/incus/utils.go:643
 #, c-format
 msgid "Failed to accept incoming connection: %w"
 msgstr "Falhou ao aceitar ligação a chegar: %w"
@@ -3600,7 +3600,7 @@ msgstr "Falhou ao criar alias %s: %w"
 msgid "Failed to create backup: %v"
 msgstr "Falhou ao criar salvaguarda: %v"
 
-#: cmd/incus/low_level.go:144 cmd/incus/storage_volume_bitmap.go:118
+#: cmd/incus/low_level.go:145 cmd/incus/storage_volume_bitmap.go:118
 #, c-format
 msgid "Failed to create bitmap: %w"
 msgstr "Falhou ao criar mapa de bits: %w"
@@ -3640,12 +3640,12 @@ msgstr "Falhou ao apagar cópia parcial da instância %q no servidor alvo: %s"
 msgid "Failed to delete pre-copy snapshot %q of instance %q: %s"
 msgstr "Falhou ao apagar instantâneo de pré-cópia %q da instância %q: %s"
 
-#: cmd/incus/low_level.go:921 cmd/incus/low_level.go:1004
+#: cmd/incus/low_level.go:881 cmd/incus/low_level.go:964
 #, c-format
 msgid "Failed to delete variable %s:%s: %w"
 msgstr "Falhou ao apagar variável %s:%s: %w"
 
-#: cmd/incus/low_level.go:247
+#: cmd/incus/low_level.go:248
 #, c-format
 msgid "Failed to dump instance memory: %w"
 msgstr "Falhou ao despejar memória de instância: %w"
@@ -3671,12 +3671,12 @@ msgstr "Falhou ao encontrar projeto: %w"
 msgid "Failed to get bitmap: %w"
 msgstr "Falhou ao obter mapa de bits: %w"
 
-#: cmd/incus/low_level.go:638 cmd/incus/low_level.go:663
+#: cmd/incus/low_level.go:598 cmd/incus/low_level.go:623
 #, c-format
 msgid "Failed to get instance UEFI variable: %w"
 msgstr "Falhou ao obter variável UEFI da instância: %w"
 
-#: cmd/incus/low_level.go:775
+#: cmd/incus/low_level.go:735
 #, c-format
 msgid "Failed to get instance UEFI variables: %w"
 msgstr "Falhou ao variáveis UEFI da instância: %w"
@@ -3691,7 +3691,7 @@ msgstr "Falhou ao juntar a agrupamento: %w"
 msgid "Failed to list bitmaps: %w"
 msgstr "Falhou ao listar mapa de bits: %w"
 
-#: cmd/incus/low_level.go:313 cmd/incus/port_forward.go:114
+#: cmd/incus/low_level.go:314 cmd/incus/port_forward.go:114
 #: cmd/incus/storage_volume.go:2663 cmd/incus/utils.go:628
 #, c-format
 msgid "Failed to listen for connection: %w"
@@ -3718,7 +3718,7 @@ msgstr "Falhou ao abrir ficheiro fonte %q: %v"
 msgid "Failed to open target file %q: %w"
 msgstr "Falhou ao abrir ficheiro alvo %q: %w"
 
-#: cmd/incus/low_level.go:1093
+#: cmd/incus/low_level.go:1053
 #, c-format
 msgid "Failed to parse PEM certificate: %w"
 msgstr "Falhou ao analisar certificado PEM: %w"
@@ -3728,7 +3728,7 @@ msgstr "Falhou ao analisar certificado PEM: %w"
 msgid "Failed to parse dump response: %w"
 msgstr "Falhou ao analisar resposta de despejo: %w"
 
-#: cmd/incus/low_level.go:1134
+#: cmd/incus/low_level.go:1094
 msgid "Failed to parse input file as either PEM or DER certificate"
 msgstr ""
 "Falhou ao analisar ficheiro de entrada seja como certificado PEM ou DER"
@@ -3738,7 +3738,7 @@ msgstr ""
 msgid "Failed to parse the preseed: %w"
 msgstr "Falhou ao analisar o preseed: %w"
 
-#: cmd/incus/low_level.go:934
+#: cmd/incus/low_level.go:894
 #, c-format
 msgid "Failed to parse variable %s:%s: %w"
 msgstr "Falhou ao analisar variável %s:%s: %w"
@@ -3779,7 +3779,7 @@ msgstr "Falhou ao renomear ficheiro de exportação: %w"
 msgid "Failed to render the config: %w"
 msgstr "Falhou ao renderizar a configuração: %w"
 
-#: cmd/incus/low_level.go:196
+#: cmd/incus/low_level.go:197
 #, c-format
 msgid "Failed to repair instance: %w"
 msgstr "Falhou ao reparar instância: %w"
@@ -3822,12 +3822,12 @@ msgstr "Falhou ao obter lista de redes: %w"
 msgid "Failed to retrieve list of storage pools: %w"
 msgstr "Falhou ao obter lista de pools de armazenamento: %w"
 
-#: cmd/incus/low_level.go:569
+#: cmd/incus/low_level.go:529
 #, c-format
 msgid "Failed to set UEFI variable %s:%s: %s"
 msgstr "Falhou ao definir variável UEFI %s:%s: %s"
 
-#: cmd/incus/low_level.go:902
+#: cmd/incus/low_level.go:862
 #, c-format
 msgid "Failed to set UEFI variable %s:%s: %w"
 msgstr "Falhou ao definir variável UEFI %s:%s: %w"
@@ -3871,7 +3871,7 @@ msgstr "Falhou ao requisitar validação: %w"
 msgid "Failure domain"
 msgstr "Domínio de falha"
 
-#: cmd/incus/low_level.go:700
+#: cmd/incus/low_level.go:660
 msgid "Familiar GUID name or GUID if none"
 msgstr "Nome GUID familiar ou GUID se nenhum"
 
@@ -3890,12 +3890,12 @@ msgid "Fetch instance backup file: %w"
 msgstr "Procura ficheiro de salvaguarda de instância: %w"
 
 #: cmd/incus/config_trust.go:381 cmd/incus/image.go:1076
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1561
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1521
 msgid "Fingerprint (long)"
 msgstr "Impressão digital (longa)"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/image.go:1075
-#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1560
+#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1520
 msgid "Fingerprint (short)"
 msgstr "Impressão digital (curta)"
 
@@ -3941,11 +3941,11 @@ msgstr "Força apagar o projeto e tudo o que contém."
 msgid "Force deleting files, directories, and subdirectories"
 msgstr "Força o apagar de ficheiros, diretórios e sub-diretórios"
 
-#: cmd/incus/low_level.go:1466
+#: cmd/incus/low_level.go:1426
 msgid "Force overwriting existing ESL"
 msgstr "Forçar sobrescrever de ESL existente"
 
-#: cmd/incus/low_level.go:1351
+#: cmd/incus/low_level.go:1311
 msgid "Force overwriting existing PEM file"
 msgstr "Forçar sobrescrever de ficheiro PEM existente"
 
@@ -4023,7 +4023,7 @@ msgid ""
 "session"
 msgstr "Força uma ligação à consola, mesmo que já haja uma sessão ativa"
 
-#: cmd/incus/low_level.go:607 cmd/incus/low_level.go:822
+#: cmd/incus/low_level.go:567 cmd/incus/low_level.go:782
 msgid "Format (base64|binary|efivarfs|hex|json|yaml)"
 msgstr "Formato (base64|binary|efivarfs|hex|json|yaml)"
 
@@ -4076,7 +4076,7 @@ msgstr ""
 "Formato (table|compact), use sufixo \",noheader\" para desativar cabeçalhos, "
 "ex. compact,header"
 
-#: cmd/incus/low_level.go:225
+#: cmd/incus/low_level.go:226
 msgid ""
 "Format of memory dump (e.g. elf, win-dmp, kdump-zlib, kdump-raw-zlib, ...)"
 msgstr ""
@@ -4159,11 +4159,11 @@ msgstr "GPUs:"
 msgid "GRANULARITY"
 msgstr "GRANULARIDADE"
 
-#: cmd/incus/low_level.go:688 cmd/incus/low_level.go:699
+#: cmd/incus/low_level.go:648 cmd/incus/low_level.go:659
 msgid "GUID"
 msgstr "GUID"
 
-#: cmd/incus/low_level.go:700
+#: cmd/incus/low_level.go:660
 msgid "GUID NAME"
 msgstr "NOME de GUID"
 
@@ -4320,7 +4320,7 @@ msgstr "Obtém a chave como uma propriedade de volume de armazenamento"
 msgid "Get the key as an instance property"
 msgstr "Obtém a chave como uma propriedade de instância"
 
-#: cmd/incus/low_level.go:603 cmd/incus/low_level.go:604
+#: cmd/incus/low_level.go:563 cmd/incus/low_level.go:564
 msgid "Get values for UEFI variables"
 msgstr "Obter valores para variáveis UEFI"
 
@@ -4431,7 +4431,7 @@ msgstr "Bandeiras Globais"
 msgid "Granularity"
 msgstr "Granularidade"
 
-#: cmd/incus/low_level.go:110 cmd/incus/storage_volume_bitmap.go:73
+#: cmd/incus/low_level.go:111 cmd/incus/storage_volume_bitmap.go:73
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr "Granularidade do mapa de bits em bytes"
 
@@ -4509,7 +4509,7 @@ msgstr "INCONSISTENTE"
 msgid "INHERITED"
 msgstr "HERDADO"
 
-#: cmd/incus/low_level.go:704
+#: cmd/incus/low_level.go:664
 msgid "INTERPRETED VALUE"
 msgstr "VALOR INTERPRETADO"
 
@@ -4566,7 +4566,7 @@ msgstr "Endereço uplink IPv6"
 msgid "ISSUE DATE"
 msgstr "DATA DO PROBLEMA"
 
-#: cmd/incus/low_level.go:1562 cmd/incus/low_level.go:1563
+#: cmd/incus/low_level.go:1522 cmd/incus/low_level.go:1523
 msgid "ISSUER"
 msgstr "EMISSOR"
 
@@ -4623,7 +4623,7 @@ msgstr "Ignorar erros de cópia para ficheiros voláteis"
 msgid "Ignore the instance state"
 msgstr "Ignorar o estado de instância"
 
-#: cmd/incus/low_level.go:1121
+#: cmd/incus/low_level.go:1081
 #, c-format
 msgid "Ignored %s block"
 msgstr "Bloco %s ignorado"
@@ -4665,7 +4665,7 @@ msgstr "Imagem refrescada com sucesso!"
 msgid "Immediately attach to the console"
 msgstr "Anexar imediatamente à consola"
 
-#: cmd/incus/low_level.go:1463 cmd/incus/low_level.go:1464
+#: cmd/incus/low_level.go:1423 cmd/incus/low_level.go:1424
 msgid "Import Secure Boot signatures"
 msgstr "Importar assinaturas de Arranque Seguro"
 
@@ -4759,7 +4759,7 @@ msgstr "Incluir comandos menos comuns"
 msgid "Incus - Command line client"
 msgstr "Incus - Cliente de linha de comandos"
 
-#: cmd/incus/low_level.go:542
+#: cmd/incus/low_level.go:502
 #, c-format
 msgid "Incus does not know how to dissect %s:%s"
 msgstr "O Incus não sabe como dissecar %s:%s"
@@ -4780,7 +4780,7 @@ msgstr "Dados de entrada"
 msgid "Input data file (\"-\" for stdin)"
 msgstr "Ficheiro de dados de entrada (\"-\" para stdin)"
 
-#: cmd/incus/low_level.go:1138
+#: cmd/incus/low_level.go:1098
 msgid "Input file contains no certificate"
 msgstr "O ficheiro de entrada não contém nenhum certificado"
 
@@ -4828,11 +4828,11 @@ msgstr ""
 msgid "Instance snapshot name is: %s"
 msgstr "Nome de instantâneo de instância é: %s"
 
-#: cmd/incus/low_level.go:704
+#: cmd/incus/low_level.go:664
 msgid "Interpreted value"
 msgstr "Valor interpretado"
 
-#: cmd/incus/low_level.go:781
+#: cmd/incus/low_level.go:741
 #, c-format
 msgid "Invalid GUID: %s"
 msgstr "GUID inválido: %s"
@@ -4918,7 +4918,7 @@ msgstr "Data de validade inválida: %w"
 msgid "Invalid format %q"
 msgstr "Formato inválido %q"
 
-#: cmd/incus/low_level.go:658 cmd/incus/low_level.go:949
+#: cmd/incus/low_level.go:618 cmd/incus/low_level.go:909
 #: cmd/incus/monitor.go:78
 #, c-format
 msgid "Invalid format: %s"
@@ -5013,11 +5013,11 @@ msgstr "IsSM: %s (%s)"
 msgid "Issue date"
 msgstr "Data de emissão"
 
-#: cmd/incus/low_level.go:1563
+#: cmd/incus/low_level.go:1523
 msgid "Issuer (long, for certificates)"
 msgstr "Emissor (longo, para certificados)"
 
-#: cmd/incus/low_level.go:1562
+#: cmd/incus/low_level.go:1522
 msgid "Issuer (short, for certificates)"
 msgstr "Emissor (curto, para certificados)"
 
@@ -5113,11 +5113,11 @@ msgstr "Velocidade do Link: %dMbit/s (%s duplex)"
 msgid "List DHCP leases"
 msgstr "Listar leases do DHCP"
 
-#: cmd/incus/low_level.go:1556 cmd/incus/low_level.go:1557
+#: cmd/incus/low_level.go:1516 cmd/incus/low_level.go:1517
 msgid "List Secure Boot signatures"
 msgstr "Lista assinaturas de Arranque Seguro"
 
-#: cmd/incus/low_level.go:694 cmd/incus/low_level.go:695
+#: cmd/incus/low_level.go:654 cmd/incus/low_level.go:655
 msgid "List UEFI GUIDs and variables"
 msgstr "Listar GUIDs e variáveis de UEFI"
 
@@ -5573,11 +5573,11 @@ msgstr ""
 msgid "Low-level cluster administration commands"
 msgstr "Comandos de baixo nível de administração de agrupamento"
 
-#: cmd/incus/low_level.go:45
+#: cmd/incus/low_level.go:46
 msgid "Low-level commands"
 msgstr "Comandos de baixo nível"
 
-#: cmd/incus/low_level.go:46
+#: cmd/incus/low_level.go:47
 msgid "Low-level commands for instances"
 msgstr "Comandos de baixo nível para instâncias"
 
@@ -5666,11 +5666,11 @@ msgstr "Torna a imagem pública"
 msgid "Make the image public"
 msgstr "Torna a imagem pública"
 
-#: cmd/incus/low_level.go:397 cmd/incus/low_level.go:398
+#: cmd/incus/low_level.go:357 cmd/incus/low_level.go:358
 msgid "Manage NVRAM on virtual machines"
 msgstr "Gerir NVRAM em máquinas virtuais"
 
-#: cmd/incus/low_level.go:1049 cmd/incus/low_level.go:1050
+#: cmd/incus/low_level.go:1009 cmd/incus/low_level.go:1010
 msgid "Manage Secure Boot on virtual machines"
 msgstr "Gerir Arranque Seguro em máquinas virtuais"
 
@@ -5702,7 +5702,7 @@ msgstr "Gerir aliases de comando"
 msgid "Manage devices"
 msgstr "Gerir dispositivos"
 
-#: cmd/incus/low_level.go:77 cmd/incus/low_level.go:78
+#: cmd/incus/low_level.go:78 cmd/incus/low_level.go:79
 msgid "Manage dirty bitmaps on virtual machines"
 msgstr "Gerir mapas de bits sujos em máquinas virtuais"
 
@@ -6056,7 +6056,7 @@ msgstr ""
 msgid "More than one file to download, but target is not a directory"
 msgstr "Mais de um ficheiro para descarregar, mas o alvo não é um diretório"
 
-#: cmd/incus/low_level.go:848 cmd/incus/low_level.go:991
+#: cmd/incus/low_level.go:808 cmd/incus/low_level.go:951
 msgid ""
 "More than one variable was passed but the server is missing the required "
 "\"instance_nvram_bulk_update\" API extension"
@@ -6180,11 +6180,11 @@ msgstr "NAT"
 msgid "NBD access to a block storage volume"
 msgstr "Acesso NBD a volume de armazenamento de bloco"
 
-#: cmd/incus/low_level.go:270
+#: cmd/incus/low_level.go:271
 msgid "NBD access to a virtual machine's root and dependent disks"
 msgstr "Acesso NBD a raiz e discos dependentes de uma máquina virtual"
 
-#: cmd/incus/low_level.go:271
+#: cmd/incus/low_level.go:272
 msgid ""
 "NBD access to a virtual machine's root and dependent disks\n"
 "\n"
@@ -6200,22 +6200,22 @@ msgstr ""
 "após o seu\n"
 "nome de dispositivo Incus."
 
-#: cmd/incus/low_level.go:336 cmd/incus/storage_volume.go:2678
+#: cmd/incus/utils.go:1006
 #, c-format
 msgid "NBD client connected %q"
 msgstr "Cliente NBD ligado %q"
 
-#: cmd/incus/low_level.go:337 cmd/incus/storage_volume.go:2679
+#: cmd/incus/utils.go:1007
 #, c-format
 msgid "NBD client disconnected %q"
 msgstr "Cliente NBD desligado %q"
 
-#: cmd/incus/low_level.go:353 cmd/incus/storage_volume.go:2684
+#: cmd/incus/utils.go:1012
 #, c-format
 msgid "NBD connection failed: %v"
 msgstr "Ligação NBD falhou: %v"
 
-#: cmd/incus/low_level.go:318 cmd/incus/storage_volume.go:2668
+#: cmd/incus/low_level.go:319 cmd/incus/storage_volume.go:2668
 #, c-format
 msgid "NBD listening on %v"
 msgstr "NBD a escutar em %v"
@@ -6548,7 +6548,7 @@ msgstr ""
 msgid "No cluster join token for member %s on remote: %s"
 msgstr "Nenhum testemunho de adesão a agrupamento para membro %s em remoto: %s"
 
-#: cmd/incus/utils.go:967
+#: cmd/incus/utils.go:978
 msgid "No configuration directory available, an address must be specified"
 msgstr ""
 "Nenhum diretório de configuração disponível, tem de ser especificado um "
@@ -6614,7 +6614,7 @@ msgstr "Nenhuma regra(s) correspondente encontrada"
 msgid "No matching storage pool found"
 msgstr "Nenhum pool de armazenamento correspondente encontrado"
 
-#: cmd/incus/low_level.go:1819
+#: cmd/incus/low_level.go:1779
 msgid "No signature matches"
 msgstr "Nenhuma assinatura corresponde"
 
@@ -6682,11 +6682,11 @@ msgstr "Versão do SO"
 msgid "OVN:"
 msgstr "OVN:"
 
-#: cmd/incus/low_level.go:1564
+#: cmd/incus/low_level.go:1524
 msgid "OWNER GUID"
 msgstr "GUID DO DONO"
 
-#: cmd/incus/low_level.go:1565
+#: cmd/incus/low_level.go:1525
 msgid "OWNER GUID NAME"
 msgstr "NOME de GUID do DONO"
 
@@ -6710,7 +6710,7 @@ msgstr "Apenas https:// é suportado para importação de imagem remota"
 msgid "Only managed networks can be modified"
 msgstr "Apenas redes geridas podem ser modificadas"
 
-#: cmd/incus/low_level.go:1253 cmd/incus/low_level.go:1517
+#: cmd/incus/low_level.go:1213 cmd/incus/low_level.go:1477
 #, c-format
 msgid "Only one PK certificate can be enrolled; got %d"
 msgstr "Apenas um certificado PK pode ser matriculado; obtido %d"
@@ -6722,11 +6722,11 @@ msgstr ""
 "Apenas um de --storage-create-device ou ---storage-create-loop pode ser "
 "especificado"
 
-#: cmd/incus/low_level.go:1721
+#: cmd/incus/low_level.go:1681
 msgid "Only remove signatures of the given type"
 msgstr "Apenas remove assinaturas do tipo fornecido"
 
-#: cmd/incus/low_level.go:1720
+#: cmd/incus/low_level.go:1680
 msgid "Only remove signatures owned by the given owner"
 msgstr "Apenas remove assinaturas que são propriedade do dono fornecido"
 
@@ -6755,11 +6755,11 @@ msgstr "Sobrepor o projeto fonte"
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr "Sobrepor o modo do terminal (auto, interativo ou não interativo)"
 
-#: cmd/incus/low_level.go:1564
+#: cmd/incus/low_level.go:1524
 msgid "Owner GUID"
 msgstr "GUID do dono"
 
-#: cmd/incus/low_level.go:1565
+#: cmd/incus/low_level.go:1525
 msgid "Owner familiar GUID name or GUID if none"
 msgstr "Nome GUID familiar do dono ou GUID se nenhum"
 
@@ -6979,7 +6979,7 @@ msgstr "Pressione ctrl+c para terminar"
 #: cmd/incus/config.go:270 cmd/incus/config.go:345
 #: cmd/incus/config_metadata.go:149 cmd/incus/config_template.go:233
 #: cmd/incus/config_trust.go:338 cmd/incus/image.go:491
-#: cmd/incus/low_level.go:570 cmd/incus/network.go:762
+#: cmd/incus/low_level.go:530 cmd/incus/network.go:762
 #: cmd/incus/network_acl.go:651 cmd/incus/network_address_set.go:514
 #: cmd/incus/network_forward.go:644 cmd/incus/network_integration.go:297
 #: cmd/incus/network_load_balancer.go:624 cmd/incus/network_peer.go:646
@@ -7226,7 +7226,7 @@ msgstr "Caminho de consulta tem de começar com /"
 msgid "Query virtual machine images"
 msgstr "Consulta imagens de máquinas virtuais"
 
-#: cmd/incus/low_level.go:702 cmd/incus/low_level.go:1566
+#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
 msgid "RAW VALUE"
 msgstr "VALOR CRU"
 
@@ -7254,7 +7254,7 @@ msgstr "FUNÇÃO"
 msgid "ROLES"
 msgstr "FUNÇÕES"
 
-#: cmd/incus/low_level.go:702 cmd/incus/low_level.go:1566
+#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
 msgid "Raw value"
 msgstr "Valor bruto"
 
@@ -7412,7 +7412,7 @@ msgstr ""
 "Remover %s e tudo o que contém (instâncias, imagens, volumes, redes, ...) "
 "(sim/não): "
 
-#: cmd/incus/low_level.go:1715 cmd/incus/low_level.go:1716
+#: cmd/incus/low_level.go:1675 cmd/incus/low_level.go:1676
 msgid "Remove Secure Boot signatures"
 msgstr "Remove assinaturas de Arranque Seguro"
 
@@ -7448,7 +7448,7 @@ msgstr "Remove todos os perfis da instância"
 msgid "Remove all rules that match"
 msgstr "Remove todas as regras que correspondem"
 
-#: cmd/incus/low_level.go:1719
+#: cmd/incus/low_level.go:1679
 msgid "Remove all signatures"
 msgstr "Remove todas as assinaturas"
 
@@ -7697,7 +7697,7 @@ msgstr "Corre o proxy API local"
 msgid "Run a local API proxy for the remote"
 msgstr "Corre o proxy API local para o remoto"
 
-#: cmd/incus/low_level.go:160
+#: cmd/incus/low_level.go:161
 msgid ""
 "Run a low-level repair action on an instance.\n"
 "\n"
@@ -7713,7 +7713,7 @@ msgstr ""
 "máquina virtual apoiada QCOW2 parada\n"
 "  rebuild-nvram            Re-constrói a UEFI NVRAM da máquina virtual"
 
-#: cmd/incus/low_level.go:159
+#: cmd/incus/low_level.go:160
 msgid "Run a repair action on an instance"
 msgstr "Correr uma ação de reparação numa instância"
 
@@ -7799,7 +7799,7 @@ msgstr "VOLUMES DE ARMAZENAMENTO"
 msgid "STP"
 msgstr "STP"
 
-#: cmd/incus/low_level.go:1567 cmd/incus/low_level.go:1568
+#: cmd/incus/low_level.go:1527 cmd/incus/low_level.go:1528
 msgid "SUBJECT"
 msgstr "SUJEITO"
 
@@ -8108,26 +8108,26 @@ msgstr "Define a chave como uma propriedade de volume de armazenamento"
 msgid "Set the key as an instance property"
 msgstr "Define a chave como uma propriedade de instância"
 
-#: cmd/incus/low_level.go:1172 cmd/incus/low_level.go:1467
+#: cmd/incus/low_level.go:1132 cmd/incus/low_level.go:1427
 msgid "Set the signature owner"
 msgstr "Define o dono da assinatura"
 
-#: cmd/incus/low_level.go:821
+#: cmd/incus/low_level.go:781
 msgid "Set the variable attributes (requires `--format=base64|binary|hex`)"
 msgstr "Definir os atributos da variável (requer `--format=base64|binary|hex`)"
 
-#: cmd/incus/low_level.go:823
+#: cmd/incus/low_level.go:783
 msgid ""
 "Set the variable timestamp (requires `--format=base64|binary|efivarfs|hex`)"
 msgstr ""
 "Definir a marca temporal da variável (requer `--format=base64|binary|"
 "efivarfs|hex`)"
 
-#: cmd/incus/low_level.go:817
+#: cmd/incus/low_level.go:777
 msgid "Set values for UEFI variables"
 msgstr "Definir valores para variáveis UEFI"
 
-#: cmd/incus/low_level.go:818
+#: cmd/incus/low_level.go:778
 msgid "Set values for UEFI variables."
 msgstr "Definir valores para variáveis UEFI."
 
@@ -8143,7 +8143,7 @@ msgstr "Configura armazenamento baseado em dispositivo usando DEVICE"
 msgid "Setup loop based storage with SIZE in GiB"
 msgstr "Configura armazenamento baseado em loop com TAMANHO em GiB"
 
-#: cmd/incus/low_level.go:1823
+#: cmd/incus/low_level.go:1783
 msgid "Several signatures match the given fingerprint"
 msgstr "Várias assinaturas correspondem à impressão digital dada"
 
@@ -8403,7 +8403,7 @@ msgstr "Mostra informações úteis sobre piscinas de armazenamento"
 msgid "Show warning"
 msgstr "Mostra aviso"
 
-#: cmd/incus/low_level.go:1569
+#: cmd/incus/low_level.go:1529
 msgid "Signature type"
 msgstr "Tipo de assinatura"
 
@@ -8425,7 +8425,7 @@ msgstr "Tamanho: %.2fMiB"
 msgid "Size: %s"
 msgstr "Tamanho: %s"
 
-#: cmd/incus/low_level.go:1173
+#: cmd/incus/low_level.go:1133
 msgid "Skip duplicate signatures"
 msgstr "Saltar assinaturas duplicadas"
 
@@ -8490,8 +8490,9 @@ msgstr ""
 msgid "Source:"
 msgstr "Fonte:"
 
-#: cmd/incus/low_level.go:279 cmd/incus/storage_volume.go:2621
-msgid "Specific address to listen on"
+#: cmd/incus/low_level.go:280 cmd/incus/storage_volume.go:2621
+#, fuzzy
+msgid "Specific address to listen on (TCP address or unix socket path)"
 msgstr "Endereço específico onde escutar"
 
 #: cmd/incus/list.go:115
@@ -8652,7 +8653,7 @@ msgstr "Volume de armazenamento movido com sucesso!"
 msgid "Storage volume snapshot %s deleted from %s"
 msgstr "Instantâneo de volume de armazenamento %s apagado de %s"
 
-#: cmd/incus/low_level.go:111 cmd/incus/storage_volume_bitmap.go:74
+#: cmd/incus/low_level.go:112 cmd/incus/storage_volume_bitmap.go:74
 msgid "Store the bitmap on disk"
 msgstr "Armazenar o mapa de bits em disco"
 
@@ -8660,11 +8661,11 @@ msgstr "Armazenar o mapa de bits em disco"
 msgid "Store the instance state"
 msgstr "Armazena o estado da instância"
 
-#: cmd/incus/low_level.go:1568
+#: cmd/incus/low_level.go:1528
 msgid "Subject (long, for certificates)"
 msgstr "Sujeito (longo, para certificados)"
 
-#: cmd/incus/low_level.go:1567
+#: cmd/incus/low_level.go:1527
 msgid "Subject (short, for certificates)"
 msgstr "Sujeito (curto, para certificados)"
 
@@ -8723,7 +8724,7 @@ msgstr "TOMADO"
 msgid "TARGET"
 msgstr "ALVO"
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:663
 msgid "TIMESTAMP"
 msgstr "MARCA TEMPORAL"
 
@@ -8742,7 +8743,7 @@ msgstr "Dispositivos TPM:"
 
 #: cmd/incus/config_device.go:319 cmd/incus/config_trust.go:378
 #: cmd/incus/image.go:1081 cmd/incus/image_alias.go:186 cmd/incus/list.go:113
-#: cmd/incus/low_level.go:1569 cmd/incus/network.go:1033
+#: cmd/incus/low_level.go:1529 cmd/incus/network.go:1033
 #: cmd/incus/network.go:1156 cmd/incus/network_allocations.go:51
 #: cmd/incus/network_integration.go:391 cmd/incus/network_peer.go:91
 #: cmd/incus/operation.go:123 cmd/incus/storage_volume.go:1589
@@ -8762,7 +8763,7 @@ msgstr "Comando alvo"
 msgid "Target isn't a cluster"
 msgstr "Alvo não é um agrupamento"
 
-#: cmd/incus/export.go:77 cmd/incus/low_level.go:1383
+#: cmd/incus/export.go:77 cmd/incus/low_level.go:1343
 #: cmd/incus/storage_bucket.go:1179 cmd/incus/storage_volume.go:2330
 #, c-format
 msgid "Target path %q already exists"
@@ -8899,15 +8900,15 @@ msgstr "Foram encontradas as seguintes pools de armazenamento desconhecidas:"
 msgid "The following unknown volumes have been found:"
 msgstr "Os seguintes volumes desconhecidos foram encontrados:"
 
-#: cmd/incus/low_level.go:1534
+#: cmd/incus/low_level.go:1494
 msgid "The given ESL already exists; use --force to override"
 msgstr "O ESL fornecido já existe; use --force para o sobrepor"
 
-#: cmd/incus/low_level.go:1310
+#: cmd/incus/low_level.go:1270
 msgid "The given certificate is already present in this ESL"
 msgstr "O certificado fornecido já está presente neste ESL"
 
-#: cmd/incus/low_level.go:1307
+#: cmd/incus/low_level.go:1267
 msgid "The given signature is already present in this ESL"
 msgstr "A assinatura fornecida já está presente neste ESL"
 
@@ -9201,7 +9202,7 @@ msgstr ""
 "Tempo em segundos para esperar que a instância encerre de maneira limpa (-1 "
 "para a predefinição do servidor de 600, 0 para paragem forçada)"
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:663
 msgid "Timestamp"
 msgstr "Marca temporal"
 
@@ -9330,12 +9331,12 @@ msgstr "Tipo de peer (local ou remoto)"
 msgid "Type: %s"
 msgstr "Tipo: %s"
 
-#: cmd/incus/low_level.go:1008
+#: cmd/incus/low_level.go:968
 #, c-format
 msgid "UEFI variable %s:%s deleted on %s"
 msgstr "Variável UEFI %s:%s apagada em %s"
 
-#: cmd/incus/low_level.go:1028
+#: cmd/incus/low_level.go:988
 #, c-format
 msgid "UEFI variables %s deleted on %s\n"
 msgstr "Variáveis UEFI %s apagadas em %s\n"
@@ -9407,20 +9408,20 @@ msgstr "Incapaz de analisar %s como uma entrada de arranque"
 msgid "Unable to parse %s as valid JSON"
 msgstr "Incapaz de analisar %s como um JSON válido"
 
-#: cmd/incus/low_level.go:1282 cmd/incus/low_level.go:1403
-#: cmd/incus/low_level.go:1686 cmd/incus/low_level.go:1779
+#: cmd/incus/low_level.go:1242 cmd/incus/low_level.go:1363
+#: cmd/incus/low_level.go:1646 cmd/incus/low_level.go:1739
 #, c-format
 msgid "Unable to parse %s:%s as an EFI Signature List"
 msgstr "Incapaz de analisar %s:%s como uma Lista de Assinatura EFI"
 
-#: cmd/incus/low_level.go:1276 cmd/incus/low_level.go:1396
-#: cmd/incus/low_level.go:1679 cmd/incus/low_level.go:1772
+#: cmd/incus/low_level.go:1236 cmd/incus/low_level.go:1356
+#: cmd/incus/low_level.go:1639 cmd/incus/low_level.go:1732
 #, c-format
 msgid "Unable to parse %s:%s as valid JSON"
 msgstr "Incapaz de analisar %s:%s como um JSON válido"
 
-#: cmd/incus/low_level.go:1214 cmd/incus/low_level.go:1508
-#: cmd/incus/low_level.go:1786
+#: cmd/incus/low_level.go:1174 cmd/incus/low_level.go:1468
+#: cmd/incus/low_level.go:1746
 #, c-format
 msgid "Unable to parse owner %s: %w"
 msgstr "Incapaz de analisar dono %s: %w"
@@ -9429,7 +9430,7 @@ msgstr "Incapaz de analisar dono %s: %w"
 msgid "Unavailable remote server"
 msgstr "Servidor remoto não disponível"
 
-#: cmd/incus/low_level.go:887
+#: cmd/incus/low_level.go:847
 msgid "Unexpected input size"
 msgstr "Tamanho de entrada inesperado"
 
@@ -9438,7 +9439,7 @@ msgstr "Tamanho de entrada inesperado"
 msgid "Unexpected mode %s; expected a “-”, “+” or “=” modifier"
 msgstr "Modo inesperado %s; esperado um “-”, “+” ou modificador “=”"
 
-#: cmd/incus/low_level.go:1115
+#: cmd/incus/low_level.go:1075
 #, c-format
 msgid "Unexpected signature length %d"
 msgstr "Comprimento de assinatura inesperado %d"
@@ -9510,12 +9511,12 @@ msgstr "Chave desconhecida: %s"
 msgid "Unknown output type %q"
 msgstr "Tipo de saída desconhecido %q"
 
-#: cmd/incus/low_level.go:1241 cmd/incus/low_level.go:1443
+#: cmd/incus/low_level.go:1201 cmd/incus/low_level.go:1403
 #, c-format
 msgid "Unknown signature type %s"
 msgstr "Tipo de assinatura desconhecido %s"
 
-#: cmd/incus/low_level.go:966 cmd/incus/low_level.go:967
+#: cmd/incus/low_level.go:926 cmd/incus/low_level.go:927
 msgid "Unset UEFI variables"
 msgstr "Desconfigurar variáveis UEFI"
 
@@ -9836,7 +9837,7 @@ msgstr "Configuração abortada pelo utilizador"
 msgid "User aborted delete operation"
 msgstr "Operação de apagar abortada pelo utilizador"
 
-#: cmd/incus/low_level.go:701
+#: cmd/incus/low_level.go:661
 msgid "VARIABLE NAME"
 msgstr "NOME DE VARIÁVEL"
 
@@ -9857,7 +9858,7 @@ msgstr "Filtragem VLAN"
 msgid "VLAN:"
 msgstr "VLAN:"
 
-#: cmd/incus/low_level.go:701
+#: cmd/incus/low_level.go:661
 msgid "Variable name"
 msgstr "Nome da variável"
 
@@ -10237,7 +10238,7 @@ msgstr "[%s %s]"
 msgid "[%s, %s]"
 msgstr "[%s, %s]"
 
-#: cmd/incus/low_level.go:154
+#: cmd/incus/low_level.go:155
 msgid "action"
 msgstr "ação"
 
@@ -10265,7 +10266,7 @@ msgstr "backend"
 msgid "backup file"
 msgstr "ficheiro de salvaguarda"
 
-#: cmd/incus/low_level.go:99 cmd/incus/storage_volume_bitmap.go:63
+#: cmd/incus/low_level.go:100 cmd/incus/storage_volume_bitmap.go:63
 #: cmd/incus/storage_volume_bitmap.go:132
 #: cmd/incus/storage_volume_bitmap.go:270
 msgid "bitmap"
@@ -10777,7 +10778,7 @@ msgstr ""
 "  Lista instâncias com o seu estado de funcionamento e comentário de "
 "utilizador."
 
-#: cmd/incus/low_level.go:219
+#: cmd/incus/low_level.go:220
 msgid ""
 "incus low-level dump-memory vm1 memory-dump.elf --format=elf\n"
 "    Creates an ELF format memory dump of the vm1 instance."
