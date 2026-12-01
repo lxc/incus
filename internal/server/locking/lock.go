@@ -3,14 +3,30 @@ package locking
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
+	"time"
 )
+
+// lock is a held named lock.
+type lock struct {
+	waitCh    chan struct{}
+	createdAt time.Time
+	waiters   int
+}
+
+// Info describes a held named lock.
+type Info struct {
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	Waiters   int       `json:"waiters"`
+}
 
 // locks is a hashmap that allows functions to check whether the operation they are about to perform
 // is already in progress. If it is the channel can be used to wait for the operation to finish. If it is not, the
 // function that wants to perform the operation should store its code in the hashmap.
 // Note that any access to this map must be done while holding a lock.
-var locks = map[string]chan struct{}{}
+var locks = map[string]*lock{}
 
 // locksMutex is used to access locks safely.
 var locksMutex sync.Mutex
@@ -24,7 +40,7 @@ type UnlockFunc func()
 // If the context is canceled then nil will be returned.
 func Lock(ctx context.Context, lockName string) (UnlockFunc, error) {
 	for {
-		unlock, waitCh := TryLock(lockName)
+		unlock, waitCh := tryLock(lockName, true)
 		if unlock != nil {
 			return unlock, nil
 		}
@@ -33,6 +49,15 @@ func Lock(ctx context.Context, lockName string) (UnlockFunc, error) {
 		case <-waitCh:
 			continue
 		case <-ctx.Done():
+			// Stop counting ourselves as a waiter if the lock is still the same one.
+			locksMutex.Lock()
+			held, ok := locks[lockName]
+			if ok && held.waitCh == waitCh {
+				held.waiters--
+			}
+
+			locksMutex.Unlock()
+
 			return nil, fmt.Errorf("Failed to obtain lock %q: %w", lockName, ctx.Err())
 		}
 	}
@@ -43,28 +68,54 @@ func Lock(ctx context.Context, lockName string) (UnlockFunc, error) {
 // If the lock is acquired successfully, it returns an unlock function that
 // must be called to release the lock.
 func TryLock(lockName string) (UnlockFunc, chan struct{}) {
+	return tryLock(lockName, false)
+}
+
+// List returns the currently held locks, sorted by name.
+func List() []Info {
+	locksMutex.Lock()
+	defer locksMutex.Unlock()
+
+	infos := make([]Info, 0, len(locks))
+	for name, held := range locks {
+		infos = append(infos, Info{
+			Name:      name,
+			CreatedAt: held.createdAt,
+			Waiters:   held.waiters,
+		})
+	}
+
+	sort.Slice(infos, func(i, j int) bool {
+		return infos[i].Name < infos[j].Name
+	})
+
+	return infos
+}
+
+// tryLock is TryLock with the option of registering as a waiter when the lock is already held.
+func tryLock(lockName string, wait bool) (UnlockFunc, chan struct{}) {
 	// Get exclusive access to the map and see if there is already an operation ongoing.
 	locksMutex.Lock()
-	waitCh, ok := locks[lockName]
+	held, ok := locks[lockName]
 
 	if !ok {
 		// No ongoing operation, create a new channel to indicate our new operation.
-		waitCh = make(chan struct{})
-		locks[lockName] = waitCh
+		waitCh := make(chan struct{})
+		locks[lockName] = &lock{waitCh: waitCh, createdAt: time.Now()}
 		locksMutex.Unlock()
 
 		// Return a function that will complete the operation.
 		return func() {
 			// Get exclusive access to the map.
 			locksMutex.Lock()
-			doneCh, ok := locks[lockName]
+			current, ok := locks[lockName]
 
 			// Load our existing operation, skipping release if the entry
 			// now belongs to another operation (repeated unlock call).
-			if ok && doneCh == waitCh {
+			if ok && current.waitCh == waitCh {
 				// Close the channel to indicate to other waiting users
 				// they can now try again to create a new operation.
-				close(doneCh)
+				close(waitCh)
 
 				// Remove our existing operation entry from the map.
 				delete(locks, lockName)
@@ -79,7 +130,11 @@ func TryLock(lockName string) (UnlockFunc, chan struct{}) {
 
 	// An existing operation is ongoing, lets wait for that to finish and then try
 	// to get exclusive access to create a new operation again.
+	if wait {
+		held.waiters++
+	}
+
 	locksMutex.Unlock()
 
-	return nil, waitCh
+	return nil, held.waitCh
 }
