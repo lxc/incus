@@ -611,6 +611,7 @@ var APIExtensions = []string{
 	"nic_routed_acls",
 	"kernel_boot",
 	"storage_volume_backup_import",
+	"storage_volume_snapshot_state",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
