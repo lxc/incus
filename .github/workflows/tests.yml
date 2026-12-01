@@ -1071,16 +1071,20 @@ jobs:
           go-version: stable
 
       - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -x
 
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
             acl \
+            apparmor \
             attr \
             autoconf \
             automake \
             bind9-dnsutils \
+            btrfs-progs \
             build-essential \
             busybox-static \
             curl \
@@ -1105,11 +1109,14 @@ jobs:
             libtool \
             libudev-dev \
             libuv1-dev \
+            lvm2 \
             make \
             nftables \
             openssl \
             openvswitch-switch \
             ovmf \
+            ovn-central \
+            ovn-host \
             pkg-config \
             procps \
             python3 \
@@ -1117,15 +1124,47 @@ jobs:
             qemu-system-x86 \
             qemu-utils \
             rsync \
+            skopeo \
             socat \
             sqlite3 \
             squashfs-tools \
+            swtpm \
+            thin-provisioning-tools \
+            umoci \
             uuid-runtime \
             virtiofsd \
             xz-utils
 
-          # The OVN TLS check needs a running Open vSwitch.
-          sudo systemctl start openvswitch-switch
+          # Install ZFS
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y "linux-headers-$(uname -r)"
+          curl -sL https://pkgs.zabbly.com/get/zfs-stable | sudo DEBIAN_FRONTEND=noninteractive sh
+
+          # Make sure all AppArmor profiles are loaded.
+          sudo systemctl start apparmor
+
+          # The OVN checks need a local OVN deployment.
+          sudo systemctl start openvswitch-switch ovn-central ovn-host
+          sudo ovs-vsctl set open_vswitch . \
+            external_ids:ovn-remote=unix:/var/run/ovn/ovnsb_db.sock \
+            external_ids:ovn-encap-type=geneve \
+            external_ids:ovn-encap-ip=127.0.0.1
+
+          github_api_curl() {
+            curl -sSfL \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "X-GitHub-Api-Version: 2026-03-10" \
+              "$@"
+          }
+
+          # Download latest release of openfga server.
+          mkdir -p "$(go env GOPATH)/bin/"
+          github_api_curl https://api.github.com/repos/openfga/openfga/releases/latest | jq -r ".assets | .[] | .browser_download_url | select(. | test(\"_linux_$(dpkg --print-architecture).tar.gz$\"))" | xargs -I {} curl -sSfL {} -o openfga.tar.gz
+          tar -xzf openfga.tar.gz -C "$(go env GOPATH)/bin/"
+
+          # Download latest release of openfga cli.
+          github_api_curl https://api.github.com/repos/openfga/cli/releases/latest | jq -r ".assets | .[] | .browser_download_url | select(. | test(\"_linux_$(dpkg --print-architecture).tar.gz$\"))" | xargs -I {} curl -sSfL {} -o fga.tar.gz
+          tar -xzf fga.tar.gz -C "$(go env GOPATH)/bin/"
 
       - name: Download go dependencies
         run: |
