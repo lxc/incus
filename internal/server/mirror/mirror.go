@@ -38,7 +38,24 @@ const delay = 500 * time.Millisecond
 var (
 	mirrorsMu sync.Mutex
 	mirrors   = map[string]*Mirror{}
+	held      = map[string]struct{}{}
 )
+
+// Hold makes the mirrors started under prefix skip their initial sync and stay paused until resumed.
+func Hold(prefix string) {
+	mirrorsMu.Lock()
+	defer mirrorsMu.Unlock()
+
+	held[prefix] = struct{}{}
+}
+
+// Release ends the effect of Hold on new mirrors, those already started stay paused.
+func Release(prefix string) {
+	mirrorsMu.Lock()
+	defer mirrorsMu.Unlock()
+
+	delete(held, prefix)
+}
 
 // Start replicates the files of local matching filter into persistent, syncing them all first.
 func Start(local string, persistent string, filter func(name string) bool) error {
@@ -56,6 +73,15 @@ func Start(local string, persistent string, filter func(name string) bool) error
 		filter:     filter,
 		logger:     logger.AddContext(logger.Ctx{"local": local, "persistent": persistent}),
 		pending:    map[string]struct{}{},
+	}
+
+	// Leave the persistent directory alone while held.
+	for prefix := range held {
+		if local == prefix || strings.HasPrefix(local, prefix+"/") {
+			mirrors[local] = m
+
+			return nil
+		}
 	}
 
 	// The local directory was just seeded, so don't treat missing files as deletions.

@@ -784,11 +784,15 @@ func (d *linstor) MountVolume(vol Volume, op *operations.Operation) error {
 			}
 
 			// VM config volumes are small and unmounted while stopped, so repair them when needed.
-			if vol.volType == VolumeTypeVM {
+			if vol.volType == VolumeTypeVM && !vol.mountReadOnly {
 				fsckIfErrors(volDevPath, fsType)
 			}
 
 			mountFlags, mountOptions := linux.ResolveMountOptions(strings.Split(vol.ConfigBlockMountOptions(), ","))
+			if vol.mountReadOnly {
+				mountFlags |= unix.MS_RDONLY
+			}
+
 			l.Debug("Will try mount", logger.Ctx{"mountFlags": mountFlags, "mountOptions": mountOptions})
 			err = TryMount(volDevPath, mountPath, fsType, mountFlags, mountOptions)
 			if err != nil {

@@ -3514,12 +3514,25 @@ func (d *disk) getParentBlocks(path string) ([]string, error) {
 	return devices, nil
 }
 
+// liveMigrationISO returns whether to keep an existing ISO as the instance is the target of a live migration.
+// The running guest relies on its content and the source may still have it open.
+func (d *disk) liveMigrationISO(isoPath string) bool {
+	receiver, ok := d.inst.(liveMigrationReceiver)
+
+	return ok && receiver.IsLiveMigration() && util.PathExists(isoPath)
+}
+
 // generateVMAgent generates an ISO containing the VM agent binary and config.
 // Returns the path to the ISO.
 func (d *disk) generateVMAgentDrive() (string, error) {
 	// Take a lock to avoid concurrent start/migrate filling up the disk.
 	diskISOGenerateMu.Lock()
 	defer diskISOGenerateMu.Unlock()
+
+	isoPath := filepath.Join(d.inst.Path(), "agent.iso")
+	if d.liveMigrationISO(isoPath) {
+		return isoPath, nil
+	}
 
 	scratchDir := filepath.Join(d.inst.DevicesPath(), linux.PathNameEncode(d.name))
 	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
@@ -3588,7 +3601,6 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 
 	// Finally convert the agent drive dir into an ISO file. The incus-agent label is important
 	// as this is what incus-agent-loader uses to detect the drive.
-	isoPath := filepath.Join(d.inst.Path(), "agent.iso")
 	_, err = subprocess.RunCommand(mkisofsPath, "-joliet", "-rock", "-input-charset", "utf8", "-output-charset", "utf8", "-volid", "incus-agent", "-o", isoPath, scratchDir)
 	if err != nil {
 		return "", err
@@ -3603,6 +3615,11 @@ func (d *disk) generateVMConfigDrive() (string, error) {
 	// Take a lock to avoid concurrent start/migrate filling up the disk.
 	diskISOGenerateMu.Lock()
 	defer diskISOGenerateMu.Unlock()
+
+	isoPath := filepath.Join(d.inst.Path(), "config.iso")
+	if d.liveMigrationISO(isoPath) {
+		return isoPath, nil
+	}
 
 	scratchDir := filepath.Join(d.inst.DevicesPath(), linux.PathNameEncode(d.name))
 	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
@@ -3677,7 +3694,6 @@ local-hostname: %s
 	// as this is what cloud-init uses to detect, mount the drive and run the cloud-init
 	// templates on first boot. The vendor-data template then modifies the system so that the
 	// config drive is mounted and the agent is started on subsequent boots.
-	isoPath := filepath.Join(d.inst.Path(), "config.iso")
 	_, err = subprocess.RunCommand(mkisofsPath, "-joliet", "-rock", "-input-charset", "utf8", "-output-charset", "utf8", "-volid", "cidata", "-o", isoPath, scratchDir)
 	if err != nil {
 		return "", err
