@@ -1009,6 +1009,15 @@ func (d *lvm) GetVolumeDiskPath(vol Volume) (string, error) {
 	return "", ErrNotSupported
 }
 
+// GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
+func (d *lvm) GetVolumeDiskSize(vol Volume) (int64, error) {
+	if vol.IsSnapshot() || IsQcow2Block(vol) || !IsContentBlock(vol.contentType) {
+		return -1, ErrNotSupported
+	}
+
+	return d.logicalVolumeSize(d.lvmPath(d.config["lvm.vg_name"], vol.volType, vol.contentType, vol.name))
+}
+
 // ListVolumes returns a list of volumes in storage pool.
 func (d *lvm) ListVolumes() ([]Volume, error) {
 	vols := make(map[string]Volume)

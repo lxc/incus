@@ -1429,6 +1429,11 @@ func (d *btrfs) GetVolumeDiskPath(vol Volume) (string, error) {
 	return genericVFSGetVolumeDiskPath(vol)
 }
 
+// GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
+func (d *btrfs) GetVolumeDiskSize(vol Volume) (int64, error) {
+	return genericVFSGetVolumeDiskSize(vol)
+}
+
 // ListVolumes returns a list of volumes in storage pool.
 func (d *btrfs) ListVolumes() ([]Volume, error) {
 	return genericVFSListVolumes(d)
