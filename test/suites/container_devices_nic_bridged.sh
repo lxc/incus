@@ -746,7 +746,8 @@ test_container_devices_nic_bridged() {
     # Test container without extra network configuration can be restored from backup.
     incus init testimage foo -p "${ctName}"
     incus export foo foo.tar.gz
-    incus import foo.tar.gz foo2
+    ! incus import foo.tar.gz foo2 || false
+    incus import foo.tar.gz foo2 --copy
     rm foo.tar.gz
     incus profile assign foo2 "${ctName}"
 

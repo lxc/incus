@@ -210,7 +210,7 @@ test_storage_driver_ceph_librbd() {
 
         # Export mounts snapshots read-only.
         incus export c1 "${INCUS_DIR}/c1.tar.gz"
-        incus import "${INCUS_DIR}/c1.tar.gz" c4
+        incus import "${INCUS_DIR}/c1.tar.gz" c4 --copy
         incus start c4
         incus exec c4 -- test -e /root/foo
 
