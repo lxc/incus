@@ -22,6 +22,7 @@ test/mini-oidc/mini-oidc
 test/mini-oidc/user.data
 test/operation-wait/operation-wait
 test/tls2jwt/tls2jwt
+test/secreg-cert/secreg-cert
 
 # Sphinx
 doc/html/
