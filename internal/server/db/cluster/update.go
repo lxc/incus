@@ -117,7 +117,7 @@ var updates = map[int]schema.Update{
 	78: updateFromV77,
 }
 
-// updateFromV77 adds indexes for columns that are looked up without one.
+// updateFromV77 adds indexes for columns that are looked up without one and drops the unused storage_volumes_all view.
 func updateFromV77(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `
 CREATE INDEX instances_profiles_profile_id_idx ON instances_profiles (profile_id);
@@ -134,6 +134,11 @@ CREATE INDEX operations_node_id_idx ON operations (node_id);
 `)
 	if err != nil {
 		return fmt.Errorf("Failed creating indexes: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, "DROP VIEW storage_volumes_all;")
+	if err != nil {
+		return fmt.Errorf("Failed dropping storage_volumes_all view: %w", err)
 	}
 
 	return nil
