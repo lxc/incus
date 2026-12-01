@@ -906,7 +906,7 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 	return operations.OperationResponse(op)
 }
 
-func createFromBackup(s *state.State, r *http.Request, projectName string, data io.Reader, pool string, instanceName string, config string, device string) response.Response {
+func createFromBackup(s *state.State, r *http.Request, projectName string, data io.Reader, pool string, instanceName string, config string, device string, copyInstance bool) response.Response {
 	if s.ServerClustered && s.DB.Cluster.LocalNodeIsEvacuated() {
 		return response.Forbidden(errors.New("Cluster member is evacuated"))
 	}
@@ -1095,6 +1095,24 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		}
 	}
 
+	_, ok := configMap["volatile.uuid"]
+	if ok {
+		return response.BadRequest(errors.New(`Overriding "volatile.uuid" isn't supported, import the backup as a copy instead`))
+	}
+
+	// Fail before unpacking, backup.yaml is checked again at import as it can differ from the index.
+	if !copyInstance {
+		instanceType, err := instancetype.New(bInfo.Config.Container.Type)
+		if err != nil {
+			return response.BadRequest(err)
+		}
+
+		err = importCheckUUID(r.Context(), s, projectName, instanceType, bInfo.Config.Container.Config)
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
+
 	// Override device.
 	deviceMap := map[string]map[string]string{}
 	if device != "" {
@@ -1191,7 +1209,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 
 		runReverter.Add(revertHook)
 
-		err = internalImportFromBackup(context.TODO(), s, bInfo.Project, bInfo.Name, instanceName != "", deviceMap, configMap)
+		err = internalImportFromBackup(context.TODO(), s, bInfo.Project, bInfo.Name, instanceName != "", deviceMap, configMap, copyInstance)
 		if err != nil {
 			return fmt.Errorf("Failed importing backup: %w", err)
 		}
@@ -1355,7 +1373,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 
 	// If we're getting binary content, process separately
 	if r.Header.Get("Content-Type") == "application/octet-stream" {
-		return createFromBackup(s, r, targetProjectName, r.Body, r.Header.Get("X-Incus-pool"), r.Header.Get("X-Incus-name"), r.Header.Get("X-Incus-config"), r.Header.Get("X-Incus-devices"))
+		return createFromBackup(s, r, targetProjectName, r.Body, r.Header.Get("X-Incus-pool"), r.Header.Get("X-Incus-name"), r.Header.Get("X-Incus-config"), r.Header.Get("X-Incus-devices"), util.IsTrue(r.Header.Get("X-Incus-copy")))
 	}
 
 	// Parse the request, applying the usual size limit to the JSON body.

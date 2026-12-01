@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/google/uuid"
 	"golang.org/x/sys/unix"
 
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
@@ -763,7 +765,7 @@ func internalSQLExec(tx *sql.Tx, statement string, result *internalSQL.SQLResult
 
 // internalImportFromBackup creates instance, storage pool and volume DB records from an instance's backup file.
 // It expects the instance volume to be mounted so that the backup.yaml file is readable.
-func internalImportFromBackup(ctx context.Context, s *state.State, projectName string, instName string, allowNameOverride bool, deviceMap map[string]map[string]string, configMap map[string]string) error {
+func internalImportFromBackup(ctx context.Context, s *state.State, projectName string, instName string, allowNameOverride bool, deviceMap map[string]map[string]string, configMap map[string]string, copyInstance bool) error {
 	if instName == "" {
 		return errors.New("The name of the instance is required")
 	}
@@ -974,6 +976,33 @@ func internalImportFromBackup(ctx context.Context, s *state.State, projectName s
 		}
 	}
 
+	// Filter the volatile keys like an instance copy, the snapshots get the same UUID so restoring them keeps it.
+	if copyInstance {
+		newUUID := uuid.New().String()
+
+		for _, config := range []map[string]string{backupConf.Container.Config, backupConf.Container.ExpandedConfig} {
+			for key := range config {
+				if !internalInstance.InstanceIncludeWhenCopying(key, false, backupConf.Container.Stateful) {
+					delete(config, key)
+				}
+			}
+
+			config["volatile.uuid"] = newUUID
+		}
+
+		for _, snap := range backupConf.Snapshots {
+			for key := range snap.Config {
+				if strings.HasPrefix(key, internalInstance.ConfigVolatilePrefix) && strings.HasSuffix(key, ".hwaddr") && !strings.Contains(key, ".last_state.") {
+					delete(snap.Config, key)
+				}
+			}
+
+			if snap.Config["volatile.uuid"] != "" {
+				snap.Config["volatile.uuid"] = newUUID
+			}
+		}
+	}
+
 	// Override config.
 	for key, value := range configMap {
 		// An empty value unsets the key.
@@ -1035,18 +1064,30 @@ func internalImportFromBackup(ctx context.Context, s *state.State, projectName s
 		return err
 	}
 
+	err = importCheckUUID(ctx, s, projectName, instanceType, backupConf.Container.Config)
+	if err != nil {
+		return err
+	}
+
 	instDBArgs, err := backup.ConfigToInstanceDBArgs(s, backupConf, projectName, true)
 	if err != nil {
 		return err
 	}
 
-	_, instOp, cleanup, err := instance.CreateInternal(s, *instDBArgs, nil, true, true, false)
+	inst, instOp, cleanup, err := instance.CreateInternal(s, *instDBArgs, nil, true, true, false)
 	if err != nil {
 		return fmt.Errorf("Failed creating instance record: %w", err)
 	}
 
 	reverter.Add(cleanup)
 	defer instOp.Done(err)
+
+	if copyInstance {
+		err = inst.DeferTemplateApply(instance.TemplateTriggerCopy)
+		if err != nil {
+			return err
+		}
+	}
 
 	instancePath := storagePools.InstancePath(instanceType, projectName, backupConf.Container.Name, false)
 	isPrivileged := backupConf.Container.Config["security.privileged"] == ""
@@ -1163,6 +1204,39 @@ func internalImportFromBackup(ctx context.Context, s *state.State, projectName s
 
 	reverter.Success()
 	return nil
+}
+
+// importCheckUUID fails if another instance uses the imported volatile.uuid, they'd clash on QEMU process lookup and OVN ports.
+func importCheckUUID(ctx context.Context, s *state.State, projectName string, instanceType instancetype.Type, config map[string]string) error {
+	config = maps.Clone(config)
+
+	return s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		// Restricted projects generate a new volatile.uuid.
+		err := project.StripRestrictedVolatileConfig(tx, projectName, instanceType, config)
+		if err != nil {
+			return err
+		}
+
+		if config["volatile.uuid"] == "" {
+			return nil
+		}
+
+		usedProject, usedName, err := tx.GetInstanceWithUUID(ctx, config["volatile.uuid"])
+		if response.IsNotFoundError(err) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		// Instances in other projects may not be visible to the user.
+		if usedProject != projectName {
+			return api.StatusErrorf(http.StatusConflict, "Another instance already uses the backup's volatile.uuid, import the backup as a copy instead")
+		}
+
+		return api.StatusErrorf(http.StatusConflict, "Instance %q already uses the backup's volatile.uuid, import the backup as a copy instead", usedName)
+	})
 }
 
 // internalImportRootDevicePopulate considers the local and expanded devices from backup.yaml as well as the
