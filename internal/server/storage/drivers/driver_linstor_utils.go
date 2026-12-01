@@ -505,7 +505,30 @@ func (d *linstor) getLinstorDevPath(vol Volume) (string, error) {
 		return "", fmt.Errorf("Unable to get Linstor volumes: %w", err)
 	}
 
-	return volumes[d.getVolumeIndex(vol, len(volumes))].DevicePath, nil
+	devPath := volumes[d.getVolumeIndex(vol, len(volumes))].DevicePath
+
+	// The controller knows the path before the satellite has created the device, such as right after boot.
+	err = d.waitDevPath(devPath)
+	if err != nil {
+		return "", err
+	}
+
+	return devPath, nil
+}
+
+// waitDevPath waits for the satellite to create the given device.
+func (d *linstor) waitDevPath(devPath string) error {
+	deadline := time.Now().Add(time.Minute)
+
+	for !util.PathExists(devPath) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("Timed out waiting for device %q", devPath)
+		}
+
+		time.Sleep(500 * time.Millisecond)
+	}
+
+	return nil
 }
 
 // deleteDisklessResource deletes the diskless resource for the given volume in the current node if one exists.
