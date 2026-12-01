@@ -527,7 +527,7 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 		return nil, err
 	}
 
-	if args.PoolName == "" && args.Name == "" && args.Config == nil && args.Devices == nil {
+	if args.PoolName == "" && args.Name == "" && args.Config == nil && args.Devices == nil && !args.Copy {
 		// Send the request
 		op, _, err := r.queryOperation("POST", path, args.BackupFile, "")
 		if err != nil {
@@ -547,6 +547,10 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 
 	if (args.Config != nil || args.Devices != nil) && !r.HasExtension("backup_override_config") {
 		return nil, errors.New(`The server is missing the required "backup_override_config" API extension`)
+	}
+
+	if args.Copy && !r.HasExtension("backup_import_copy") {
+		return nil, errors.New(`The server is missing the required "backup_import_copy" API extension`)
 	}
 
 	// Prepare the HTTP request
@@ -578,6 +582,10 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 	if args.Devices != nil {
 		devicesOverride := strings.Join(args.Devices, " ")
 		req.Header.Set("X-Incus-devices", devicesOverride)
+	}
+
+	if args.Copy {
+		req.Header.Set("X-Incus-copy", "true")
 	}
 
 	// Send the request
