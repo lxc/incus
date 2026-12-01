@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	linstorapi "github.com/LINBIT/golinstor"
@@ -17,7 +18,9 @@ import (
 	"github.com/LINBIT/golinstor/clonestatus"
 	"github.com/google/uuid"
 
+	"github.com/lxc/incus/v7/internal/linux"
 	"github.com/lxc/incus/v7/internal/migration"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
@@ -130,6 +133,21 @@ func drbdPropsMap(key string) (string, error) {
 
 	return "", errNotDRBDKey
 }
+
+// linstorDetachDelay is how long an unused diskless resource is kept on the node.
+const linstorDetachDelay = 10 * time.Second
+
+// linstorDetach is a delayed detach of a volume's diskless resource.
+type linstorDetach struct {
+	driver *linstor
+	vol    Volume
+	timer  *time.Timer
+}
+
+var (
+	linstorDetachMu      sync.Mutex
+	linstorDetachPending = map[string]*linstorDetach{}
+)
 
 // drbdVersion returns the DRBD version of the currently loaded kernel module.
 func (d *linstor) drbdVersion() (string, error) {
@@ -477,7 +495,7 @@ func (d *linstor) getLinstorDevPath(vol Volume) (string, error) {
 	}
 
 	// When retrieving the device path, always make sure that the resource is available on the current node.
-	err = d.makeResourceAvailable(resourceDefinition.Name)
+	err = d.attachResource(vol, resourceDefinition.Name)
 	if err != nil {
 		return "", err
 	}
@@ -622,7 +640,102 @@ func (d *linstor) makeVolumeAvailable(vol Volume) error {
 		return err
 	}
 
-	return d.makeResourceAvailable(resourceDefinition.Name)
+	return d.attachResource(vol, resourceDefinition.Name)
+}
+
+// detachKey returns the key tracking the delayed detach of the volume's resource.
+func (d *linstor) detachKey(vol Volume) string {
+	return fmt.Sprintf("linstor-detach/%s/%s/%s", d.name, vol.volType, vol.name)
+}
+
+// attachResource makes the resource available on the current node, cancelling any delayed detach.
+func (d *linstor) attachResource(vol Volume, resourceDefinitionName string) error {
+	// Serialize with a delayed detach that already fired.
+	unlock, err := locking.Lock(context.TODO(), d.detachKey(vol))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	d.cancelDetach(vol)
+
+	return d.makeResourceAvailable(resourceDefinitionName)
+}
+
+// cancelDetach drops any delayed detach of the volume's resource.
+func (d *linstor) cancelDetach(vol Volume) {
+	key := d.detachKey(vol)
+
+	linstorDetachMu.Lock()
+	defer linstorDetachMu.Unlock()
+
+	pending, ok := linstorDetachPending[key]
+	if ok {
+		pending.timer.Stop()
+		delete(linstorDetachPending, key)
+	}
+}
+
+// scheduleDetach deletes the volume's diskless resource once it has been unused for linstorDetachDelay.
+// Consecutive operations on a stopped instance would otherwise each pay for an attach and a detach.
+func (d *linstor) scheduleDetach(vol Volume) {
+	key := d.detachKey(vol)
+
+	linstorDetachMu.Lock()
+	defer linstorDetachMu.Unlock()
+
+	pending, ok := linstorDetachPending[key]
+	if ok {
+		pending.timer.Stop()
+	}
+
+	pending = &linstorDetach{driver: d, vol: vol}
+	pending.timer = time.AfterFunc(linstorDetachDelay, func() { d.runDetach(key, pending) })
+	linstorDetachPending[key] = pending
+}
+
+// runDetach performs a delayed detach unless it was cancelled or replaced, a nil pending runs whichever is current.
+func (d *linstor) runDetach(key string, pending *linstorDetach) {
+	unlock, err := locking.Lock(context.TODO(), key)
+	if err != nil {
+		return
+	}
+
+	defer unlock()
+
+	linstorDetachMu.Lock()
+	current, ok := linstorDetachPending[key]
+	if !ok || (pending != nil && current != pending) {
+		linstorDetachMu.Unlock()
+		return
+	}
+
+	current.timer.Stop()
+	delete(linstorDetachPending, key)
+	linstorDetachMu.Unlock()
+
+	// Skip if the volume got used again without going through an attach.
+	vol := current.vol
+	if vol.MountInUse() || (vol.contentType == ContentTypeFS && linux.IsMountPoint(vol.MountPath())) {
+		return
+	}
+
+	err = d.deleteDisklessResource(vol)
+	if err != nil {
+		d.logger.Warn("Failed deleting diskless resource", logger.Ctx{"volume": vol.Name(), "err": err})
+	}
+}
+
+// LinstorFlushDetaches immediately performs all the pending delayed detaches.
+func LinstorFlushDetaches() {
+	linstorDetachMu.Lock()
+	pending := maps.Clone(linstorDetachPending)
+	linstorDetachMu.Unlock()
+
+	for key, entry := range pending {
+		entry.driver.runDetach(key, entry)
+	}
 }
 
 // makeResourceAvailable deploys the resource on the current node if it isn't already.
@@ -1075,7 +1188,7 @@ func (d *linstor) waitResourceDefinitionSynced(resourceDefinitionName string) er
 	ctx, cancel := context.WithTimeout(context.TODO(), 5*time.Minute)
 	defer cancel()
 
-	for {
+	for attempt := 0; ; attempt++ {
 		status, err := linstor.Client.ResourceDefinitions.SyncStatus(ctx, resourceDefinitionName)
 		if err != nil {
 			return fmt.Errorf("Unable to get sync status of resource definition %q: %w", resourceDefinitionName, err)
@@ -1088,9 +1201,14 @@ func (d *linstor) waitResourceDefinitionSynced(resourceDefinitionName string) er
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("Timed out waiting for resource definition %q to sync", resourceDefinitionName)
-		case <-time.After(time.Second):
+		case <-time.After(linstorPollDelay(attempt)):
 		}
 	}
+}
+
+// linstorPollDelay returns the delay before the next poll, backing off from 100ms to a second.
+func linstorPollDelay(attempt int) time.Duration {
+	return min(100*time.Millisecond<<min(attempt, 4), time.Second)
 }
 
 func (d *linstor) copyVolume(vol Volume, srcVol Volume) error {
@@ -1156,7 +1274,7 @@ func (d *linstor) copyVolume(vol Volume, srcVol Volume) error {
 	// underlying storage backend being used. For LVM-thin and ZFS the cloning is optimized and should
 	// be considerably faster than for LVM, which uses `dd`.
 loop:
-	for {
+	for attempt := 0; ; attempt++ {
 		cloneStatus, err := linstor.Client.ResourceDefinitions.CloneStatus(context.TODO(), srcResourceDefinition.Name, targetResourceDefinitionName)
 		if err != nil {
 			return fmt.Errorf("Unable to get clone operation status: %w", err)
@@ -1168,7 +1286,7 @@ loop:
 		case clonestatus.Complete:
 			break loop
 		case clonestatus.Cloning:
-			time.Sleep(1 * time.Second)
+			time.Sleep(linstorPollDelay(attempt))
 		case clonestatus.Failed:
 			return errors.New("Clone operation failed")
 		}

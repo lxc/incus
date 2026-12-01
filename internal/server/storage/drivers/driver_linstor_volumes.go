@@ -580,6 +580,8 @@ func (d *linstor) DeleteVolume(vol Volume, op *operations.Operation) error {
 	l := d.logger.AddContext(logger.Ctx{"volume": vol.Name()})
 	l.Debug("Deleting Linstor volume")
 
+	d.cancelDetach(vol)
+
 	// Delete every matching resource definition, a failed create can leave more than one behind.
 	resourceDefinitions, err := d.getVolumeResourceDefinitions(vol, false)
 	if err != nil {
@@ -870,10 +872,7 @@ func (d *linstor) UnmountVolume(vol Volume, keepBlockDev bool, op *operations.Op
 	}
 
 	if !keepBlockDev {
-		err = d.deleteDisklessResource(vol)
-		if err != nil {
-			return false, fmt.Errorf("Could not delete diskless resource: %w", err)
-		}
+		d.scheduleDetach(vol)
 	}
 
 	return ourUnmount, nil
@@ -890,6 +889,9 @@ func (d *linstor) RenameVolume(vol Volume, newVolName string, op *operations.Ope
 	if err != nil {
 		return err
 	}
+
+	// A delayed detach couldn't find the volume under its new name.
+	d.runDetach(d.detachKey(vol), nil)
 
 	resourceDefinition, err := d.getResourceDefinition(vol, false)
 	if err != nil {
