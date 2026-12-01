@@ -53,6 +53,7 @@ import (
 var apiInternal = []APIEndpoint{
 	internalACMEChallengeCmd,
 	internalBGPStateCmd,
+	internalDebugLocksCmd,
 	internalDebugPprofCmd,
 	internalClusterAcceptCmd,
 	internalClusterAssignCmd,
