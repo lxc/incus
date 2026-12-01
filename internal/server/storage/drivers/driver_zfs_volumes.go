@@ -555,6 +555,32 @@ func (d *zfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcData 
 			}
 		}
 
+		// The received filesystem keeps the source's UUID, which btrfs and xfs refuse to mount twice.
+		if v.contentType == ContentTypeFS && d.isBlockBacked(v) && renegerateFilesystemUUIDNeeded(v.ConfigBlockFilesystem()) {
+			activated, err := d.activateVolume(v)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			volPath, err := d.GetVolumeDiskPath(v)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			d.logger.Debug("Regenerating filesystem UUID", logger.Ctx{"dev": volPath, "fs": v.ConfigBlockFilesystem()})
+			err = regenerateFilesystemUUID(v.ConfigBlockFilesystem(), volPath)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			if activated {
+				_, err = d.deactivateVolume(v)
+				if err != nil {
+					return nil, nil, err
+				}
+			}
+		}
+
 		// Only mount instance filesystem volumes for backup.yaml access.
 		if v.volType != VolumeTypeCustom && v.contentType != ContentTypeBlock {
 			// The import requires a mounted volume, so mount it and have it unmounted as a post hook.
