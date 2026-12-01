@@ -148,6 +148,11 @@ If you do not specify an instance name, the original name of the exported instan
 If an instance with that name already (or still) exists in the specified storage pool, the command returns an error.
 In that case, either delete the existing instance before importing the backup or specify a different instance name for the import.
 
+The imported instance keeps the identity of the exported one (its `volatile.uuid` and MAC addresses), so the import is rejected while the exported instance still exists.
+To import the backup next to it, add `--copy` to give the new instance a new identity, like an instance copy:
+
+    incus import <file_path> <new_instance_name> --copy
+
 The export file contains the full configuration of the instance, including its devices.
 When importing on a different server, some of that configuration might not be valid anymore.
 A common example is a NIC device with a static IP address that is not part of the subnet of the local network, which fails with an error like:
