@@ -467,6 +467,22 @@ if section_enabled moves; then
     incus config device remove "${REMOTE}:v1" vol5
     incus storage volume delete "${REMOTE}:shared" vol5
 
+    log "Evacuate the member running the local storage VM"
+    incus cluster evacuate "${REMOTE}:$(member 1)" --force
+    target="$(incus list "${REMOTE}:" v1 -c L -f csv)"
+    [ "${target}" != "$(member 1)" ]
+    check_vm v1 "${target}"
+    check_following_volume "${target}"
+    check_vm v2 "$(incus list "${REMOTE}:" v2 -c L -f csv)"
+    check_volumes
+
+    log "Restore the member running the local storage VM"
+    incus cluster restore "${REMOTE}:$(member 1)" --force
+    check_vm v1 "$(member 1)"
+    check_following_volume "$(member 1)"
+    check_vm v2 "$(member 1)"
+    check_volumes
+
     log "Move the stopped local storage VM"
     incus stop -f "${REMOTE}:v1"
     incus move "${REMOTE}:v1" "${REMOTE}:v1" --target "$(member "${MEMBERS}")"
