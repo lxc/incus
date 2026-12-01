@@ -1071,7 +1071,7 @@ func (d *ceph) UpdateVolume(vol Volume, changedConfig map[string]string) error {
 
 // GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
 func (d *ceph) GetVolumeDiskSize(vol Volume) (int64, error) {
-	if vol.IsSnapshot() || !IsContentBlock(vol.contentType) {
+	if !IsContentBlock(vol.contentType) {
 		return -1, ErrNotSupported
 	}
 

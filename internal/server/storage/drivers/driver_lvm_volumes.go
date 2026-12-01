@@ -1011,7 +1011,7 @@ func (d *lvm) GetVolumeDiskPath(vol Volume) (string, error) {
 
 // GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
 func (d *lvm) GetVolumeDiskSize(vol Volume) (int64, error) {
-	if vol.IsSnapshot() || IsQcow2Block(vol) || !IsContentBlock(vol.contentType) {
+	if IsQcow2Block(vol) || !IsContentBlock(vol.contentType) {
 		return -1, ErrNotSupported
 	}
 
