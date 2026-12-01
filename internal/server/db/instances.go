@@ -893,16 +893,17 @@ func (c *ClusterTx) GetInstancePool(ctx context.Context, projectName string, ins
 	// unique, and their storage volumes carry the same name, their storage
 	// volumes are unique too.
 	poolName := ""
+	// The + keeps the planner off the pool prefix of the unique index, which walks every volume of the pool.
 	q := fmt.Sprintf(`
 SELECT storage_pools.name FROM storage_pools
-  JOIN storage_volumes_all ON storage_pools.id=storage_volumes_all.storage_pool_id
-  JOIN instances ON instances.name=storage_volumes_all.name
+  JOIN storage_volumes ON storage_pools.id=+storage_volumes.storage_pool_id
+  JOIN instances ON instances.name=storage_volumes.name
   JOIN projects ON projects.id=instances.project_id
  WHERE projects.name=?
-   AND storage_volumes_all.name=?
-   AND storage_volumes_all.type IN (?,?)
-   AND storage_volumes_all.project_id = instances.project_id
-   AND (storage_volumes_all.node_id=? OR storage_volumes_all.node_id IS NULL AND storage_pools.driver IN %s)`, query.Params(len(remoteDrivers)))
+   AND storage_volumes.name=?
+   AND storage_volumes.type IN (?,?)
+   AND storage_volumes.project_id = instances.project_id
+   AND (storage_volumes.node_id=? OR storage_volumes.node_id IS NULL AND storage_pools.driver IN %s)`, query.Params(len(remoteDrivers)))
 	inargs := []any{projectName, instanceName, StoragePoolVolumeTypeContainer, StoragePoolVolumeTypeVM, c.nodeID}
 	outargs := []any{&poolName}
 
