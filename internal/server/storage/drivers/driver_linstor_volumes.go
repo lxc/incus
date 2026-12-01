@@ -1286,6 +1286,11 @@ func (d *linstor) GetVolumeUsage(vol Volume) (int64, error) {
 		return int64(stat.Blocks-stat.Bfree) * int64(stat.Bsize), nil
 	}
 
+	// Snapshot usage isn't tracked.
+	if vol.IsSnapshot() {
+		return -1, ErrNotSupported
+	}
+
 	usageInKiB, err := d.getVolumeUsage(vol)
 	if err != nil {
 		return 0, fmt.Errorf("Could not get volume usage: %w", err)
