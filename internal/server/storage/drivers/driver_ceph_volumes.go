@@ -1069,6 +1069,15 @@ func (d *ceph) UpdateVolume(vol Volume, changedConfig map[string]string) error {
 	return d.updateVolume(vol, changedConfig)
 }
 
+// GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
+func (d *ceph) GetVolumeDiskSize(vol Volume) (int64, error) {
+	if vol.IsSnapshot() || !IsContentBlock(vol.contentType) {
+		return -1, ErrNotSupported
+	}
+
+	return d.getVolumeSize(d.getRBDVolumeName(vol, "", true))
+}
+
 // GetVolumeUsage returns the disk space used by the volume.
 func (d *ceph) GetVolumeUsage(vol Volume) (int64, error) {
 	isSnap := vol.IsSnapshot()
