@@ -312,6 +312,24 @@ func (r *ProtocolIncus) GetStoragePoolVolumeState(pool string, volType string, n
 	return &state, nil
 }
 
+// GetStoragePoolVolumeSnapshotState returns a StorageVolumeState entry for the provided volume snapshot.
+func (r *ProtocolIncus) GetStoragePoolVolumeSnapshotState(pool string, volumeType string, volumeName string, snapshotName string) (*api.StorageVolumeState, error) {
+	err := r.CheckExtension("storage_volume_snapshot_state")
+	if err != nil {
+		return nil, err
+	}
+
+	// Fetch the raw value
+	state := api.StorageVolumeState{}
+	path := fmt.Sprintf("/storage-pools/%s/volumes/%s/%s/snapshots/%s/state", url.PathEscape(pool), url.PathEscape(volumeType), url.PathEscape(volumeName), url.PathEscape(snapshotName))
+	_, err = r.queryStruct("GET", path, nil, "", &state)
+	if err != nil {
+		return nil, err
+	}
+
+	return &state, nil
+}
+
 // CreateStoragePoolVolume defines a new storage volume.
 func (r *ProtocolIncus) CreateStoragePoolVolume(pool string, volume api.StorageVolumesPost) error {
 	if !r.HasExtension("storage") {
