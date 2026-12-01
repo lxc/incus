@@ -3678,3 +3678,9 @@ This also adds the `restricted.backups.servers` project option, the list of serv
 
 Adds `GET /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state`, which returns the state of a storage volume snapshot.
 For block volumes, `usage.total` is the actual size of the snapshot.
+
+## `backup_import_copy`
+
+This adds the `X-Incus-copy` HTTP header to instance backup import.
+When set to `true`, the volatile keys (such as `volatile.uuid` and MAC addresses) are reset and the `copy` template trigger is applied, like an instance copy.
+Without it, importing a backup whose `volatile.uuid` is already used by another instance is rejected.
