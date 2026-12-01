@@ -193,7 +193,34 @@ func (d *disk) CanMigrate() bool {
 		return true
 	}
 
-	return false
+	// Remaining checks only apply to custom volumes on local storage.
+	if d.pool == nil || d.inst == nil {
+		return false
+	}
+
+	// Dependent volumes are transferred alongside the instance.
+	if util.IsTrue(d.config["dependent"]) {
+		return true
+	}
+
+	// Volumes following the instance are transferred alongside it.
+	storageProjectName, err := project.StorageVolumeProject(d.state.DB.Cluster, d.inst.Project().Name, db.StoragePoolVolumeTypeCustom)
+	if err != nil {
+		return false
+	}
+
+	volName, _ := internalInstance.SplitVolumeSource(d.config["source"])
+
+	var dbVolume *db.StorageVolume
+	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbVolume, err = tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
+		return err
+	})
+	if err != nil {
+		return false
+	}
+
+	return util.IsTrue(dbVolume.Config["migration.follow_instance"])
 }
 
 // sourceIsCephFs returns true if the disks source config setting is a CephFS share.
