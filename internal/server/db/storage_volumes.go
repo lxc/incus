@@ -131,78 +131,45 @@ type StorageVolume struct {
 // Accepts filters for narrowing down the results returned. If memberSpecific is true, then the search is
 // restricted to volumes that belong to this member or belong to all members.
 func (c *ClusterTx) GetStoragePoolVolumes(ctx context.Context, poolID int64, memberSpecific bool, filters ...StorageVolumeFilter) ([]*StorageVolume, error) {
-	q := &strings.Builder{}
-	args := []any{poolID}
-
-	q.WriteString(`
-		SELECT
-			projects.name as project,
-			storage_volumes_all.id,
-			storage_volumes_all.name,
-			IFNULL(nodes.name, "") as location,
-			storage_volumes_all.type,
-			storage_volumes_all.content_type,
-			storage_volumes_all.description,
-			storage_volumes_all.creation_date
-		FROM storage_volumes_all
-		JOIN projects ON projects.id = storage_volumes_all.project_id
-		LEFT JOIN nodes ON nodes.id = storage_volumes_all.node_id
-		WHERE storage_volumes_all.storage_pool_id = ?
-	`)
-
-	if memberSpecific {
-		q.WriteString("AND (storage_volumes_all.node_id = ? OR storage_volumes_all.node_id IS NULL) ")
-		args = append(args, c.nodeID)
-	}
-
-	if len(filters) > 0 {
-		q.WriteString("AND (")
-
-		for i, filter := range filters {
-			// Validate filter.
-			if filter.Name != nil && filter.Type == nil {
-				return nil, errors.New("Cannot filter by volume name if volume type not specified")
-			}
-
-			if filter.Name != nil && filter.Project == nil {
-				return nil, errors.New("Cannot filter by volume name if volume project not specified")
-			}
-
-			var qFilters []string
-
-			if filter.Type != nil {
-				qFilters = append(qFilters, "storage_volumes_all.type = ?")
-				args = append(args, *filter.Type)
-			}
-
-			if filter.Project != nil {
-				qFilters = append(qFilters, "projects.name = ?")
-				args = append(args, *filter.Project)
-			}
-
-			if filter.Name != nil {
-				qFilters = append(qFilters, "storage_volumes_all.name = ?")
-				args = append(args, *filter.Name)
-			}
-
-			if qFilters == nil {
-				return nil, errors.New("Invalid storage volume filter")
-			}
-
-			if i > 0 {
-				q.WriteString(" OR ")
-			}
-
-			fmt.Fprintf(q, "(%s)", strings.Join(qFilters, " AND "))
+	// Validate filters.
+	for _, filter := range filters {
+		if filter.Name != nil && filter.Type == nil {
+			return nil, errors.New("Cannot filter by volume name if volume type not specified")
 		}
 
-		q.WriteString(")")
+		if filter.Name != nil && filter.Project == nil {
+			return nil, errors.New("Cannot filter by volume name if volume project not specified")
+		}
+
+		if filter.Name == nil && filter.Type == nil && filter.Project == nil {
+			return nil, errors.New("Invalid storage volume filter")
+		}
 	}
+
+	// Volumes and their snapshots are in separate tables.
+	parts := []string{}
+	args := []any{}
+
+	for _, snapshots := range []bool{false, true} {
+		part, partArgs := c.storagePoolVolumesQuery(poolID, memberSpecific, snapshots, filters)
+		if part == "" {
+			continue
+		}
+
+		parts = append(parts, part)
+		args = append(args, partArgs...)
+	}
+
+	if len(parts) == 0 {
+		return nil, nil
+	}
+
+	q := strings.Join(parts, " UNION ALL ") + " ORDER BY 2"
 
 	var err error
 	var volumes []*StorageVolume
 
-	err = query.Scan(ctx, c.Tx(), q.String(), func(scan func(dest ...any) error) error {
+	err = query.Scan(ctx, c.Tx(), q, func(scan func(dest ...any) error) error {
 		volumeType := -1
 		contentType := -1
 		var vol StorageVolume
@@ -239,6 +206,107 @@ func (c *ClusterTx) GetStoragePoolVolumes(ctx context.Context, poolID int64, mem
 	}
 
 	return volumes, nil
+}
+
+// storagePoolVolumesQuery returns the query and arguments listing the volumes (or volume snapshots) of a pool.
+// An empty query is returned when no filter can match.
+func (c *ClusterTx) storagePoolVolumesQuery(poolID int64, memberSpecific bool, snapshots bool, filters []StorageVolumeFilter) (string, []any) {
+	conditions := []string{}
+	conditionArgs := []any{}
+	named := len(filters) > 0
+
+	for _, filter := range filters {
+		parts := []string{}
+
+		if filter.Type != nil {
+			parts = append(parts, "storage_volumes.type = ?")
+			conditionArgs = append(conditionArgs, *filter.Type)
+		}
+
+		if filter.Project != nil {
+			parts = append(parts, "projects.name = ?")
+			conditionArgs = append(conditionArgs, *filter.Project)
+		}
+
+		if filter.Name != nil {
+			volumeName, snapshotName, isSnapshot := api.GetParentAndSnapshotName(*filter.Name)
+			if isSnapshot != snapshots {
+				// Drop the arguments of a filter which can't match.
+				conditionArgs = conditionArgs[:len(conditionArgs)-len(parts)]
+				continue
+			}
+
+			parts = append(parts, "storage_volumes.name = ?")
+			conditionArgs = append(conditionArgs, volumeName)
+
+			if isSnapshot {
+				parts = append(parts, "storage_volumes_snapshots.name = ?")
+				conditionArgs = append(conditionArgs, snapshotName)
+			}
+		} else {
+			named = false
+		}
+
+		conditions = append(conditions, "("+strings.Join(parts, " AND ")+")")
+	}
+
+	if len(filters) > 0 && len(conditions) == 0 {
+		return "", nil
+	}
+
+	// The + keeps the planner off the pool prefix of the unique index, which walks every volume of the pool.
+	poolColumn := "storage_volumes.storage_pool_id"
+	if named {
+		poolColumn = "+" + poolColumn
+	}
+
+	q := &strings.Builder{}
+	if snapshots {
+		q.WriteString(`
+		SELECT
+			projects.name as project,
+			storage_volumes_snapshots.id,
+			printf('%s/%s', storage_volumes.name, storage_volumes_snapshots.name),
+			IFNULL(nodes.name, "") as location,
+			storage_volumes.type,
+			storage_volumes.content_type,
+			storage_volumes_snapshots.description,
+			storage_volumes_snapshots.creation_date
+		FROM storage_volumes
+		JOIN storage_volumes_snapshots ON storage_volumes_snapshots.storage_volume_id = storage_volumes.id`)
+	} else {
+		q.WriteString(`
+		SELECT
+			projects.name as project,
+			storage_volumes.id,
+			storage_volumes.name,
+			IFNULL(nodes.name, "") as location,
+			storage_volumes.type,
+			storage_volumes.content_type,
+			storage_volumes.description,
+			storage_volumes.creation_date
+		FROM storage_volumes`)
+	}
+
+	q.WriteString(`
+		JOIN projects ON projects.id = storage_volumes.project_id
+		LEFT JOIN nodes ON nodes.id = storage_volumes.node_id
+		WHERE ` + poolColumn + ` = ?
+	`)
+
+	args := []any{poolID}
+
+	if memberSpecific {
+		q.WriteString("AND (storage_volumes.node_id = ? OR storage_volumes.node_id IS NULL) ")
+		args = append(args, c.nodeID)
+	}
+
+	if len(conditions) > 0 {
+		q.WriteString("AND (" + strings.Join(conditions, " OR ") + ")")
+		args = append(args, conditionArgs...)
+	}
+
+	return q.String(), args
 }
 
 // GetStoragePoolVolume returns the storage volume attached to a given storage pool.
@@ -494,18 +562,35 @@ INSERT INTO storage_volumes (storage_pool_id, node_id, type, name, description, 
 func (c *ClusterTx) storagePoolVolumeGetTypeID(ctx context.Context, project string, volumeName string, volumeType int, poolID, nodeID int64) (int64, error) {
 	remoteDrivers := StorageRemoteDriverNames()
 
-	s := fmt.Sprintf(`
-SELECT storage_volumes_all.id
-  FROM storage_volumes_all
-  JOIN storage_pools ON storage_volumes_all.storage_pool_id = storage_pools.id
-  JOIN projects ON storage_volumes_all.project_id = projects.id
-  WHERE projects.name=?
-    AND storage_volumes_all.storage_pool_id=?
-    AND storage_volumes_all.name=?
-	AND storage_volumes_all.type=?
-	AND (storage_volumes_all.node_id=? OR storage_volumes_all.node_id IS NULL AND storage_pools.driver IN %s)`, query.Params(len(remoteDrivers)))
+	volumeName, snapshotName, isSnapshot := api.GetParentAndSnapshotName(volumeName)
 
-	args := []any{project, poolID, volumeName, volumeType, nodeID}
+	idColumn := "storage_volumes.id"
+	snapshotJoin := ""
+	snapshotCondition := ""
+	args := []any{project, poolID, volumeName, volumeType}
+
+	if isSnapshot {
+		idColumn = "storage_volumes_snapshots.id"
+		snapshotJoin = "JOIN storage_volumes_snapshots ON storage_volumes_snapshots.storage_volume_id = storage_volumes.id"
+		snapshotCondition = "AND storage_volumes_snapshots.name=?"
+		args = append(args, snapshotName)
+	}
+
+	// The + keeps the planner off the pool prefix of the unique index, which walks every volume of the pool.
+	s := fmt.Sprintf(`
+SELECT %s
+  FROM storage_volumes
+  %s
+  JOIN storage_pools ON storage_volumes.storage_pool_id = storage_pools.id
+  JOIN projects ON storage_volumes.project_id = projects.id
+  WHERE projects.name=?
+    AND +storage_volumes.storage_pool_id=?
+    AND storage_volumes.name=?
+    AND storage_volumes.type=?
+    %s
+    AND (storage_volumes.node_id=? OR storage_volumes.node_id IS NULL AND storage_pools.driver IN %s)`, idColumn, snapshotJoin, snapshotCondition, query.Params(len(remoteDrivers)))
+
+	args = append(args, nodeID)
 
 	for _, driver := range remoteDrivers {
 		args = append(args, driver)
@@ -607,16 +692,31 @@ type StorageVolumeArgs struct {
 func (c *ClusterTx) GetStorageVolumeNodes(ctx context.Context, poolID int64, projectName string, volumeName string, volumeType int) ([]NodeInfo, error) {
 	nodes := []NodeInfo{}
 
-	stmt := `
+	volumeName, snapshotName, isSnapshot := api.GetParentAndSnapshotName(volumeName)
+
+	snapshotJoin := ""
+	snapshotCondition := ""
+	args := []any{poolID, projectName, volumeName, volumeType}
+
+	if isSnapshot {
+		snapshotJoin = "JOIN storage_volumes_snapshots ON storage_volumes_snapshots.storage_volume_id = storage_volumes.id"
+		snapshotCondition = "AND storage_volumes_snapshots.name=?"
+		args = append(args, snapshotName)
+	}
+
+	// The + keeps the planner off the pool prefix of the unique index, which walks every volume of the pool.
+	stmt := fmt.Sprintf(`
 	SELECT coalesce(nodes.id,0) AS nodeID, coalesce(nodes.address,"") AS nodeAddress, coalesce(nodes.name,"") AS nodeName
-	FROM storage_volumes_all
-	JOIN projects ON projects.id = storage_volumes_all.project_id
-	LEFT JOIN nodes ON storage_volumes_all.node_id=nodes.id
-	WHERE storage_volumes_all.storage_pool_id=?
+	FROM storage_volumes
+	%s
+	JOIN projects ON projects.id = storage_volumes.project_id
+	LEFT JOIN nodes ON storage_volumes.node_id=nodes.id
+	WHERE +storage_volumes.storage_pool_id=?
 		AND projects.name=?
-		AND storage_volumes_all.name=?
-		AND storage_volumes_all.type=?
-`
+		AND storage_volumes.name=?
+		AND storage_volumes.type=?
+		%s
+`, snapshotJoin, snapshotCondition)
 
 	err := query.Scan(ctx, c.tx, stmt, func(scan func(dest ...any) error) error {
 		node := NodeInfo{}
@@ -628,7 +728,7 @@ func (c *ClusterTx) GetStorageVolumeNodes(ctx context.Context, poolID int64, pro
 		nodes = append(nodes, node)
 
 		return nil
-	}, poolID, projectName, volumeName, volumeType)
+	}, args...)
 	if err != nil {
 		return nil, err
 	}
