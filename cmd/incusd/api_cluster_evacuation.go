@@ -1228,6 +1228,22 @@ func healClusterMember(d *Daemon, op *operations.Operation, name string) error {
 			return nil
 		}
 
+		// Ignore instances with additional disks on local storage, which can't be recovered either.
+		for _, dev := range inst.ExpandedDevices() {
+			if dev["type"] != "disk" || dev["path"] == "/" || dev["pool"] == "" {
+				continue
+			}
+
+			diskPool, err := storagePools.LoadByName(s, dev["pool"])
+			if err != nil {
+				return err
+			}
+
+			if !diskPool.Driver().Info().Remote {
+				return nil
+			}
+		}
+
 		// Migrate the instance.
 		req := api.InstancePost{
 			Migration: true,
