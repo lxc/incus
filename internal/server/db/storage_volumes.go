@@ -198,6 +198,15 @@ func (c *ClusterTx) GetStoragePoolVolumes(ctx context.Context, poolID int64, mem
 	}
 
 	// Populate config.
+	if len(volumes) > storageVolumesConfigBulk {
+		err = c.storagePoolVolumesConfigFill(ctx, poolID, volumes)
+		if err != nil {
+			return nil, fmt.Errorf("Failed loading volume config: %w", err)
+		}
+
+		return volumes, nil
+	}
+
 	for _, volume := range volumes {
 		volume.Config, err = c.storageVolumeConfigGet(ctx, volume.ID, internalInstance.IsSnapshot(volume.Name))
 		if err != nil {
@@ -206,6 +215,56 @@ func (c *ClusterTx) GetStoragePoolVolumes(ctx context.Context, poolID int64, mem
 	}
 
 	return volumes, nil
+}
+
+// storageVolumesConfigBulk is the number of volumes past which their config is loaded for the whole pool at once.
+const storageVolumesConfigBulk = 16
+
+// storagePoolVolumesConfigFill sets the config of the volumes from that of all the volumes of the pool.
+func (c *ClusterTx) storagePoolVolumesConfigFill(ctx context.Context, poolID int64, volumes []*StorageVolume) error {
+	// Volumes and their snapshots share a single ID space.
+	byID := make(map[int64]*StorageVolume, len(volumes))
+	for _, volume := range volumes {
+		volume.Config = map[string]string{}
+		byID[volume.ID] = volume
+	}
+
+	stmts := []string{
+		`SELECT storage_volumes_config.storage_volume_id, storage_volumes_config.key, storage_volumes_config.value
+			FROM storage_volumes_config
+			JOIN storage_volumes ON storage_volumes.id = storage_volumes_config.storage_volume_id
+			WHERE storage_volumes.storage_pool_id = ?`,
+		`SELECT storage_volumes_snapshots_config.storage_volume_snapshot_id, storage_volumes_snapshots_config.key, storage_volumes_snapshots_config.value
+			FROM storage_volumes_snapshots_config
+			JOIN storage_volumes_snapshots ON storage_volumes_snapshots.id = storage_volumes_snapshots_config.storage_volume_snapshot_id
+			JOIN storage_volumes ON storage_volumes.id = storage_volumes_snapshots.storage_volume_id
+			WHERE storage_volumes.storage_pool_id = ?`,
+	}
+
+	for _, stmt := range stmts {
+		err := query.Scan(ctx, c.Tx(), stmt, func(scan func(dest ...any) error) error {
+			var id int64
+			var key string
+			var value string
+
+			err := scan(&id, &key, &value)
+			if err != nil {
+				return err
+			}
+
+			volume, ok := byID[id]
+			if ok {
+				volume.Config[key] = value
+			}
+
+			return nil
+		}, poolID)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // storagePoolVolumesQuery returns the query and arguments listing the volumes (or volume snapshots) of a pool.
