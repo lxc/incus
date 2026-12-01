@@ -71,6 +71,7 @@ CREATE TABLE "images_aliases" (
     FOREIGN KEY (image_id) REFERENCES "images" (id) ON DELETE CASCADE,
     FOREIGN KEY (project_id) REFERENCES "projects" (id) ON DELETE CASCADE
 );
+CREATE INDEX images_aliases_image_id_idx ON images_aliases (image_id);
 CREATE INDEX images_aliases_project_id_idx ON images_aliases (project_id);
 CREATE TABLE "images_nodes" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -80,6 +81,7 @@ CREATE TABLE "images_nodes" (
     FOREIGN KEY (image_id) REFERENCES "images" (id) ON DELETE CASCADE,
     FOREIGN KEY (node_id) REFERENCES "nodes" (id) ON DELETE CASCADE
 );
+CREATE INDEX images_nodes_node_id_idx ON images_nodes (node_id);
 CREATE TABLE "images_profiles" (
     image_id INTEGER NOT NULL,
     profile_id INTEGER NOT NULL,
@@ -87,6 +89,7 @@ CREATE TABLE "images_profiles" (
     FOREIGN KEY (profile_id) REFERENCES "profiles" (id) ON DELETE CASCADE,
     UNIQUE (image_id, profile_id)
 );
+CREATE INDEX images_profiles_profile_id_idx ON images_profiles (profile_id);
 CREATE INDEX images_project_id_idx ON images (project_id);
 CREATE TABLE "images_properties" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -96,6 +99,7 @@ CREATE TABLE "images_properties" (
     value TEXT,
     FOREIGN KEY (image_id) REFERENCES "images" (id) ON DELETE CASCADE
 );
+CREATE INDEX images_properties_image_id_idx ON images_properties (image_id);
 CREATE TABLE "images_source" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     image_id INTEGER NOT NULL,
@@ -105,6 +109,7 @@ CREATE TABLE "images_source" (
     alias TEXT NOT NULL,
     FOREIGN KEY (image_id) REFERENCES "images" (id) ON DELETE CASCADE
 );
+CREATE INDEX images_source_image_id_idx ON images_source (image_id);
 CREATE TABLE "instances" (
     id INTEGER primary key AUTOINCREMENT NOT NULL,
     node_id INTEGER NOT NULL,
@@ -168,6 +173,7 @@ CREATE TABLE "instances_profiles" (
     FOREIGN KEY (instance_id) REFERENCES "instances" (id) ON DELETE CASCADE,
     FOREIGN KEY (profile_id) REFERENCES "profiles"(id) ON DELETE CASCADE
 );
+CREATE INDEX instances_profiles_profile_id_idx ON instances_profiles (profile_id);
 CREATE INDEX instances_project_id_and_name_idx ON instances (project_id,
     name);
 CREATE INDEX instances_project_id_and_node_id_and_name_idx ON instances (project_id,
@@ -211,6 +217,7 @@ CREATE TABLE "instances_snapshots_devices_config" (
     FOREIGN KEY (instance_snapshot_device_id) REFERENCES "instances_snapshots_devices" (id) ON DELETE CASCADE,
     UNIQUE (instance_snapshot_device_id, key)
 );
+CREATE INDEX instances_snapshots_expiry_idx ON instances_snapshots (instance_id) WHERE expiry_date != '0001-01-01T00:00:00Z';
 CREATE TABLE "networks" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     project_id INTEGER NOT NULL,
@@ -409,6 +416,7 @@ CREATE TABLE "nodes_cluster_groups" (
     FOREIGN KEY (group_id) REFERENCES cluster_groups (id) ON DELETE CASCADE,
     UNIQUE (node_id, group_id)
 );
+CREATE INDEX nodes_cluster_groups_group_id_idx ON nodes_cluster_groups (group_id);
 CREATE TABLE "nodes_config" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     node_id INTEGER NOT NULL,
@@ -438,6 +446,7 @@ CREATE TABLE "operations" (
     FOREIGN KEY (node_id) REFERENCES "nodes" (id) ON DELETE CASCADE,
     FOREIGN KEY (project_id) REFERENCES "projects" (id) ON DELETE CASCADE
 );
+CREATE INDEX operations_node_id_idx ON operations (node_id);
 CREATE TABLE "profiles" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     name TEXT NOT NULL,
@@ -569,39 +578,6 @@ CREATE TABLE "storage_volumes" (
     FOREIGN KEY (node_id) REFERENCES "nodes" (id) ON DELETE CASCADE,
     FOREIGN KEY (project_id) REFERENCES "projects" (id) ON DELETE CASCADE
 );
-CREATE VIEW storage_volumes_all (
-    id,
-    name,
-    storage_pool_id,
-    node_id,
-    type,
-    description,
-    project_id,
-    content_type,
-    creation_date) AS
-        SELECT id,
-            name,
-            storage_pool_id,
-            node_id,
-            type,
-            description,
-            project_id,
-            content_type,
-            creation_date
-        FROM storage_volumes UNION
-            SELECT storage_volumes_snapshots.id,
-                printf('%s/%s',
-    storage_volumes.name,
-    storage_volumes_snapshots.name),
-                storage_volumes.storage_pool_id,
-                storage_volumes.node_id,
-                storage_volumes.type,
-                storage_volumes_snapshots.description,
-                storage_volumes.project_id,
-                storage_volumes.content_type,
-                storage_volumes_snapshots.creation_date
-            FROM storage_volumes
-            JOIN storage_volumes_snapshots ON storage_volumes.id = storage_volumes_snapshots.storage_volume_id;
 CREATE TABLE "storage_volumes_backups" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
     storage_volume_id INTEGER NOT NULL,
@@ -628,6 +604,7 @@ CREATE TABLE "storage_volumes_config" (
     UNIQUE (storage_volume_id, key),
     FOREIGN KEY (storage_volume_id) REFERENCES "storage_volumes" (id) ON DELETE CASCADE
 );
+CREATE INDEX storage_volumes_name_idx ON storage_volumes (name);
 CREATE TABLE "storage_volumes_snapshots" (
     id INTEGER NOT NULL,
     storage_volume_id INTEGER NOT NULL,
@@ -654,6 +631,7 @@ CREATE TABLE "storage_volumes_snapshots_config" (
     FOREIGN KEY (storage_volume_snapshot_id) REFERENCES "storage_volumes_snapshots" (id) ON DELETE CASCADE,
     UNIQUE (storage_volume_snapshot_id, key)
 );
+CREATE INDEX storage_volumes_snapshots_expiry_idx ON storage_volumes_snapshots (storage_volume_id) WHERE expiry_date != '0001-01-01T00:00:00Z';
 CREATE UNIQUE INDEX storage_volumes_unique_storage_pool_id_node_id_project_id_name_type ON "storage_volumes" (storage_pool_id, IFNULL(node_id, -1), project_id, name, type);
 CREATE TABLE "warnings" (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -675,5 +653,5 @@ CREATE TABLE "warnings" (
 );
 CREATE UNIQUE INDEX warnings_unique_node_id_project_id_entity_type_code_entity_id_type_code ON warnings(IFNULL(node_id, -1), IFNULL(project_id, -1), entity_type_code, entity_id, type_code);
 
-INSERT INTO schema (version, updated_at) VALUES (77, strftime("%s"))
+INSERT INTO schema (version, updated_at) VALUES (78, strftime("%s"))
 `

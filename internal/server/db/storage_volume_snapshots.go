@@ -97,16 +97,17 @@ func (c *ClusterTx) GetStorageVolumeSnapshotWithID(ctx context.Context, snapshot
 	args := StorageVolumeArgs{}
 	q := `
 SELECT
-	volumes.id,
-	volumes.name,
-	volumes.creation_date,
+	storage_volumes_snapshots.id,
+	printf('%s/%s', storage_volumes.name, storage_volumes_snapshots.name),
+	storage_volumes_snapshots.creation_date,
 	storage_pools.name,
-	volumes.type,
+	storage_volumes.type,
 	projects.name
-FROM storage_volumes_all AS volumes
-JOIN projects ON projects.id=volumes.project_id
-JOIN storage_pools ON storage_pools.id=volumes.storage_pool_id
-WHERE volumes.id=?
+FROM storage_volumes_snapshots
+JOIN storage_volumes ON storage_volumes.id=storage_volumes_snapshots.storage_volume_id
+JOIN projects ON projects.id=storage_volumes.project_id
+JOIN storage_pools ON storage_pools.id=storage_volumes.storage_pool_id
+WHERE storage_volumes_snapshots.id=?
 `
 	arg1 := []any{snapshotID}
 	outfmt := []any{&args.ID, &args.Name, &args.CreationDate, &args.PoolName, &args.Type, &args.ProjectName}
@@ -118,10 +119,6 @@ WHERE volumes.id=?
 		}
 
 		return args, err
-	}
-
-	if !strings.Contains(args.Name, internalInstance.SnapshotDelimiter) {
-		return args, errors.New("Volume is not a snapshot")
 	}
 
 	args.TypeName = StoragePoolVolumeTypeNames[args.Type]

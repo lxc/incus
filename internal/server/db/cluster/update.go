@@ -114,6 +114,34 @@ var updates = map[int]schema.Update{
 	75: updateFromV74,
 	76: updateFromV75,
 	77: updateFromV76,
+	78: updateFromV77,
+}
+
+// updateFromV77 adds indexes for columns that are looked up without one and drops the unused storage_volumes_all view.
+func updateFromV77(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `
+CREATE INDEX instances_profiles_profile_id_idx ON instances_profiles (profile_id);
+CREATE INDEX instances_snapshots_expiry_idx ON instances_snapshots (instance_id) WHERE expiry_date != '0001-01-01T00:00:00Z';
+CREATE INDEX storage_volumes_name_idx ON storage_volumes (name);
+CREATE INDEX storage_volumes_snapshots_expiry_idx ON storage_volumes_snapshots (storage_volume_id) WHERE expiry_date != '0001-01-01T00:00:00Z';
+CREATE INDEX images_aliases_image_id_idx ON images_aliases (image_id);
+CREATE INDEX images_nodes_node_id_idx ON images_nodes (node_id);
+CREATE INDEX images_profiles_profile_id_idx ON images_profiles (profile_id);
+CREATE INDEX images_properties_image_id_idx ON images_properties (image_id);
+CREATE INDEX images_source_image_id_idx ON images_source (image_id);
+CREATE INDEX nodes_cluster_groups_group_id_idx ON nodes_cluster_groups (group_id);
+CREATE INDEX operations_node_id_idx ON operations (node_id);
+`)
+	if err != nil {
+		return fmt.Errorf("Failed creating indexes: %w", err)
+	}
+
+	_, err = tx.ExecContext(ctx, "DROP VIEW storage_volumes_all;")
+	if err != nil {
+		return fmt.Errorf("Failed dropping storage_volumes_all view: %w", err)
+	}
+
+	return nil
 }
 
 func updateFromV76(ctx context.Context, tx *sql.Tx) error {

@@ -4,7 +4,9 @@ package db_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,4 +69,46 @@ INSERT INTO storage_volumes(storage_pool_id, node_id, name, type, project_id, de
 `
 	_, err := tx.Tx().Exec(stmt, poolID, nodeID, name)
 	require.NoError(t, err)
+}
+
+// Volumes and snapshots get their own config, however many are listed.
+func TestGetStoragePoolVolumes(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	poolID := addPool(t, tx, "pool1")
+
+	for i := range 20 {
+		name := fmt.Sprintf("vol%d", i)
+
+		_, err := tx.CreateStoragePoolVolume(ctx, "default", name, "", db.StoragePoolVolumeTypeCustom, poolID, map[string]string{"user.name": name}, 0, time.Time{})
+		require.NoError(t, err)
+
+		_, err = tx.CreateStorageVolumeSnapshot(ctx, "default", name+"/snap0", "", db.StoragePoolVolumeTypeCustom, poolID, map[string]string{"user.name": name + "/snap0"}, time.Time{}, time.Time{})
+		require.NoError(t, err)
+	}
+
+	// Full listing.
+	volumes, err := tx.GetStoragePoolVolumes(ctx, poolID, true)
+	require.NoError(t, err)
+	require.Len(t, volumes, 40)
+
+	for _, volume := range volumes {
+		assert.Equal(t, map[string]string{"user.name": volume.Name}, map[string]string(volume.Config))
+	}
+
+	// Single volume and single snapshot.
+	for _, name := range []string{"vol7", "vol7/snap0"} {
+		volume, err := tx.GetStoragePoolVolume(ctx, poolID, "default", db.StoragePoolVolumeTypeCustom, name, true)
+		require.NoError(t, err)
+		assert.Equal(t, name, volume.Name)
+		assert.Equal(t, map[string]string{"user.name": name}, map[string]string(volume.Config))
+	}
+
+	// Type filter.
+	volType := db.StoragePoolVolumeTypeImage
+	volumes, err = tx.GetStoragePoolVolumes(ctx, poolID, true, db.StorageVolumeFilter{Type: &volType})
+	require.NoError(t, err)
+	assert.Empty(t, volumes)
 }

@@ -39,7 +39,6 @@ test_sql() {
     GLOBAL_DUMP="$(incus admin sql global .dump)"
     echo "$GLOBAL_DUMP" | grep -F "CREATE TRIGGER" # ensure triggers are captured.
     echo "$GLOBAL_DUMP" | grep -F "CREATE INDEX"   # ensure indices are captured.
-    echo "$GLOBAL_DUMP" | grep -F "CREATE VIEW"    # ensure views are captured.
     echo "$GLOBAL_DUMP" | sqlite3 "${SQLITE_DUMP}"
     sqlite3 "${SQLITE_DUMP}" "SELECT * FROM profiles" | grep -qF "|Default Incus profile|"
     rm -f "${SQLITE_DUMP}"

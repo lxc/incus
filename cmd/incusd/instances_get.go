@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -237,7 +238,18 @@ func instancesGet(d *Daemon, r *http.Request) response.Response {
 		nameLike, _ = filter.RegexpToLike(clauses.Clauses[0].Value)
 	}
 
-	mustLoadObjects := recursion > 0 || (clauses != nil && len(clauses.Clauses) > 0 && nameLike == "")
+	// Filters limited to the fields in the instance records don't need the full objects.
+	basicFilter := clauses != nil && len(clauses.Clauses) > 0
+	if basicFilter {
+		for _, clause := range clauses.Clauses {
+			if !slices.Contains([]string{"name", "project", "location", "type"}, clause.Field) {
+				basicFilter = false
+				break
+			}
+		}
+	}
+
+	mustLoadObjects := recursion > 0 || (clauses != nil && len(clauses.Clauses) > 0 && nameLike == "" && !basicFilter)
 
 	// Detect project mode.
 	projectName := request.QueryParam(r, "project")
@@ -285,13 +297,29 @@ func instancesGet(d *Daemon, r *http.Request) response.Response {
 		return response.InternalError(err)
 	}
 
-	// Removes instances the user doesn't have access to.
+	// Removes instances the user doesn't have access to or that don't match a basic filter.
 	for address, instances := range memberAddressInstances {
 		var filteredInstances []db.Instance
 
 		for _, inst := range instances {
 			if !userHasPermission(auth.ObjectInstance(inst.Project, inst.Name)) {
 				continue
+			}
+
+			if basicFilter {
+				match, err := filter.Match(api.InstanceFull{Instance: api.Instance{
+					Project:  inst.Project,
+					Name:     inst.Name,
+					Location: inst.Location,
+					Type:     inst.Type.String(),
+				}}, *clauses)
+				if err != nil {
+					return response.SmartError(err)
+				}
+
+				if !match {
+					continue
+				}
 			}
 
 			filteredInstances = append(filteredInstances, inst)
@@ -334,6 +362,11 @@ func instancesGet(d *Daemon, r *http.Request) response.Response {
 		// If this is an internal request from another cluster node, ignore instances from other
 		// projectInstanceToNodeName, and return only the ones on this member.
 		if isClusterNotification(r) && memberAddress != "" {
+			continue
+		}
+
+		// Nothing to get from this member.
+		if len(instances) == 0 {
 			continue
 		}
 
@@ -394,6 +427,7 @@ func instancesGet(d *Daemon, r *http.Request) response.Response {
 					Project:  inst.Project,
 					Name:     inst.Name,
 					Location: inst.Location,
+					Type:     inst.Type.String(),
 				}})
 			}
 		} else {
