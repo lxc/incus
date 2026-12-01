@@ -480,6 +480,11 @@ func (d *dir) GetVolumeDiskPath(vol Volume) (string, error) {
 	return genericVFSGetVolumeDiskPath(vol)
 }
 
+// GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
+func (d *dir) GetVolumeDiskSize(vol Volume) (int64, error) {
+	return genericVFSGetVolumeDiskSize(vol)
+}
+
 // ListVolumes returns a list of volumes in storage pool.
 func (d *dir) ListVolumes() ([]Volume, error) {
 	return genericVFSListVolumes(d)

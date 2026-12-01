@@ -3413,7 +3413,34 @@ func (b *backend) GetInstanceUsage(inst instance.Instance) (*VolumeUsage, error)
 		}
 	}
 
+	// Report the actual size of block volumes.
+	if contentType == drivers.ContentTypeBlock {
+		dbVol, err := VolumeDBGet(b, inst.Project().Name, inst.Name(), volType)
+		if err != nil {
+			return nil, err
+		}
+
+		val.Total, err = b.volumeDiskSize(b.GetVolume(volType, contentType, volStorageName, dbVol.Config), val.Total)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &val, nil
+}
+
+// volumeDiskSize returns the actual size of a block volume, or the fallback if the driver can't tell.
+func (b *backend) volumeDiskSize(vol drivers.Volume, fallback int64) (int64, error) {
+	size, err := b.driver.GetVolumeDiskSize(vol)
+	if err != nil {
+		if errors.Is(err, drivers.ErrNotSupported) {
+			return fallback, nil
+		}
+
+		return -1, err
+	}
+
+	return size, nil
 }
 
 // SetInstanceQuota sets the quota on the instance's root volume.
@@ -7384,6 +7411,14 @@ func (b *backend) GetCustomVolumeUsage(projectName, volName string) (*VolumeUsag
 
 		if total >= 0 {
 			val.Total = total
+		}
+	}
+
+	// Report the actual size of block volumes.
+	if drivers.IsContentBlock(drivers.ContentType(volume.ContentType)) {
+		val.Total, err = b.volumeDiskSize(b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(volume.ContentType), volStorageName, volume.Config), val.Total)
+		if err != nil {
+			return nil, err
 		}
 	}
 

@@ -588,6 +588,20 @@ func genericVFSGetVolumeDiskPath(vol Volume) (string, error) {
 	return diskPath, nil
 }
 
+// genericVFSGetVolumeDiskSize returns the size in bytes of a block volume for drivers keeping it in a file.
+func genericVFSGetVolumeDiskSize(vol Volume) (int64, error) {
+	if vol.IsSnapshot() || !IsContentBlock(vol.contentType) {
+		return -1, ErrNotSupported
+	}
+
+	diskPath, err := genericVFSGetVolumeDiskPath(vol)
+	if err != nil {
+		return -1, err
+	}
+
+	return VolumeBlockSizeBytes(vol, diskPath)
+}
+
 // genericVFSBackupVolume is a generic BackupVolume implementation for VFS-only drivers.
 func genericVFSBackupVolume(d Driver, vol Volume, writer instancewriter.InstanceWriter, basePrefix string, snapshots []string, op *operations.Operation) error {
 	if len(snapshots) > 0 {
