@@ -923,6 +923,41 @@ func (d *linstor) snapshotExists(parentVol Volume, snapVol Volume) (bool, error)
 	return true, nil
 }
 
+// getSnapshotSize returns the size in bytes of a block volume snapshot.
+func (d *linstor) getSnapshotSize(snapVol Volume) (int64, error) {
+	linstor, err := d.state.Linstor()
+	if err != nil {
+		return -1, err
+	}
+
+	parentName, _, _ := api.GetParentAndSnapshotName(snapVol.name)
+	parentVol := NewVolume(d, d.name, snapVol.volType, snapVol.contentType, parentName, nil, nil)
+
+	resourceDefinition, err := d.getResourceDefinition(parentVol, false)
+	if err != nil {
+		return -1, err
+	}
+
+	linstorSnapshotName, err := d.getLinstorSnapshotName(snapVol, resourceDefinition)
+	if err != nil {
+		return -1, err
+	}
+
+	snapshot, err := linstor.Client.Resources.GetSnapshot(context.TODO(), resourceDefinition.Name, linstorSnapshotName)
+	if err != nil {
+		return -1, fmt.Errorf("Could not get snapshot: %w", err)
+	}
+
+	// The block volume is always the first volume of the resource.
+	for _, volumeDefinition := range snapshot.VolumeDefinitions {
+		if volumeDefinition.VolumeNumber == 0 {
+			return int64(volumeDefinition.SizeKib * 1024), nil
+		}
+	}
+
+	return -1, fmt.Errorf("Snapshot %q has no block volume", snapVol.name)
+}
+
 // getLinstorSnapshotName returns the Linstor snapshot name given a snapshot and its parent resource definition.
 func (d *linstor) getLinstorSnapshotName(snapVol Volume, resourceDefinition linstorClient.ResourceDefinitionWithVolumeDefinition) (string, error) {
 	_, snapshotName, _ := api.GetParentAndSnapshotName(snapVol.Name())
