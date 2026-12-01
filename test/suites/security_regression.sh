@@ -1,4 +1,4 @@
-# shellcheck disable=SC2153 # INCUS_DIR/INCUS_UI are distinct harness env vars.
+# shellcheck disable=SC2153,SC2031 # INCUS_DIR/INCUS_UI are distinct harness env vars; a per-command INCUS_DIR prefix is not a lost assignment.
 # Regression tests for fixed, publicly disclosed Incus security advisories.
 #
 # Each block is tagged with its GHSA and CVE and reproduces the original attack
@@ -106,6 +106,14 @@ test_security_regression_config_injection() {
     # break could inject arbitrary directives such as a root pre-start hook.
     secreg_query_reject "OCI configuration values cannot contain line breaks" PATCH /1.0/instances/c-secreg \
         '{"config":{"oci.entrypoint":"/bin/sh\nlxc.hook.pre-start=touch /root/secreg-pwned"}}'
+
+    # GHSA-58vc-fxv9-grp7: the same class through the keys that have no
+    # validator of their own (linux.sysctl.* and limits.kernel.*), caught by the
+    # LXC config setter.
+    secreg_query_reject "Key and value cannot contain line breaks" PATCH /1.0/instances/c-secreg \
+        '{"config":{"linux.sysctl.net.ipv4.ip_forward":"1\nlxc.hook.pre-start=touch /root/secreg-pwned"}}'
+    secreg_query_reject "Key and value cannot contain line breaks" PATCH /1.0/instances/c-secreg \
+        '{"config":{"limits.kernel.nofile":"1024\nlxc.hook.pre-start=touch /root/secreg-pwned"}}'
 
     # GHSA-v6mj-8pf4-hhw4 / CVE-2026-48755: argument injection in the backup
     # compression algorithm (only -1..-9 and --rsyncable are allowed arguments).
@@ -1109,6 +1117,67 @@ test_security_regression_vm_screenshot_symlink() {
     secreg_assert_alive
 }
 
+test_security_regression_vm_smbios_key() {
+    # GHSA-wxrh-h92w-7p77: smbios11.* keys were placed in QEMU's
+    # "-smbios type=11,value=..." argument with only the value escaped, so a key
+    # name holding argument separators added SMBIOS parameters of its own, such
+    # as a path that QEMU reads as root and exposes to the guest. The entries
+    # are now passed through files, so the key never reaches the command line.
+
+    if [ ! -e /dev/kvm ] || ! command -v "qemu-system-$(uname -m)" > /dev/null 2>&1; then
+        echo "==> SKIP: QEMU and KVM needed to run virtual machines"
+        export TEST_UNMET_REQUIREMENT="QEMU and KVM needed to run virtual machines"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work secret pid
+
+    work="$(mktemp -d -p "${TEST_DIR}" XXX)"
+    secret="${work}/secret"
+    echo secreg-wxrh-secret > "${secret}"
+
+    printf 'architecture: %s\ncreation_date: 1700000000\nproperties:\n  description: secreg-wxrh\n  os: secreg\n' "$(uname -m)" > "${work}/metadata.yaml"
+    tar cf "${work}/meta.tar" -C "${work}" metadata.yaml
+    qemu-img create -f qcow2 "${work}/rootfs.img" 64M >/dev/null 2>&1
+
+    incus image import "${work}/meta.tar" "${work}/rootfs.img" --alias secreg-wxrh < /dev/null
+    incus init secreg-wxrh secreg-wxrhvm --vm < /dev/null
+
+    # A key that would turn into "value=secreg,path=<secret>,value=x".
+    secreg_incus query -X PATCH --data '{"config":{"smbios11.secreg,path='"${secret}"',value":"x"}}' /1.0/instances/secreg-wxrhvm
+    if ! incus start secreg-wxrhvm < /dev/null; then
+        echo "FAIL: an smbios11 key name changed the QEMU command line and the VM didn't start" >&2
+        incus delete -f secreg-wxrhvm
+        incus image delete secreg-wxrh
+        false
+    fi
+
+    pid="$(incus info secreg-wxrhvm | awk '/^PID:/ {print $2}')"
+    if [ -z "${pid}" ]; then
+        echo "FAIL: could not look up the QEMU process, test inconclusive" >&2
+        false
+    fi
+
+    if tr '\0' '\n' < "/proc/${pid}/cmdline" | grep -qF "${secret}"; then
+        echo "FAIL: an smbios11 key name added a host file path to the QEMU command line" >&2
+        incus delete -f secreg-wxrhvm
+        incus image delete secreg-wxrh
+        false
+    fi
+
+    # Sanity: the entry was passed on, so the check above did look at a VM carrying it.
+    if ! tr '\0' '\n' < "/proc/${pid}/cmdline" | grep -q '^type=11,path='; then
+        echo "FAIL: no SMBIOS type 11 entry on the QEMU command line, test inconclusive" >&2
+        false
+    fi
+
+    incus stop -f secreg-wxrhvm
+    incus delete -f secreg-wxrhvm
+    incus image delete secreg-wxrh
+    rm -rf "${work}"
+}
+
 test_security_regression_nbd_socket() {
     # GHSA-3rgf-297m-775x: the NBD servers Incus runs to migrate or export a VM's
     # disk bound abstract unix sockets, which live in the network namespace with no
@@ -1124,7 +1193,7 @@ test_security_regression_nbd_socket() {
     fi
 
     # shellcheck disable=SC2039,3043
-    local work port nbdpid sock i
+    local work port nbdpid holdpid sock i
 
     work="$(mktemp -d -p "${TEST_DIR}" XXX)"
 
@@ -1174,6 +1243,7 @@ for _ in range(600):
     time.sleep(0.1)
 s.close()
 EOF
+    holdpid=$!
 
     for i in $(seq 1 50); do
         [ -e "${work}/connected" ] && break
@@ -1188,9 +1258,8 @@ EOF
         sleep 0.2
     done
 
-    touch "${work}/release"
-    kill "${nbdpid}" 2>/dev/null || true
-    wait "${nbdpid}" 2>/dev/null || true
+    kill "${holdpid}" "${nbdpid}" 2>/dev/null || true
+    wait "${holdpid}" "${nbdpid}" 2>/dev/null || true
 
     incus delete -f secreg-3rgfvm
     incus image delete secreg-3rgf
@@ -1226,13 +1295,17 @@ secreg_dotdot() {
     printf '%s' "${out}"
 }
 
-# secreg_s3_sign ENDPOINT BUCKET ACCESS SECRET KEY QS BODY [EXTRA_HEADER]
+# secreg_s3_sign ENDPOINT BUCKET ACCESS SECRET KEY QS BODY [EXTRA_HEADER...]
 # Signs a PUT with SigV4 over host;x-amz-content-sha256;x-amz-date and sends it.
-# EXTRA_HEADER, when set, is sent but left out of the signature. Prints the
-# response body followed by a trailing "SECREG_HTTP=<code>".
+# Any EXTRA_HEADER is sent but left out of the signature. SECREG_S3_SHA256, when
+# set, is used as the x-amz-content-sha256 value instead of the body hash (for
+# the streaming payload markers) and SECREG_S3_DECODED_LENGTH, when set, is sent
+# as a signed x-amz-decoded-content-length header. A BODY of the form @FILE is
+# read from FILE. Prints the response body followed by a trailing
+# "SECREG_HTTP=<code>".
 secreg_s3_sign() {
     # shellcheck disable=SC2039,3043
-    local endpoint bucket access secret key qs body extra host uri url amz_date date_scope scope body_hash signed canonical canonical_hash sts k sig auth
+    local endpoint bucket access secret key qs body extra host uri url amz_date date_scope scope body_hash signed decoded canonical canonical_hash sts k sig auth
     endpoint="${1}"
     bucket="${2}"
     access="${3}"
@@ -1240,7 +1313,7 @@ secreg_s3_sign() {
     key="${5}"
     qs="${6}"
     body="${7}"
-    extra="${8:-}"
+    shift 7
 
     host="$(printf '%s' "${endpoint}" | sed -E 's#^[a-z]+://([^/]+).*#\1#')"
     uri="/${bucket}/${key}"
@@ -1253,11 +1326,21 @@ secreg_s3_sign() {
     amz_date="$(date -u +%Y%m%dT%H%M%SZ)"
     date_scope="$(printf '%s' "${amz_date}" | cut -c1-8)"
     scope="${date_scope}/us-east-1/s3/aws4_request"
-    body_hash="$(printf '%s' "${body}" | sha256sum | awk '{print $1}')"
+    case "${body}" in
+        @*) body_hash="$(sha256sum "${body#@}" | awk '{print $1}')" ;;
+        *) body_hash="$(printf '%s' "${body}" | sha256sum | awk '{print $1}')" ;;
+    esac
+    body_hash="${SECREG_S3_SHA256:-${body_hash}}"
     signed="host;x-amz-content-sha256;x-amz-date"
+    decoded=""
+    if [ -n "${SECREG_S3_DECODED_LENGTH:-}" ]; then
+        signed="${signed};x-amz-decoded-content-length"
+        decoded="x-amz-decoded-content-length:${SECREG_S3_DECODED_LENGTH}
+"
+    fi
 
-    canonical="$(printf 'PUT\n%s\n%s\nhost:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n\n%s\n%s' \
-        "${uri}" "${qs}" "${host}" "${body_hash}" "${amz_date}" "${signed}" "${body_hash}")"
+    canonical="$(printf 'PUT\n%s\n%s\nhost:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n%s\n%s\n%s' \
+        "${uri}" "${qs}" "${host}" "${body_hash}" "${amz_date}" "${decoded}" "${signed}" "${body_hash}")"
     canonical_hash="$(printf '%s' "${canonical}" | sha256sum | awk '{print $1}')"
     sts="$(printf 'AWS4-HMAC-SHA256\n%s\n%s\n%s' "${amz_date}" "${scope}" "${canonical_hash}")"
 
@@ -1269,19 +1352,23 @@ secreg_s3_sign() {
     sig="$(secreg_hmac "${k}" "${sts}")"
     auth="AWS4-HMAC-SHA256 Credential=${access}/${scope},SignedHeaders=${signed},Signature=${sig}"
 
-    set -- -ksS -w '\nSECREG_HTTP=%{http_code}' -X PUT "${url}" \
-        -H "Host: ${host}" -H "X-Amz-Date: ${amz_date}" \
-        -H "X-Amz-Content-Sha256: ${body_hash}" -H "Authorization: ${auth}"
-    if [ -n "${extra}" ]; then
+    for extra in "$@"; do
         set -- "$@" -H "${extra}"
+        shift
+    done
+    if [ -n "${SECREG_S3_DECODED_LENGTH:-}" ]; then
+        set -- "$@" -H "X-Amz-Decoded-Content-Length: ${SECREG_S3_DECODED_LENGTH}"
     fi
-    set -- "$@" --data-binary "${body}"
+    set -- "$@" -ksS -w '\nSECREG_HTTP=%{http_code}' -X PUT "${url}" \
+        -H "Host: ${host}" -H "X-Amz-Date: ${amz_date}" \
+        -H "X-Amz-Content-Sha256: ${body_hash}" -H "Authorization: ${auth}" \
+        --data-binary "${body}"
     curl "$@"
 }
 
 test_security_regression_bucket_security() {
     # shellcheck disable=SC2039,3043
-    local incus_backend poolName buckets_addr loop_file_1 loop_device_1 mnt endpoint ak sk out code up upenc
+    local incus_backend poolName loop_file_1 loop_device_1 mnt rc
     # shellcheck disable=SC2153
     ensure_has_localhost_remote "${INCUS_ADDR}"
 
@@ -1301,6 +1388,30 @@ test_security_regression_bucket_security() {
         incus storage create secreg-s3sig dir source="${mnt}/s3"
         poolName="secreg-s3sig"
     fi
+
+    # Run in a subshell so that a failure doesn't leave the mount behind.
+    set +e
+    (
+        set -e
+        secreg_bucket_security_run "${poolName}"
+    )
+    rc=$?
+    set -e
+
+    if [ "${incus_backend}" = "dir" ]; then
+        incus storage delete secreg-s3sig || true
+        umount -l "${mnt}" 2>/dev/null || true
+        deconfigure_loop_device "${loop_file_1}" "${loop_device_1}"
+    fi
+
+    return "${rc}"
+}
+
+secreg_bucket_security_run() {
+    # shellcheck disable=SC2039,3043
+    local poolName buckets_addr endpoint ak sk out code up upenc vsz vsz2
+
+    poolName="${1}"
 
     buckets_addr="127.0.0.1:$(local_tcp_port)"
     incus config set core.storage_buckets_address "${buckets_addr}"
@@ -1363,6 +1474,47 @@ test_security_regression_bucket_security() {
     # GHSA-8r3h-vc36-6xpx: the inherited read is only allowed when reached through a
     # project the cert is trusted for. The cert may view the bucket through
     # secreg-x8p (which inherits it)...
+    # GHSA-537m-jhcr-hxmm: the aws-chunked decoder allocated a buffer of the size
+    # declared in each chunk header before reading it, with no bound and no check
+    # against the declared decoded length, so a bucket key holder could make the
+    # daemon reserve gigabytes per request. A 2GiB chunk is declared for a one
+    # byte payload; it must be refused without the buffer being allocated.
+    vsz="$(awk '/^VmSize:/ {print $2}' "/proc/$(cat "${INCUS_DIR}/incus.pid")/status")"
+    out="$(SECREG_S3_SHA256=STREAMING-UNSIGNED-PAYLOAD-TRAILER SECREG_S3_DECODED_LENGTH=1 secreg_s3_sign "${endpoint}" secreg-s3bkt "${ak}" "${sk}" chunkedkey "" "$(printf '80000000;chunk-signature=\r\nAAAAAAAAAAAAAAAA')" \
+        "Content-Encoding: aws-chunked")"
+    if ! printf '%s\n' "${out}" | grep -q 'chunk size'; then
+        echo "FAIL: an oversized aws-chunked chunk was not refused by the decoder" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    vsz2="$(awk '/^VmSize:/ {print $2}' "/proc/$(cat "${INCUS_DIR}/incus.pid")/status")"
+    if [ $((vsz2 - vsz)) -gt 524288 ]; then
+        echo "FAIL: incusd grew by $(((vsz2 - vsz) / 1024))MiB on a declared 2GiB chunk" >&2
+        false
+    fi
+
+    # A chunk within the declared length but over the implementation bound is
+    # refused too, and an honest small chunk still goes through.
+    out="$(SECREG_S3_SHA256=STREAMING-UNSIGNED-PAYLOAD-TRAILER SECREG_S3_DECODED_LENGTH=33554432 secreg_s3_sign "${endpoint}" secreg-s3bkt "${ak}" "${sk}" chunkedkey "" "$(printf '2000000;chunk-signature=\r\nAAAAAAAAAAAAAAAA')" \
+        "Content-Encoding: aws-chunked")"
+    if ! printf '%s\n' "${out}" | grep -q 'chunk size'; then
+        echo "FAIL: a 32MiB aws-chunked chunk was not refused by the decoder" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    printf '5\r\nhello\r\n0\r\n\r\n' > "${TEST_DIR}/secreg-chunked"
+    out="$(SECREG_S3_SHA256=STREAMING-UNSIGNED-PAYLOAD-TRAILER SECREG_S3_DECODED_LENGTH=5 secreg_s3_sign "${endpoint}" secreg-s3bkt "${ak}" "${sk}" chunkedkey "" "@${TEST_DIR}/secreg-chunked" \
+        "Content-Encoding: aws-chunked")"
+    rm -f "${TEST_DIR}/secreg-chunked"
+    code="$(printf '%s\n' "${out}" | sed -n 's/^SECREG_HTTP=//p')"
+    if [ "${code}" != "200" ]; then
+        echo "FAIL: a valid aws-chunked upload was refused" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
     secreg_cert_allowed secreg-x8 "/1.0/storage-pools/${poolName}/buckets/secreg-s3bkt?project=secreg-x8p"
     # ...but not by addressing the default project directly.
     secreg_cert_forbidden secreg-x8 "/1.0/storage-pools/${poolName}/buckets/secreg-s3bkt?project=default"
@@ -1378,11 +1530,6 @@ test_security_regression_bucket_security() {
 
     incus storage bucket delete "${poolName}" secreg-s3bkt
     incus config unset core.storage_buckets_address
-    if [ "${incus_backend}" = "dir" ]; then
-        incus storage delete secreg-s3sig
-        [ -z "${mnt}" ] || umount "${mnt}" 2>/dev/null || true
-        deconfigure_loop_device "${loop_file_1}" "${loop_device_1}"
-    fi
 }
 
 test_security_regression_systemd_credential() {
@@ -2933,7 +3080,7 @@ test_security_regression_cluster_migration_override() {
     local INCUS_DIR INCUS_ONE_DIR INCUS_TWO_DIR ns1 ns2 prefix bridge cert out rc priv d
 
     setup_clustering_bridge
-    prefix="sqw$$"
+    prefix="inc$$"
     bridge="${prefix}"
 
     setup_clustering_netns 1
@@ -3020,7 +3167,7 @@ test_security_regression_cluster_refresh_pull() {
     local INCUS_DIR INCUS_ONE_DIR INCUS_TWO_DIR ns1 ns2 prefix bridge cert out d sock
 
     setup_clustering_bridge
-    prefix="s4p$$"
+    prefix="inc$$"
     bridge="${prefix}"
 
     setup_clustering_netns 1
@@ -3075,4 +3222,2901 @@ test_security_regression_cluster_refresh_pull() {
         false
         return
     fi
+}
+
+# secreg_cert_get NAME PATH
+# Prints the body of an authenticated GET with the NAME certificate.
+secreg_cert_get() {
+    curl -k -s --cert "${INCUS_CONF}/${1}.crt" --key "${INCUS_CONF}/${1}.key" "https://${INCUS_ADDR}${2}"
+}
+
+test_security_regression_cert_metadata() {
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local fpA out desc cert poolName fpImg op
+
+    ensure_import_testimage
+    # A project inheriting profiles, zones, images and volumes from default, one that does not.
+    incus project create secreg-cmi -c features.profiles=false -c features.networks.zones=false -c features.images=false -c features.storage.volumes=false
+    incus project create secreg-cmf -c features.profiles=true -c features.networks.zones=true -c features.images=true -c features.storage.volumes=true
+    incus profile create secreg-cmprof
+    incus profile set secreg-cmprof user.secreg-marker=default-profile
+    incus network zone create secreg-cm.example.net
+    poolName=$(incus profile device get default root pool)
+    incus storage volume create "${poolName}" secreg-cmvol
+    fpImg="$(incus image info testimage | awk '/^Fingerprint:/ {print $2}')"
+
+    # A: owner certificate, confined to the inheriting project.
+    secreg_trust_restricted secreg-cma secreg-cmi
+    # B: confined to the non-inheriting project.
+    secreg_trust_restricted secreg-cmb secreg-cmf
+    # N: restricted certificate with no project at all.
+    gen_cert_and_key "${INCUS_CONF}/secreg-cmn.key" "${INCUS_CONF}/secreg-cmn.crt" "secreg-cmn.local"
+    incus config trust add-certificate "${INCUS_CONF}/secreg-cmn.crt" --restricted
+
+    fpA="$(cert_fingerprint "${INCUS_CONF}/secreg-cma.crt")"
+    curl -k -s --unix-socket "${INCUS_DIR}/unix.socket" -X PATCH -d '{"description":"owner-label"}' "incus/1.0/certificates/${fpA}" > /dev/null
+
+    # GHSA-7643-2vqq-56p3: the ownership check on a non-admin certificate update
+    # only ran when the certificate material changed, so any trusted client could
+    # rewrite another trust entry's description from its fingerprint.
+    secreg_cert_forbidden secreg-cmb "/1.0/certificates/${fpA}" -X PATCH -d '{"description":"changed-by-b"}'
+    secreg_cert_forbidden secreg-cmn "/1.0/certificates/${fpA}" -X PATCH -d '{"description":"changed-by-n"}'
+    desc="$(curl -k -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/certificates/${fpA}" | jq -r '.metadata.description')"
+    if [ "${desc}" != "owner-label" ]; then
+        echo "FAIL: another certificate changed the trust entry description to ${desc}" >&2
+        false
+    fi
+
+    # The holder may still update its own description.
+    secreg_cert_allowed secreg-cma "/1.0/certificates/${fpA}" -X PATCH -d '{"description":"changed-by-a"}'
+    desc="$(curl -k -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/certificates/${fpA}" | jq -r '.metadata.description')"
+    if [ "${desc}" != "changed-by-a" ]; then
+        echo "FAIL: the certificate holder could not update its own description (got ${desc})" >&2
+        false
+    fi
+
+    # GHSA-3c9p-936j-gv99 (residual of GHSA-8r3h-vc36-6xpx): all-projects listings
+    # admitted every default project profile and zone to restricted certificates
+    # whether or not one of their projects inherits them.
+    for cert in secreg-cmn secreg-cmb; do
+        out="$(secreg_cert_get "${cert}" "/1.0/profiles?all-projects=true&recursion=1")"
+        if printf '%s\n' "${out}" | grep -q 'secreg-cmprof\|default-profile'; then
+            echo "FAIL: ${cert} listed the default project profile through all-projects" >&2
+            printf '  got: %s\n' "${out}" >&2
+            false
+        fi
+
+        out="$(secreg_cert_get "${cert}" "/1.0/network-zones?all-projects=true&recursion=1")"
+        if printf '%s\n' "${out}" | grep -q 'secreg-cm.example.net'; then
+            echo "FAIL: ${cert} listed the default project network zone through all-projects" >&2
+            printf '  got: %s\n' "${out}" >&2
+            false
+        fi
+    done
+
+    # A certificate whose project inherits them still gets the default objects.
+    out="$(secreg_cert_get secreg-cma "/1.0/profiles?all-projects=true&recursion=1")"
+    if ! printf '%s\n' "${out}" | grep -q 'default-profile'; then
+        echo "FAIL: the inheriting project lost its default profiles through all-projects" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    out="$(secreg_cert_get secreg-cma "/1.0/network-zones?all-projects=true&recursion=1")"
+    if ! printf '%s\n' "${out}" | grep -q 'secreg-cm.example.net'; then
+        echo "FAIL: the inheriting project lost its default network zones through all-projects" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # The single-object check had the same gap: a default project volume or image
+    # was viewable through any trusted project, including one with its own volumes
+    # and images, which let a restricted client copy the default volume or reuse
+    # the private default image by fingerprint.
+    secreg_cert_forbidden secreg-cmb "/1.0/storage-pools/${poolName}/volumes/custom?project=secreg-cmf" \
+        -X POST -d '{"name":"secreg-cmcopy","source":{"type":"copy","name":"secreg-cmvol","pool":"'"${poolName}"'","project":"default"}}'
+    if incus storage volume show "${poolName}" secreg-cmcopy --project secreg-cmf >/dev/null 2>&1; then
+        echo "FAIL: a restricted client copied a default project volume into a project not inheriting volumes" >&2
+        false
+    fi
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-cmb.crt" --key "${INCUS_CONF}/secreg-cmb.key" \
+        -X POST --data '{"source":{"type":"image","mode":"pull","server":"https://'"${INCUS_ADDR}"'","protocol":"incus","secret":"secreg","fingerprint":"'"${fpImg}"'"}}' \
+        "https://${INCUS_ADDR}/1.0/images?project=secreg-cmf")"
+    op="$(printf '%s' "${out}" | sed -n 's/.*"operation":"\([^"]*\)".*/\1/p')"
+    if [ -n "${op}" ]; then
+        curl -k -s --cert "${INCUS_CONF}/secreg-cmb.crt" --key "${INCUS_CONF}/secreg-cmb.key" "https://${INCUS_ADDR}${op}/wait" >/dev/null
+    fi
+
+    if incus image info "${fpImg}" --project secreg-cmf >/dev/null 2>&1; then
+        echo "FAIL: a restricted client reused the private default project image in a project not inheriting images" >&2
+        incus image delete "${fpImg}" --project secreg-cmf 2>/dev/null || true
+        false
+    fi
+
+    # The pool's used_by list follows the same rule.
+    out="$(secreg_cert_get secreg-cmb "/1.0/storage-pools/${poolName}?project=secreg-cmf")"
+    if printf '%s\n' "${out}" | grep -q 'secreg-cmvol'; then
+        echo "FAIL: the pool used_by list exposed a default project volume to a non-inheriting project" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    out="$(secreg_cert_get secreg-cma "/1.0/storage-pools/${poolName}?project=secreg-cmi")"
+    if ! printf '%s\n' "${out}" | grep -q 'secreg-cmvol'; then
+        echo "FAIL: the pool used_by list lost the inherited default project volume" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    for cert in secreg-cma secreg-cmb secreg-cmn; do
+        incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/${cert}.crt")"
+        rm -f "${INCUS_CONF}/${cert}.crt" "${INCUS_CONF}/${cert}.key"
+    done
+    incus storage volume delete "${poolName}" secreg-cmvol
+    incus network zone delete secreg-cm.example.net
+    incus profile delete secreg-cmprof
+    incus project delete secreg-cmf
+    incus project delete secreg-cmi
+    secreg_assert_alive
+}
+
+test_security_regression_backup_dependent_volume() {
+    ensure_import_testimage
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local poolName work out
+
+    poolName=$(incus profile device get default root pool)
+    work="${INCUS_DIR}/secreg-bdv"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA-hm9p-jjr8-3jp8: an instance backup import created the dependent custom
+    # volumes listed in its index in the effective storage project without checking
+    # the caller may create volumes there. A client restricted to a project that
+    # takes its volumes from default could thus create a volume in default, with
+    # the backup's configuration, while a direct volume creation was refused.
+    incus init testimage secreg-bdv
+    incus storage volume create "${poolName}" secreg-bdvvol
+    incus config device add secreg-bdv data disk pool="${poolName}" source=secreg-bdvvol path=/data dependent=true
+    incus export secreg-bdv "${work}/backup.tar.gz"
+    incus delete secreg-bdv
+    incus storage volume delete "${poolName}" secreg-bdvvol 2>/dev/null || true
+
+    # Not a restricted project, those can't use dependent disks on another project's volumes at all.
+    incus project create secreg-bdvr -c features.storage.volumes=false -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-bdvr
+    secreg_trust_restricted secreg-bdv secreg-bdvr
+
+    secreg_cert_forbidden secreg-bdv "/1.0/storage-pools/${poolName}/volumes/custom?project=secreg-bdvr" \
+        -X POST -d '{"name":"secreg-bdvdirect","type":"custom"}'
+    secreg_cert_forbidden secreg-bdv "/1.0/instances?project=secreg-bdvr" \
+        -X POST -H "Content-Type: application/octet-stream" -H "X-Incus-name: secreg-bdvimp" --data-binary "@${work}/backup.tar.gz"
+    if incus storage volume show "${poolName}" secreg-bdvvol >/dev/null 2>&1; then
+        echo "FAIL: a restricted client created a dependent volume in the default project through a backup import" >&2
+        false
+    fi
+
+    if incus info secreg-bdvimp --project secreg-bdvr >/dev/null 2>&1; then
+        echo "FAIL: the refused backup import still created the instance" >&2
+        false
+    fi
+
+    # An administrator importing into the same project still gets the volume.
+    out="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" -X POST -H "Content-Type: application/octet-stream" -H "X-Incus-name: secreg-bdvimp" \
+        --data-binary "@${work}/backup.tar.gz" "incus/1.0/instances?project=secreg-bdvr")"
+    curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/$(printf '%s\n' "${out}" | jq -r '.metadata.id')/wait" >/dev/null
+    if ! incus storage volume show "${poolName}" secreg-bdvvol >/dev/null 2>&1; then
+        echo "FAIL: the administrator backup import did not create the dependent volume" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus delete secreg-bdvimp --project secreg-bdvr
+    incus storage volume delete "${poolName}" secreg-bdvvol 2>/dev/null || true
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-bdv.crt")"
+    rm -f "${INCUS_CONF}/secreg-bdv.crt" "${INCUS_CONF}/secreg-bdv.key"
+    incus project delete secreg-bdvr
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_live_migration_secret() {
+    # shellcheck disable=SC2039,3043
+    local INCUS_LIVE_DIR stub sock create getop opid
+
+    # GHSA-j5qp-xv8h-whfp (residual of GHSA-h2j8-4crh-vhfc): the strip list for
+    # websocket operation renders covered the control, filesystem and exec secrets
+    # but not the live migration state channel ("criu"), so event and operation
+    # viewers still received that secret. A stub criu on the daemon's PATH is
+    # enough for a container live migration source to be set up.
+    stub="${TEST_DIR}/secreg-criu"
+    mkdir -p "${stub}"
+    printf '#!/bin/sh\nexit 1\n' > "${stub}/criu"
+    chmod +x "${stub}/criu"
+
+    INCUS_LIVE_DIR=$(mktemp -d -p "${TEST_DIR}" XXX)
+    chmod +x "${INCUS_LIVE_DIR}"
+    PATH="${stub}:${PATH}" spawn_incus "${INCUS_LIVE_DIR}" true
+    sock="${INCUS_LIVE_DIR}/unix.socket"
+
+    (
+        set -e
+        # shellcheck disable=SC2030
+        INCUS_DIR="${INCUS_LIVE_DIR}"
+        ensure_import_testimage
+        incus launch testimage secreg-live
+    )
+
+    create="$(curl -s --unix-socket "${sock}" -X POST -d '{"migration":true,"live":true}' incus/1.0/instances/secreg-live)"
+    opid="$(printf '%s\n' "${create}" | jq -r '.metadata.id')"
+    if ! printf '%s\n' "${create}" | jq -e '.metadata.metadata.criu' >/dev/null 2>&1; then
+        echo "FAIL: the live migration create response did not contain the state secret" >&2
+        printf '  got: %s\n' "${create}" >&2
+        false
+    fi
+
+    getop="$(curl -s --unix-socket "${sock}" "incus/1.0/operations/${opid}")"
+    if printf '%s\n' "${getop}" | jq -e '.metadata.metadata | has("criu") or has("control") or has("fs")' | grep -q true; then
+        echo "FAIL: querying the live migration operation leaked a websocket secret" >&2
+        printf '  got: %s\n' "${getop}" >&2
+        false
+    fi
+
+    if ! printf '%s\n' "${getop}" | jq -e '.metadata.class == "websocket"' >/dev/null 2>&1; then
+        echo "FAIL: the operation query did not return the expected operation" >&2
+        printf '  got: %s\n' "${getop}" >&2
+        false
+    fi
+
+    INCUS_DIR="${INCUS_LIVE_DIR}" incus operation delete "${opid}" 2>/dev/null || true
+    INCUS_DIR="${INCUS_LIVE_DIR}" incus delete -f secreg-live
+    kill_incus "${INCUS_LIVE_DIR}"
+    rm -rf "${stub}"
+}
+
+test_security_regression_large_request_bodies() {
+    ensure_import_testimage
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local poolName work body out path
+
+    poolName=$(incus profile device get default root pool)
+    work="${INCUS_DIR}/secreg-lrb"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA-cxqx-x785-5926: endpoints flagged as accepting large (streamed) uploads
+    # also have JSON and symlink branches which buffered the whole body, so a
+    # restricted client could make the daemon allocate memory proportional to an
+    # arbitrarily large request. Those branches now apply the usual 1MiB limit.
+    incus project create secreg-lrb -c features.images=false -c features.profiles=false
+    secreg_trust_restricted secreg-lrb secreg-lrb
+    incus storage volume create "${poolName}" secreg-lrbvol --project secreg-lrb
+
+    head -c 8388608 /dev/zero | tr '\0' A > "${work}/pad"
+    for path in "/1.0/instances?project=secreg-lrb" "/1.0/storage-pools/${poolName}/volumes?project=secreg-lrb" "/1.0/storage-pools/${poolName}/volumes/custom?project=secreg-lrb" "/1.0/storage-pools/${poolName}/buckets?project=secreg-lrb"; do
+        { printf '{"name":"bad name!","description":"'; cat "${work}/pad"; printf '"}'; } > "${work}/body.json"
+        out="$(curl -k -s --cert "${INCUS_CONF}/secreg-lrb.crt" --key "${INCUS_CONF}/secreg-lrb.key" -X POST -H "Content-Type: application/json" \
+            --data-binary "@${work}/body.json" "https://${INCUS_ADDR}${path}" 2>&1 || true)"
+        if ! printf '%s\n' "${out}" | grep -q 'request body too large'; then
+            echo "FAIL: an 8MiB JSON body to ${path} was not refused by the size limit" >&2
+            printf '  got: %s\n' "${out}" >&2
+            false
+        fi
+    done
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-lrb.crt" --key "${INCUS_CONF}/secreg-lrb.key" -X POST \
+        -H "Content-Type: application/octet-stream" -H "X-Incus-type: symlink" -H "X-Incus-write: overwrite" \
+        --data-binary "@${work}/pad" "https://${INCUS_ADDR}/1.0/storage-pools/${poolName}/volumes/custom/secreg-lrbvol/files?project=secreg-lrb&path=/link" 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -q 'Symlink target is too long'; then
+        echo "FAIL: an 8MiB symlink target was not refused" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # A regular symlink still works.
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-lrb.crt" --key "${INCUS_CONF}/secreg-lrb.key" -X POST \
+        -H "Content-Type: application/octet-stream" -H "X-Incus-type: symlink" -H "X-Incus-write: overwrite" \
+        --data-binary "/etc/hostname" "https://${INCUS_ADDR}/1.0/storage-pools/${poolName}/volumes/custom/secreg-lrbvol/files?project=secreg-lrb&path=/link")"
+    if ! printf '%s\n' "${out}" | grep -q '"status_code":200'; then
+        echo "FAIL: a short symlink target was refused" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus storage volume delete "${poolName}" secreg-lrbvol --project secreg-lrb
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-lrb.crt")"
+    rm -f "${INCUS_CONF}/secreg-lrb.crt" "${INCUS_CONF}/secreg-lrb.key"
+    incus project delete secreg-lrb
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_push_migration() {
+    ensure_import_testimage
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local poolName target out msg
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA-chhj-pwx6-9cx3: pull mode migration is refused in restricted projects
+    # as the server would connect to a user-chosen URL, but push mode, where the
+    # request carries the target operation URL and certificate, was not covered
+    # for instances, snapshots or custom volumes.
+    incus project create secreg-push -c restricted=true -c restricted.snapshots=allow -c features.images=false -c features.storage.volumes=true
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-push
+    incus init testimage secreg-pushi --project secreg-push
+    incus snapshot create secreg-pushi snap0 --project secreg-push
+    incus storage volume create "${poolName}" secreg-pushv --project secreg-push
+    secreg_trust_restricted secreg-push secreg-push
+
+    target='{"operation":"https://127.0.0.1:1/1.0/operations/secreg","certificate":"","secrets":{"control":"a","fs":"b"}}'
+    msg="Restricted projects aren't allowed to use push mode migration"
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-push.crt" --key "${INCUS_CONF}/secreg-push.key" -X POST \
+        -d '{"migration":true,"instance_only":true,"target":'"${target}"'}' "https://${INCUS_ADDR}/1.0/instances/secreg-pushi?project=secreg-push")"
+    if ! printf '%s\n' "${out}" | grep -qF "${msg}"; then
+        echo "FAIL: a restricted project could push migrate an instance" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-push.crt" --key "${INCUS_CONF}/secreg-push.key" -X POST \
+        -d '{"migration":true,"target":'"${target}"'}' "https://${INCUS_ADDR}/1.0/instances/secreg-pushi/snapshots/snap0?project=secreg-push")"
+    if ! printf '%s\n' "${out}" | grep -qF "${msg}"; then
+        echo "FAIL: a restricted project could push migrate a snapshot" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-push.crt" --key "${INCUS_CONF}/secreg-push.key" -X POST \
+        -d '{"name":"secreg-pushv","migration":true,"volume_only":true,"target":'"${target}"'}' "https://${INCUS_ADDR}/1.0/storage-pools/${poolName}/volumes/custom/secreg-pushv?project=secreg-push")"
+    if ! printf '%s\n' "${out}" | grep -qF "${msg}"; then
+        echo "FAIL: a restricted project could push migrate a custom volume" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # Sanity: the same request in an unrestricted project is accepted as an
+    # operation (which then fails to reach the closed port), so the refusals above
+    # come from the restriction and not from the request shape.
+    incus project set secreg-push restricted=false
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-push.crt" --key "${INCUS_CONF}/secreg-push.key" -X POST \
+        -d '{"migration":true,"instance_only":true,"target":'"${target}"'}' "https://${INCUS_ADDR}/1.0/instances/secreg-pushi?project=secreg-push")"
+    if ! printf '%s\n' "${out}" | grep -q '"status_code":100'; then
+        echo "FAIL: push migration from an unrestricted project did not start an operation" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/$(printf '%s\n' "${out}" | jq -r '.metadata.id')/wait" >/dev/null
+
+    incus storage volume delete "${poolName}" secreg-pushv --project secreg-push
+    incus delete secreg-pushi --project secreg-push
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-push.crt")"
+    rm -f "${INCUS_CONF}/secreg-push.crt" "${INCUS_CONF}/secreg-push.key"
+    incus project delete secreg-push
+    secreg_assert_alive
+}
+
+# secreg_yaml_add_volume_config FILE KEY VALUE
+# Adds KEY: VALUE to the "volume" section's "config" mapping of a backup
+# metadata file, so the suite can present a backup whose recorded root volume
+# configuration carries an option the project isn't allowed to set.
+secreg_yaml_add_volume_config() {
+    python3 - "${1}" "${2}" "${3}" <<'PYEOF'
+import sys
+
+path, key, value = sys.argv[1], sys.argv[2], sys.argv[3]
+lines = open(path).read().splitlines()
+out = []
+i = 0
+while i < len(lines):
+    line = lines[i]
+    out.append(line)
+    stripped = line.strip()
+    if stripped == "volume:":
+        indent = len(line) - len(line.lstrip())
+        i += 1
+        # Walk the volume section looking for its own config mapping.
+        while i < len(lines):
+            cur = lines[i]
+            curIndent = len(cur) - len(cur.lstrip())
+            if cur.strip() and curIndent <= indent:
+                break
+
+            if cur.strip() in ("config:", "config: {}") and curIndent == indent + 2:
+                out.append(" " * (indent + 2) + "config:")
+                out.append(" " * (indent + 4) + "%s: %s" % (key, value))
+                i += 1
+                break
+
+            out.append(cur)
+            i += 1
+
+        continue
+
+    i += 1
+
+open(path, "w").write("\n".join(out) + "\n")
+PYEOF
+}
+
+test_security_regression_qemu_config_value() {
+    # GHSA-pending: the QEMU config writer emitted every value as a quoted
+    # string with no escaping, and a VM disk device's guest path had no
+    # validator, so a path containing a quote and a line break could add
+    # configuration sections the daemon never generated, bypassing
+    # restricted.virtual-machines.lowlevel. The writer and the disk device
+    # validator now both refuse quotes and line breaks.
+
+    # VM support is required.
+    if [ ! -e /dev/kvm ] || ! command -v qemu-img >/dev/null 2>&1; then
+        return 0
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work poolName devPrefix
+
+    work="${INCUS_DIR}/secreg-qcv"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    poolName=$(incus profile device get default root pool)
+
+    # A minimal VM image is enough: the device config is validated on attach,
+    # well before QEMU is involved.
+    printf 'architecture: x86_64\ncreation_date: 1700000000\nproperties:\n  description: secreg-qcv\n  os: secreg\n' > "${work}/metadata.yaml"
+    tar cf "${work}/meta.tar" -C "${work}" metadata.yaml
+    qemu-img create -f qcow2 "${work}/rootfs.img" 16M >/dev/null 2>&1
+
+    incus image import "${work}/meta.tar" "${work}/rootfs.img" --alias secreg-qcv < /dev/null
+    incus init secreg-qcv secreg-qcvvm --vm < /dev/null
+    incus storage volume create "${poolName}" secreg-qcvvol
+
+    devPrefix='{"devices":{"shared":{"type":"disk","pool":"'"${poolName}"'","source":"secreg-qcvvol","path":'
+
+    # A quote would end the generated quoted value early.
+    secreg_query_reject 'may not contain quotes or line breaks' PATCH /1.0/instances/secreg-qcvvm \
+        "${devPrefix}"'"/data\"x"}}}'
+
+    # A line break would start a new entry.
+    secreg_query_reject 'may not contain quotes or line breaks' PATCH /1.0/instances/secreg-qcvvm \
+        "${devPrefix}"'"/data\nx"}}}'
+
+    # Sanity: the same device with a plain path is accepted, so the refusals
+    # above come from the new check and not from the request shape.
+    secreg_incus query -X PATCH --data "${devPrefix}"'"/data"}}}' /1.0/instances/secreg-qcvvm
+
+    incus delete -f secreg-qcvvm
+    incus storage volume delete "${poolName}" secreg-qcvvol
+    incus image delete secreg-qcv
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_instance_volume_config() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName work msg out err name
+
+    poolName=$(incus profile device get default root pool)
+    work="${INCUS_DIR}/secreg-ivc"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    msg='"block.create_options" cannot be set in a restricted project'
+
+    # GHSA-pending: a restricted project may not set block.create_options, whose
+    # value becomes arguments to the filesystem formatter run as root, but only
+    # custom volumes were checked. The instance root volume configuration reached
+    # the storage driver unchecked, both from the root disk device's initial
+    # values and from an instance backup's recorded volume configuration. The
+    # restriction now covers the instance volume too.
+    incus project create secreg-ivc -c restricted=true -c features.images=false
+
+    # Through the root disk device's initial values, which a project's own
+    # profile may carry. The volume is created by the operation, so the refusal
+    # surfaces there rather than on the request.
+    incus profile device add default root disk pool="${poolName}" path=/ initial.block.create_options="-L secregivc" --project secreg-ivc
+    secreg_expect_fail "${msg}" secreg_incus init --empty secreg-ivci --project secreg-ivc
+    incus profile device remove default root --project secreg-ivc
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-ivc
+
+    # And through the same initial values set directly on a new instance.
+    out="$(secreg_incus query -X POST --data '{"name":"secreg-ivcj","source":{"type":"none"},"devices":{"root":{"type":"disk","path":"/","pool":"'"${poolName}"'","initial.block.create_options":"-L secregivc"}}}' "/1.0/instances?project=secreg-ivc")"
+    err="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/$(printf '%s\n' "${out}" | jq -r '.id')/wait" | jq -r '.metadata.err')"
+    if ! printf '%s\n' "${err}" | grep -qF "${msg}"; then
+        echo "FAIL: a restricted project set the option through a new instance's root disk" >&2
+        printf '  got: %s\n' "${err}" >&2
+        false
+    fi
+
+    for name in secreg-ivci secreg-ivcj; do
+        if incus info "${name}" --project secreg-ivc >/dev/null 2>&1; then
+            echo "FAIL: the refused instance ${name} was still created" >&2
+            false
+        fi
+    done
+
+    # Through an instance backup's recorded root volume configuration.
+    incus init testimage secreg-ivcsrc
+    incus export secreg-ivcsrc "${work}/backup.tar.gz"
+    incus delete secreg-ivcsrc
+
+    mkdir -p "${work}/x"
+    tar xzf "${work}/backup.tar.gz" -C "${work}/x"
+    for f in "${work}/x/backup/index.yaml" "${work}/x/backup/container/backup.yaml"; do
+        if [ -e "${f}" ]; then
+            secreg_yaml_add_volume_config "${f}" "block.create_options" "-L secregivc"
+        fi
+    done
+
+    if ! grep -q 'block.create_options' "${work}/x/backup/index.yaml"; then
+        echo "FAIL: the test could not place the option in the backup metadata" >&2
+        false
+    fi
+
+    tar czf "${work}/tampered.tar.gz" -C "${work}/x" backup
+    secreg_import_reject "${msg}" "${work}/tampered.tar.gz" --project secreg-ivc
+
+    # Sanity: the unmodified backup imports into the same project, so the
+    # refusal above is the option and not the import path.
+    secreg_incus import "${work}/backup.tar.gz" --project secreg-ivc
+    incus delete secreg-ivcsrc --project secreg-ivc
+
+    incus project delete secreg-ivc
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_migration_message_size() {
+    ensure_import_testimage
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local out opID control fs wsURL err
+
+    # GHSA-pending: incoming migration websockets had no bound on a protocol
+    # message, and the protocol read each one fully into memory, so the peer
+    # could make the receiving daemon allocate as much as it liked. A protocol
+    # maximum is now enforced for every caller. The limit lives in the protocol
+    # rather than on the websocket, as the filesystem connection legitimately
+    # carries a large stream.
+    (
+        cd secreg-ws || return
+        go build -tags netgo -buildvcs=false ./...
+    )
+
+    # A push-mode receive: the daemon waits for the peer to connect with the
+    # secrets it hands out, so the suite can act as that peer.
+    out="$(secreg_incus query -X POST --data "{\"name\":\"secreg-wsmig\",\"architecture\":\"$(uname -m)\",\"source\":{\"type\":\"migration\",\"mode\":\"push\"}}" /1.0/instances)"
+    opID="$(printf '%s\n' "${out}" | jq -r '.id')"
+    control="$(printf '%s\n' "${out}" | jq -r '.metadata.control')"
+    fs="$(printf '%s\n' "${out}" | jq -r '.metadata.fs')"
+    wsURL="wss://${INCUS_ADDR}/1.0/operations/${opID}/websocket"
+
+    if [ "${control}" = "null" ] || [ "${fs}" = "null" ]; then
+        echo "FAIL: the push migration operation did not return its secrets" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # One message past the protocol maximum.
+    secreg-ws/secreg-ws "${wsURL}" $((33 * 1024 * 1024)) "${control}" "${fs}" || true
+    err="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/${opID}/wait" | jq -r '.metadata.err')"
+    if ! printf '%s\n' "${err}" | grep -qF "exceeds the maximum size"; then
+        echo "FAIL: an oversized migration message was not refused" >&2
+        printf '  got: %s\n' "${err}" >&2
+        false
+    fi
+
+    incus delete -f secreg-wsmig 2>/dev/null || true
+
+    # Sanity: a small message gets past the bound and fails later in the
+    # protocol, so the refusal above is the size and not the connection.
+    out="$(secreg_incus query -X POST --data "{\"name\":\"secreg-wsmig\",\"architecture\":\"$(uname -m)\",\"source\":{\"type\":\"migration\",\"mode\":\"push\"}}" /1.0/instances)"
+    opID="$(printf '%s\n' "${out}" | jq -r '.id')"
+    control="$(printf '%s\n' "${out}" | jq -r '.metadata.control')"
+    fs="$(printf '%s\n' "${out}" | jq -r '.metadata.fs')"
+    wsURL="wss://${INCUS_ADDR}/1.0/operations/${opID}/websocket"
+
+    secreg-ws/secreg-ws "${wsURL}" 16 "${control}" "${fs}" || true
+    err="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/${opID}/wait" | jq -r '.metadata.err')"
+    if printf '%s\n' "${err}" | grep -qF "exceeds the maximum size"; then
+        echo "FAIL: a small migration message was refused as oversized" >&2
+        printf '  got: %s\n' "${err}" >&2
+        false
+    fi
+
+    incus delete -f secreg-wsmig 2>/dev/null || true
+    rm -f secreg-ws/secreg-ws
+    secreg_assert_alive
+}
+
+secreg_tpm_devnum() {
+    # Print the device numbers of a device node as sysfs reports them.
+    # shellcheck disable=SC2039,3043
+    local majorHex minorHex
+
+    majorHex=$(stat -c '%t' "$1")
+    minorHex=$(stat -c '%T' "$1")
+    printf '%d:%d\n' "0x${majorHex}" "0x${minorHex}"
+}
+
+secreg_tpm_check_nodes() {
+    # Compare the instance's TPM nodes against sysfs for the index swtpm reported.
+    # shellcheck disable=SC2039,3043
+    local index rawNode rmNode
+
+    index=$(sed -n 's|^New TPM device: /dev/tpm\([0-9]*\) .*|\1|p' "${INCUS_DIR}/logs/secreg-tpm/tpm.vtpm.log")
+    [ -n "${index}" ] || { echo "FAIL: swtpm did not report a TPM device"; return 1; }
+    [ "${index}" = "$1" ] || { echo "FAIL: expected TPM index $1, swtpm reported ${index}"; return 1; }
+
+    rawNode=$(secreg_tpm_devnum "${INCUS_DIR}/devices/secreg-tpm/unix.vtpm.dev-tpm0")
+    rmNode=$(secreg_tpm_devnum "${INCUS_DIR}/devices/secreg-tpm/unix.vtpm.dev-tpmrm0")
+
+    if [ "${rawNode}" != "$(cat "/sys/class/tpm/tpm${index}/dev")" ]; then
+        echo "FAIL: raw TPM node ${rawNode} does not match tpm${index}"
+        return 1
+    fi
+
+    if [ "${rmNode}" != "$(cat "/sys/class/tpmrm/tpmrm${index}/dev")" ]; then
+        echo "FAIL: TPM resource manager node ${rmNode} does not match tpmrm${index}"
+        return 1
+    fi
+}
+
+test_security_regression_tpm_device_numbers() {
+    # GHSA-pending: the container TPM device computed the resource manager
+    # node from the raw device numbers with a wrong minor constant and the
+    # raw major. The node for TPM index 0 was unusable, and the node for TPM
+    # index 244 was the resource manager of TPM index 0, which may belong to
+    # the host or to another instance. Both nodes now come from sysfs.
+
+    # swtpm and the vtpm proxy module are required.
+    if ! command -v swtpm >/dev/null 2>&1; then
+        return 0
+    fi
+
+    if [ ! -e /dev/vtpmx ] && ! modprobe tpm_vtpm_proxy >/dev/null 2>&1; then
+        return 0
+    fi
+
+    # Other TPMs would make the index allocation below unpredictable.
+    if [ -n "$(ls -A /sys/class/tpm 2>/dev/null)" ]; then
+        return 0
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work pids i
+
+    work="${INCUS_DIR}/secreg-tpm"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    ensure_import_testimage
+    incus init testimage secreg-tpm
+    incus config device add secreg-tpm vtpm tpm path=/dev/tpm0 pathrm=/dev/tpmrm0
+
+    # Index 0 uses the legacy misc device numbers for the raw node.
+    incus start secreg-tpm
+    secreg_tpm_check_nodes 0
+    incus stop -f secreg-tpm
+
+    # Occupy indices 0 to 243 with bare proxies standing in for other TPMs.
+    pids=""
+    for i in $(seq 0 243); do
+        mkdir -p "${work}/${i}"
+        swtpm chardev --tpm2 --tpmstate "dir=${work}/${i}" --vtpm-proxy >/dev/null 2>&1 &
+        pids="${pids} $!"
+    done
+
+    for i in $(seq 1 60); do
+        [ -e /sys/class/tpm/tpm243 ] && break
+        sleep 0.5
+    done
+
+    # The instance now gets index 244 and must not be handed tpmrm0.
+    incus start secreg-tpm
+    secreg_tpm_check_nodes 244
+    incus delete -f secreg-tpm
+
+    # shellcheck disable=SC2086
+    kill ${pids}
+    # shellcheck disable=SC2086
+    wait ${pids} 2>/dev/null || true
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_bridged_nic_routes() {
+    # shellcheck disable=SC2039,3043
+    local brName msg key
+
+    brName="secregrt$$"
+    msg="not allowed in project"
+
+    # GHSA-cwm9-v375-rgvv: the route keys of a bridged NIC are installed in the
+    # host's routing table, but nothing compared them with the project's
+    # restrictions, so a restricted project could point any prefix on the host
+    # at one of its instances. They must now fall within the subnets the
+    # project lists for that network in restricted.networks.subnets.
+    incus network create "${brName}" ipv4.address=10.239.47.1/24 ipv4.nat=false ipv4.routes=10.239.48.0/24 ipv6.address=fd42:4a7:239::1/64 ipv6.nat=false ipv6.routes=fd42:4a7:240::/64
+    incus project create secreg-rt -c restricted=true -c features.images=false -c restricted.networks.access="${brName}"
+    incus profile device add default root disk pool="$(incus profile device get default root pool)" path=/ --project secreg-rt
+    incus init --empty secreg-rt1 --project secreg-rt
+
+    # Without any subnet listed for the network, no host-side route is allowed.
+    for key in ipv4.routes=198.51.100.0/24 ipv6.routes=2001:db8:1::/64 ipv4.routes.external=198.51.100.0/24 ipv6.routes.external=2001:db8:1::/64; do
+        secreg_expect_fail "${msg}" incus config device add secreg-rt1 eth0 nic network="${brName}" "${key}" --project secreg-rt
+    done
+
+    # A new instance can't carry such a route either.
+    secreg_expect_fail "${msg}" incus init --empty secreg-rt2 --project secreg-rt --network "${brName}" -d eth0,ipv4.routes=198.51.100.0/24
+
+    # With subnets listed, routes within them are accepted and others still refused.
+    incus project set secreg-rt restricted.networks.subnets="${brName}:10.239.48.0/24,${brName}:fd42:4a7:240::/64"
+    secreg_expect_fail "${msg}" incus config device add secreg-rt1 eth0 nic network="${brName}" ipv4.routes=10.239.48.0/25,198.51.100.0/24 --project secreg-rt
+    secreg_expect_fail "${msg}" incus config device add secreg-rt1 eth0 nic network="${brName}" ipv6.routes=fd42:4a7:241::/64 --project secreg-rt
+    incus config device add secreg-rt1 eth0 nic network="${brName}" ipv4.routes=10.239.48.0/25 ipv6.routes=fd42:4a7:240::/72 --project secreg-rt
+
+    # An existing device can't be moved outside of them.
+    secreg_expect_fail "${msg}" incus config device set secreg-rt1 eth0 ipv4.routes=198.51.100.0/24 --project secreg-rt
+
+    incus delete secreg-rt1 --project secreg-rt
+    incus project delete secreg-rt
+    incus network delete "${brName}"
+}
+
+test_security_regression_volume_snapshot_names() {
+    # shellcheck disable=SC2039,3043
+    local pool out opID control fs wsURL err name
+
+    pool="$(incus profile device get default root pool)"
+
+    # GHSA-hfwr-h8hx-pw2g: the snapshot names of a custom volume received
+    # through migration come from the source and were used as path segments
+    # without validation, letting a malicious source create snapshots outside of
+    # the storage pool. They must now be valid names.
+    (
+        cd secreg-ws || return
+        go build -tags netgo -buildvcs=false ./...
+    )
+
+    # A push-mode receive: the daemon waits for the peer to connect with the
+    # secrets it hands out, so the suite can act as the source. The second name
+    # is a sanity check: a valid one gets past the validation and fails later in
+    # the protocol, so the refusal of the first is the name itself.
+    for name in ../secreg-escape snap0; do
+        out="$(secreg_incus query -X POST --data "{\"name\":\"secreg-snapvol\",\"type\":\"custom\",\"content_type\":\"filesystem\",\"source\":{\"type\":\"migration\",\"mode\":\"push\"}}" "/1.0/storage-pools/${pool}/volumes/custom")"
+        opID="$(printf '%s\n' "${out}" | jq -r '.id')"
+        control="$(printf '%s\n' "${out}" | jq -r '.metadata.control')"
+        fs="$(printf '%s\n' "${out}" | jq -r '.metadata.fs')"
+        wsURL="wss://${INCUS_ADDR}/1.0/operations/${opID}/websocket"
+
+        if [ "${control}" = "null" ] || [ "${fs}" = "null" ]; then
+            echo "FAIL: the push migration operation did not return its secrets" >&2
+            printf '  got: %s\n' "${out}" >&2
+            false
+        fi
+
+        secreg-ws/secreg-ws "${wsURL}" "offer=${name}" "${control}" "${fs}" || true
+        err="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/${opID}/wait" | jq -r '.metadata.err')"
+        incus storage volume delete "${pool}" secreg-snapvol 2>/dev/null || true
+
+        if [ "${name}" = "snap0" ]; then
+            if printf '%s\n' "${err}" | grep -qF "Invalid snapshot name"; then
+                echo "FAIL: a valid snapshot name was refused" >&2
+                printf '  got: %s\n' "${err}" >&2
+                false
+            fi
+
+            continue
+        fi
+
+        if ! printf '%s\n' "${err}" | grep -qF "Invalid snapshot name"; then
+            echo "FAIL: a snapshot name escaping the volume was not refused" >&2
+            printf '  got: %s\n' "${err}" >&2
+            false
+        fi
+    done
+
+    rm -f secreg-ws/secreg-ws
+    secreg_assert_alive
+}
+
+test_security_regression_metrics_labels() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local out
+
+    # GHSA-25w7-6vhq-9xqg: label values such as interface names and mount points
+    # are controlled by the guest and were written as is, letting a guest inject
+    # labels or break the whole metrics output. They must now be escaped.
+    incus launch testimage secreg-met < /dev/null
+    incus exec secreg-met -- ip link set eth0 down
+    secreg_incus exec secreg-met -- ip link set eth0 name 'x",a="b'
+
+    out="$(incus query "/1.0/metrics?project=default")"
+    incus delete -f secreg-met
+
+    if printf '%s\n' "${out}" | grep -qF 'device="x",a="b"'; then
+        echo "FAIL: an interface name injected a label into the metrics" >&2
+        false
+    fi
+
+    if ! printf '%s\n' "${out}" | grep -qF 'device="x\",a=\"b",name="secreg-met"'; then
+        echo "FAIL: the interface name is missing from the metrics or isn't escaped" >&2
+        printf '%s\n' "${out}" | grep -F 'secreg-met' | grep -F 'incus_network_receive_bytes_total' >&2 || true
+        false
+    fi
+}
+
+test_security_regression_restricted_snapshots() {
+    ensure_import_testimage
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local msg work
+
+    msg="doesn't allow for snapshot creation"
+    work="${INCUS_DIR}/secreg-snap"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA-m976-4gjw-7vhp: restricted.snapshots=block was only checked when
+    # creating a snapshot directly, so copying, migrating or importing an
+    # instance with snapshots into the project still created them.
+    # The source carries its own root disk and no profile, so nothing else in
+    # the restricted project gets in the way.
+    incus project create secreg-snap -c restricted=true -c restricted.snapshots=block
+    incus init testimage secreg-snapsrc --no-profiles -s "$(incus profile device get default root pool)" < /dev/null
+    incus snapshot create secreg-snapsrc snap0
+    incus export secreg-snapsrc "${work}/full.tar.gz"
+    incus export secreg-snapsrc "${work}/only.tar.gz" --instance-only
+
+    # A restricted project can only be the target of a migration in relay mode.
+    secreg_expect_fail "${msg}" incus copy secreg-snapsrc secreg-snap1 --target-project secreg-snap
+    secreg_expect_fail "${msg}" incus copy secreg-snapsrc localhost:secreg-snap2 --target-project secreg-snap --mode relay
+    secreg_expect_fail "${msg}" incus import "${work}/full.tar.gz" secreg-snap3 --project secreg-snap
+
+    if [ -n "$(incus list --project secreg-snap --format csv --columns n)" ]; then
+        echo "FAIL: a refused instance was left behind in the restricted project" >&2
+        incus list --project secreg-snap >&2
+        false
+    fi
+
+    # Sanity: the same three work without the snapshots.
+    incus copy secreg-snapsrc secreg-snap1 --target-project secreg-snap --instance-only
+    incus copy secreg-snapsrc localhost:secreg-snap2 --target-project secreg-snap --instance-only --mode relay
+    incus import "${work}/only.tar.gz" secreg-snap3 --project secreg-snap
+
+    incus delete secreg-snap1 secreg-snap2 secreg-snap3 --project secreg-snap
+    incus delete secreg-snapsrc
+    incus project delete secreg-snap
+    rm -rf "${work}"
+}
+
+test_security_regression_block_file_symlink() {
+    if [ ! -e /dev/kvm ] || ! command -v "qemu-system-$(uname -m)" > /dev/null 2>&1; then
+        echo "==> SKIP: QEMU and KVM needed to create virtual machines"
+        export TEST_UNMET_REQUIREMENT="QEMU and KVM needed to create virtual machines"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work out
+
+    work="${INCUS_DIR}/secreg-blk"
+    rm -rf "${work}"
+    mkdir -p "${work}/backup"
+
+    # GHSA-f886-r3x9-fp2r: on a storage driver keeping a VM's block file inside
+    # its config volume, the files of an image or backup are unpacked next to
+    # it first and could replace it with a symlink, through which the block data
+    # was then written to a host path of the image's or backup's choosing. The
+    # VMs are only created, never started, so a tiny empty disk is enough.
+    incus storage create secreg-blk dir
+    printf 'secreg\n' > "${work}/victim"
+    printf 'architecture: %s\ncreation_date: 1700000000\nproperties:\n  description: secreg-f886\n  os: secreg\n' "$(uname -m)" > "${work}/metadata.yaml"
+    qemu-img create -f qcow2 "${work}/rootfs.img" 16M >/dev/null 2>&1
+
+    # An image shipping root.img as a symlink.
+    ln -s "${work}/victim" "${work}/root.img"
+    tar cf "${work}/evil-meta.tar" -C "${work}" metadata.yaml root.img
+    incus image import "${work}/evil-meta.tar" "${work}/rootfs.img" --alias secreg-blk-evil < /dev/null
+    out="$(incus init secreg-blk-evil secreg-blkvm --vm -s secreg-blk -d root,size=16MiB < /dev/null 2>&1 || true)"
+    incus delete -f secreg-blkvm 2>/dev/null || true
+    incus image delete secreg-blk-evil
+
+    if ! printf '%s\n' "${out}" | grep -qF "isn't a regular file"; then
+        echo "FAIL: an image replacing the VM block file with a symlink was not rejected" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # A backup doing the same.
+    tar cf "${work}/meta.tar" -C "${work}" metadata.yaml
+    incus image import "${work}/meta.tar" "${work}/rootfs.img" --alias secreg-blk < /dev/null
+    incus init secreg-blk secreg-blkvm --vm -s secreg-blk -d root,size=16MiB < /dev/null
+    incus export secreg-blkvm "${work}/backup.tar" --instance-only --compression none
+    incus delete secreg-blkvm
+    incus image delete secreg-blk
+
+    tar xf "${work}/backup.tar" -C "${work}/backup"
+    ln -s "${work}/victim" "${work}/backup/backup/virtual-machine/root.img"
+    tar cf "${work}/evil-backup.tar" -C "${work}/backup" backup
+    out="$(incus import "${work}/evil-backup.tar" secreg-blkvm 2>&1 || true)"
+    incus delete -f secreg-blkvm 2>/dev/null || true
+
+    if ! printf '%s\n' "${out}" | grep -qF "isn't a regular file"; then
+        echo "FAIL: a backup replacing the VM block file with a symlink was not rejected" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # Neither went through the symlink.
+    if [ "$(cat "${work}/victim")" != "secreg" ]; then
+        echo "FAIL: the file targeted by the symlink was overwritten" >&2
+        false
+    fi
+
+    incus storage delete secreg-blk
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_device_cgroup() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local out
+
+    # GHSA-f886-r3x9-fp2r: only privileged containers had a devices cgroup, so
+    # an unprivileged one could open any device node that made its way into its
+    # root filesystem, for example through an image or a backup. The node here
+    # is /dev/kmsg, which isn't part of the devices a container is allowed.
+    incus launch testimage secreg-dev < /dev/null
+    mknod -m 0666 "${INCUS_DIR}/containers/secreg-dev/rootfs/secreg-kmsg" c 1 11
+    out="$(incus exec secreg-dev -- sh -c ': > /secreg-kmsg' 2>&1 || true)"
+
+    # Sanity: the devices a container is allowed still work.
+    incus exec secreg-dev -- sh -c ': > /dev/null'
+    incus delete -f secreg-dev
+
+    if ! printf '%s\n' "${out}" | grep -qF "Operation not permitted"; then
+        echo "FAIL: an unprivileged container could open a device node outside of its allowed devices" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+}
+
+# secreg_a01_cert_status NAME PATH [CURL ARGS...]
+# Prints the HTTP status of a request made with the NAME certificate.
+secreg_a01_cert_status() {
+    # shellcheck disable=SC2039,3043
+    local cert path
+    cert="${1}"
+    path="${2}"
+    shift 2
+
+    curl -k -s -o /dev/null -w '%{http_code}' --cert "${INCUS_CONF}/${cert}.crt" --key "${INCUS_CONF}/${cert}.key" "$@" "https://${INCUS_ADDR}${path}"
+}
+
+# secreg_a01_bearer_auth TOKEN
+# Prints how the daemon classifies a request carrying TOKEN as its bearer token.
+secreg_a01_bearer_auth() {
+    curl -k -s -H "Authorization: Bearer ${1}" "https://${INCUS_ADDR}/1.0" | jq -r '.metadata.auth'
+}
+
+test_security_regression_cert_project_rewrite() {
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local fp projects status
+
+    incus project create secreg-cpa
+    incus project create secreg-cpb
+    secreg_trust_restricted secreg-cpr secreg-cpa
+    fp="$(cert_fingerprint "${INCUS_CONF}/secreg-cpr.crt")"
+
+    # GHSA pending: a restricted client updating its own trust entry could
+    # replace the list of projects it is confined to, as long as the new list
+    # was as long as the old one, and so move itself into any project.
+    secreg_a01_cert_status secreg-cpr "/1.0/certificates/${fp}" -X PATCH -d '{"projects":["secreg-cpb"]}' > /dev/null
+    projects="$(curl -k -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/certificates/${fp}" | jq -r '.metadata.projects | join(",")')"
+    if [ "${projects}" != "secreg-cpa" ]; then
+        echo "FAIL: a restricted client changed its own project list to ${projects}" >&2
+        false
+    fi
+
+    status="$(secreg_a01_cert_status secreg-cpr "/1.0/projects/secreg-cpb")"
+    if [ "${status}" != "403" ]; then
+        echo "FAIL: a restricted client reached a project it isn't confined to (HTTP ${status})" >&2
+        false
+    fi
+
+    # The client still reaches its own project.
+    status="$(secreg_a01_cert_status secreg-cpr "/1.0/projects/secreg-cpa")"
+    if [ "${status}" != "200" ]; then
+        echo "FAIL: a restricted client lost access to its own project (HTTP ${status})" >&2
+        false
+    fi
+
+    incus config trust remove "${fp}"
+    rm -f "${INCUS_CONF}/secreg-cpr.crt" "${INCUS_CONF}/secreg-cpr.key"
+    incus project delete secreg-cpb
+    incus project delete secreg-cpa
+}
+
+test_security_regression_cert_deleted_project() {
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local fp status
+
+    incus project create secreg-cdp
+    incus project create secreg-cdk
+    secreg_trust_restricted secreg-cdr secreg-cdp,secreg-cdk
+    fp="$(cert_fingerprint "${INCUS_CONF}/secreg-cdr.crt")"
+
+    status="$(secreg_a01_cert_status secreg-cdr "/1.0/projects/secreg-cdp")"
+    if [ "${status}" != "200" ]; then
+        echo "FAIL: a restricted client can't reach its own project (HTTP ${status})" >&2
+        false
+    fi
+
+    # GHSA pending: deleting a project left its name in the daemon's view of
+    # the certificates confined to it, so a new project created under the same
+    # name was open to the clients of the old one.
+    incus project delete secreg-cdp
+    incus project create secreg-cdp
+
+    status="$(secreg_a01_cert_status secreg-cdr "/1.0/projects/secreg-cdp")"
+    if [ "${status}" != "403" ]; then
+        echo "FAIL: a restricted client reached a project recreated under a deleted project's name (HTTP ${status})" >&2
+        false
+    fi
+
+    # The other project of the certificate is unaffected.
+    status="$(secreg_a01_cert_status secreg-cdr "/1.0/projects/secreg-cdk")"
+    if [ "${status}" != "200" ]; then
+        echo "FAIL: a restricted client lost access to its remaining project (HTTP ${status})" >&2
+        false
+    fi
+
+    # The same goes for a renamed project.
+    incus project rename secreg-cdk secreg-cdn
+    incus project create secreg-cdk
+
+    status="$(secreg_a01_cert_status secreg-cdr "/1.0/projects/secreg-cdk")"
+    if [ "${status}" != "403" ]; then
+        echo "FAIL: a restricted client reached a project created under a renamed project's old name (HTTP ${status})" >&2
+        false
+    fi
+
+    status="$(secreg_a01_cert_status secreg-cdr "/1.0/projects/secreg-cdn")"
+    if [ "${status}" != "200" ]; then
+        echo "FAIL: a restricted client lost access to its renamed project (HTTP ${status})" >&2
+        false
+    fi
+
+    incus config trust remove "${fp}"
+    rm -f "${INCUS_CONF}/secreg-cdr.crt" "${INCUS_CONF}/secreg-cdr.key"
+    incus project delete secreg-cdk
+    incus project delete secreg-cdn
+    incus project delete secreg-cdp
+}
+
+test_security_regression_oidc_token_binding() {
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local access auth
+
+    spawn_oidc
+    incus config set "oidc.issuer=http://127.0.0.1:$(cat "${TEST_DIR}/oidc.port")/"
+    incus config set "oidc.client.id=device"
+    set_oidc secreg-oidc-user
+
+    BROWSER=curl incus remote add --accept-certificate secreg-oidc "${INCUS_ADDR}" --auth-type oidc
+    [ "$(incus info secreg-oidc: | grep ^auth_user_name | sed "s/.*: //g")" = "secreg-oidc-user" ]
+    access="$(jq -r '.access_token' "${INCUS_CONF}/oidctokens/secreg-oidc.json")"
+
+    # The access token issued for our client authenticates.
+    auth="$(secreg_a01_bearer_auth "${access}")"
+    if [ "${auth}" != "trusted" ]; then
+        echo "FAIL: the access token of the configured client was not accepted (${auth})" >&2
+        false
+    fi
+
+    # GHSA pending: without oidc.audience, any access token signed by the
+    # issuer was accepted, including those issued to other clients.
+    incus config set "oidc.client.id=device-opaque"
+    auth="$(secreg_a01_bearer_auth "${access}")"
+    if [ "${auth}" = "trusted" ]; then
+        echo "FAIL: an access token issued to another client of the same issuer was accepted" >&2
+        false
+    fi
+
+    incus remote remove secreg-oidc
+    kill_oidc
+    incus config unset oidc.issuer
+    incus config unset oidc.client.id
+}
+
+test_security_regression_volume_content_type() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName out
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: the file, SFTP and NBD endpoints of a custom volume didn't
+    # check the volume's content type, and a refresh could turn a block volume
+    # into a filesystem one. Either way the volume's own block file ended up
+    # treated as content, so a later use of the volume as a disk went through
+    # whatever had replaced it.
+    incus storage volume create "${poolName}" secreg-ctblk --type=block size=8MiB
+    incus storage volume create "${poolName}" secreg-ctfs
+
+    # File access to a block volume.
+    out="$(secreg_incus query "/1.0/storage-pools/${poolName}/volumes/custom/secreg-ctblk/files?path=/" 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -qF "Only filesystem volumes support file access"; then
+        echo "FAIL: file access to a block custom volume was not refused" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # Filesystem volumes keep working.
+    printf 'secreg\n' | incus storage volume file push - "${poolName}" secreg-ctfs/marker
+    [ "$(incus storage volume file pull "${poolName}" secreg-ctfs/marker -)" = "secreg" ]
+
+    # Refresh of a block volume from a filesystem one.
+    out="$(incus storage volume copy "${poolName}/secreg-ctfs" "${poolName}/secreg-ctblk" --refresh 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -qF "cannot be refreshed from a volume of content type"; then
+        echo "FAIL: a block custom volume was refreshed from a filesystem volume" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    if [ "$(incus storage volume get "${poolName}" secreg-ctblk --property content_type)" != "block" ]; then
+        echo "FAIL: the refresh target is no longer a block volume" >&2
+        false
+    fi
+
+    incus storage volume delete "${poolName}" secreg-ctblk
+    incus storage volume delete "${poolName}" secreg-ctfs
+    secreg_assert_alive
+}
+
+test_security_regression_split_image_rootfs() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local work out
+
+    work="${INCUS_DIR}/secreg-sir"
+    rm -rf "${work}"
+    mkdir -p "${work}/meta/rootfs" "${work}/root/bin" "${work}/victim"
+
+    # GHSA pending: the metadata tarball of a split image is unpacked before
+    # the root filesystem, so it could ship symlinks under "rootfs" and have
+    # parts of the root filesystem unpacked into host directories of its choosing.
+    printf 'architecture: %s\ncreation_date: 1700000000\nproperties:\n  description: secreg-sir\n  os: secreg\n' "$(uname -m)" > "${work}/meta/metadata.yaml"
+    ln -s "${work}/victim" "${work}/meta/rootfs/bin"
+    tar cf "${work}/meta.tar" -C "${work}/meta" metadata.yaml rootfs
+
+    printf 'secreg\n' > "${work}/root/bin/planted"
+    tar cf "${work}/rootfs.tar" -C "${work}/root" bin/planted
+
+    incus image import "${work}/meta.tar" "${work}/rootfs.tar" --alias secreg-sir
+    out="$(incus init secreg-sir secreg-sirc 2>&1 || true)"
+    incus delete -f secreg-sirc 2>/dev/null || true
+    incus image delete secreg-sir
+
+    if [ -e "${work}/victim/bin/planted" ]; then
+        echo "FAIL: the root filesystem of a split image was unpacked through a symlink" >&2
+        rm -rf "${work}"
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    if ! printf '%s\n' "${out}" | grep -qF "Image metadata tarball contains rootfs content"; then
+        echo "FAIL: a split image shipping rootfs in its metadata tarball was not rejected" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_device_paths() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: device paths inside the instance could hold ".." components,
+    # placing the mount point or device node outside of the instance's root.
+    incus init testimage secreg-dp
+    incus storage volume create "${poolName}" secreg-dpvol
+
+    secreg_expect_fail 'Path may not contain ".." components' \
+        incus config device add secreg-dp data disk pool="${poolName}" source=secreg-dpvol path=mnt/../../../../secreg-escape
+
+    # Plain paths still work.
+    incus config device add secreg-dp data disk pool="${poolName}" source=secreg-dpvol path=/mnt/data
+    incus config device remove secreg-dp data
+
+    incus delete -f secreg-dp
+    incus storage volume delete "${poolName}" secreg-dpvol
+    secreg_assert_alive
+}
+
+test_security_regression_restricted_idmap_root() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: restricted.idmap.uid/gid limit which host IDs raw.idmap may
+    # use but not what they map to, so an allowed host user could be mapped onto
+    # the container's root and own the instance's files on the host.
+    incus project create secreg-dpr -c restricted=true -c features.images=false \
+        -c restricted.idmap.uid=1000 -c restricted.idmap.gid=1000
+    incus profile device add default root disk path=/ pool="${poolName}" --project secreg-dpr
+    incus init testimage secreg-dpc --project secreg-dpr
+
+    secreg_expect_fail 'Use of low-level "raw.idmap" element' \
+        incus config set secreg-dpc raw.idmap "uid 1000 0" --project secreg-dpr
+    secreg_expect_fail 'Use of low-level "raw.idmap" element' \
+        incus config set secreg-dpc raw.idmap "gid 1000 0" --project secreg-dpr
+
+    # Mapping onto an unprivileged ID is still allowed.
+    incus config set secreg-dpc raw.idmap "uid 1000 1000" --project secreg-dpr
+
+    incus delete -f secreg-dpc --project secreg-dpr
+    incus project delete secreg-dpr
+    secreg_assert_alive
+}
+
+test_security_regression_vm_image_backing_file() {
+    if [ ! -e /dev/kvm ] || ! command -v "qemu-system-$(uname -m)" > /dev/null 2>&1; then
+        echo "==> SKIP: QEMU and KVM needed to create virtual machines"
+        export TEST_UNMET_REQUIREMENT="QEMU and KVM needed to create virtual machines"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work out
+
+    work="${INCUS_DIR}/secreg-vbf"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA pending: a VM image in QCOW2 format could name a backing file, which
+    # was followed when the image got converted into the instance's disk, copying
+    # any host file or block device into a disk the guest can read. The VM is
+    # only created, never started.
+    incus storage create secreg-vbf dir
+    printf 'secreg-host-secret\n' > "${work}/victim"
+    truncate -s 1M "${work}/victim"
+    printf 'architecture: %s\ncreation_date: 1700000000\nproperties:\n  description: secreg-vbf\n  os: secreg\n' "$(uname -m)" > "${work}/metadata.yaml"
+    qemu-img create -f qcow2 -b "${work}/victim" -F raw "${work}/rootfs.img" >/dev/null 2>&1
+    tar cf "${work}/meta.tar" -C "${work}" metadata.yaml
+
+    incus image import "${work}/meta.tar" "${work}/rootfs.img" --alias secreg-vbf < /dev/null
+    out="$(incus init secreg-vbf secreg-vbfvm --vm -s secreg-vbf -d root,size=16MiB < /dev/null 2>&1 || true)"
+
+    if grep -qsF "secreg-host-secret" "${INCUS_DIR}/storage-pools/secreg-vbf/virtual-machines/secreg-vbfvm/root.img"; then
+        echo "FAIL: the backing file of a VM image was copied into the instance's disk" >&2
+        incus delete -f secreg-vbfvm 2>/dev/null || true
+        incus image delete secreg-vbf
+        false
+    fi
+
+    incus delete -f secreg-vbfvm 2>/dev/null || true
+    incus image delete secreg-vbf
+
+    if ! printf '%s\n' "${out}" | grep -qF "Image refers to a backing file or to an external data file"; then
+        echo "FAIL: a VM image with a backing file was not rejected" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus storage delete secreg-vbf
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_liblxc_config_file() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local work marker poolName
+
+    poolName=$(incus profile device get default root pool)
+    work="${INCUS_DIR}/secreg-llc"
+    marker="${INCUS_DIR}/secreg-llc-marker"
+    rm -rf "${work}" "${marker}"
+    mkdir -p "${work}/image"
+
+    # GHSA pending: liblxc loads <lxcpath>/<name>/config by itself and that
+    # directory is the instance's volume, so an image with a top-level "config"
+    # file had it applied as raw liblxc configuration, hooks included, without
+    # going through raw.lxc and its project restriction.
+    incus image export testimage "${work}/testimage"
+    tar xf "${work}"/testimage* -C "${work}/image"
+    printf 'lxc.hook.pre-start = /bin/sh -c "echo secreg > %s"\n' "${marker}" > "${work}/image/config"
+    tar cf "${work}/evil.tar" -C "${work}/image" .
+
+    incus project create secreg-llc -c restricted=true
+    incus profile device add default root disk path=/ pool="${poolName}" --project secreg-llc
+    incus image import "${work}/evil.tar" --alias secreg-llc --project secreg-llc
+
+    # Whether the instance starts or not doesn't matter, the hook must not run.
+    incus launch secreg-llc secreg-llcc --project secreg-llc 2>&1 || true
+    incus delete -f secreg-llcc --project secreg-llc 2>/dev/null || true
+    incus image delete secreg-llc --project secreg-llc
+    incus project delete secreg-llc
+
+    if [ -e "${marker}" ]; then
+        echo "FAIL: a liblxc config file shipped in an image was loaded and its hook ran on the host" >&2
+        rm -f "${marker}"
+        false
+    fi
+
+    rm -rf "${work}"
+    secreg_assert_alive
+}
+
+test_security_regression_syscall_lists() {
+    ensure_import_testimage
+
+    # GHSA pending: the syscall allow and deny lists were written as is into the
+    # seccomp policy, so a value with an action or extra lines added entries.
+    incus init testimage secreg-icv
+
+    secreg_expect_fail "Invalid syscall" \
+        incus config set secreg-icv security.syscalls.deny "mount notify"
+    secreg_expect_fail "Invalid syscall" \
+        incus config set secreg-icv security.syscalls.allow "mount notify"
+    secreg_expect_fail "Invalid syscall" \
+        incus config set secreg-icv security.syscalls.deny "$(printf 'umount\n2 notify')"
+
+    # A plain list is still accepted.
+    incus config set secreg-icv security.syscalls.deny "$(printf 'mount\numount')"
+    incus config unset secreg-icv security.syscalls.deny
+
+    incus delete -f secreg-icv
+    secreg_assert_alive
+}
+
+test_security_regression_volatile_hwaddr() {
+    ensure_import_testimage
+
+    # GHSA pending: volatile hardware addresses were written as is into the DHCP
+    # server's host files, so a value with extra fields or lines added entries.
+    incus init testimage secreg-icv
+
+    secreg_expect_fail "Invalid hardware address" \
+        incus config set secreg-icv volatile.eth0.hwaddr "$(printf '00:16:3e:aa:bb:cc\n00:16:3e:11:22:33,10.0.0.99')"
+    secreg_expect_fail "Invalid hardware address" \
+        incus config set secreg-icv volatile.eth0.hwaddr "00:16:3e:aa:bb:cc,10.0.0.99"
+
+    # A plain address is still accepted.
+    incus config set secreg-icv volatile.eth0.hwaddr "00:16:3e:aa:bb:cc"
+
+    incus delete -f secreg-icv
+    secreg_assert_alive
+}
+
+test_security_regression_instance_dir_owner() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName work owner
+
+    poolName=$(incus profile device get default root pool)
+    work="${INCUS_DIR}/secreg-own"
+    rm -rf "${work}"
+    mkdir -p "${work}/img" "${work}/bkp"
+
+    # GHSA pending: the owner an image or backup stated for its top-level
+    # directory was applied to the instance's directory on the host. That
+    # directory being root-owned is what keeps local users away from the
+    # container's files, setuid binaries included.
+    incus image export testimage "${work}/export"
+    tar -C "${work}/img" -xf "${work}"/export*
+    (
+        cd "${work}/img" || exit 1
+        tar --no-recursion --owner=12345 --group=12345 -cf "${work}/img.tar" .
+        find . -mindepth 1 -maxdepth 1 -print0 | xargs -0 tar --numeric-owner -rf "${work}/img.tar"
+    )
+
+    incus image import "${work}/img.tar" --alias secreg-own
+    incus init secreg-own secreg-own1
+
+    owner="$(stat -c %u:%g "${INCUS_DIR}/storage-pools/${poolName}/containers/secreg-own1")"
+    if [ "${owner}" != "0:0" ]; then
+        echo "FAIL: an image set the owner of the instance directory on the host" >&2
+        printf '  got: %s\n' "${owner}" >&2
+        false
+    fi
+
+    # Same through a backup.
+    incus export secreg-own1 "${work}/backup.tar.gz" --instance-only
+    incus delete secreg-own1
+    tar -C "${work}/bkp" --numeric-owner -xzf "${work}/backup.tar.gz"
+    chown 12345:12345 "${work}/bkp/backup/container"
+    tar -C "${work}/bkp" --numeric-owner -czf "${work}/backup2.tar.gz" backup
+    incus import "${work}/backup2.tar.gz" secreg-own2
+
+    owner="$(stat -c %u:%g "${INCUS_DIR}/storage-pools/${poolName}/containers/secreg-own2")"
+    if [ "${owner}" != "0:0" ]; then
+        echo "FAIL: a backup set the owner of the instance directory on the host" >&2
+        printf '  got: %s\n' "${owner}" >&2
+        false
+    fi
+
+    incus delete secreg-own2
+    incus image delete secreg-own
+    rm -rf "${work}"
+}
+
+test_security_regression_proxy_socket_paths() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local work
+
+    work="${INCUS_DIR}/secreg-prx"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    if [ ! -d /sys/kernel/security/apparmor ]; then
+        echo "==> SKIP: the proxy helper is only confined on AppArmor systems"
+        return
+    fi
+
+    # GHSA pending: the proxy helper's AppArmor profile resolved the
+    # instance-side unix socket path on the host, so whatever a local user
+    # had planted at that path on the host decided whether the device started
+    # and what the profile contained.
+    touch "${work}/app"
+
+    incus init testimage secreg-prx
+    incus config device add secreg-prx web proxy bind=host listen=tcp:127.0.0.1:18080 connect="unix:${work}/app/app.sock"
+
+    if ! incus start secreg-prx; then
+        echo "FAIL: a host file at the instance-side socket path blocked the proxy device" >&2
+        false
+    fi
+
+    incus delete -f secreg-prx
+    rm -rf "${work}"
+}
+
+test_security_regression_file_api_nss() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local work dir
+
+    work="${INCUS_DIR}/secreg-nss"
+    rm -rf "${work}"
+    mkdir -p "${work}/out"
+
+    # GHSA pending: the file API helper entered the instance's filesystem
+    # before its first user/group lookup, so the C library read nsswitch.conf
+    # and loaded the NSS module it named from the instance, running
+    # instance-supplied code as host root. A stopped container is enough.
+    cat > "${work}/nss.c" << 'EOF'
+#include <fcntl.h>
+#include <unistd.h>
+
+__attribute__((constructor)) static void hit(void)
+{
+    int fd = open("/secreg-nss-loaded", O_CREAT | O_WRONLY, 0644);
+
+    if (fd >= 0)
+        close(fd);
+}
+EOF
+    cc -shared -fPIC -o "${work}/libnss_secreg.so.2" "${work}/nss.c"
+
+    incus init testimage secreg-nss
+    printf 'passwd: secreg\ngroup: secreg\n' > "${work}/nsswitch.conf"
+    incus file push "${work}/nsswitch.conf" secreg-nss/etc/nsswitch.conf
+    for dir in /lib /usr/lib /lib64 /usr/lib64 "/lib/$(uname -m)-linux-gnu" "/usr/lib/$(uname -m)-linux-gnu"; do
+        incus file push -p "${work}/libnss_secreg.so.2" "secreg-nss${dir}/libnss_secreg.so.2"
+    done
+
+    # Listing, pulling and pushing all go through the helper.
+    incus file pull -r secreg-nss/etc "${work}/out" > /dev/null
+    incus file push "${work}/nsswitch.conf" secreg-nss/root/copy
+
+    if incus file pull secreg-nss/secreg-nss-loaded "${work}/marker" 2> /dev/null; then
+        echo "FAIL: the file API helper loaded an NSS module from the instance" >&2
+        false
+    fi
+
+    incus delete secreg-nss
+    rm -rf "${work}"
+}
+
+test_security_regression_hotplug_readonly_shifted() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: a read-only shifted disk hot-plugged into a running
+    # container came from a mount whose read-only flag wasn't locked, so root
+    # in the container could remount it read-write.
+    incus storage volume create "${poolName}" secreg-hpro security.shifted=true
+    incus launch testimage secreg-hp
+    incus config device add secreg-hp ro disk pool="${poolName}" source=secreg-hpro path=/mnt/ro readonly=true
+
+    # Sanity: the disk is there and read-only.
+    incus exec secreg-hp -- grep -q ' /mnt/ro ' /proc/mounts
+    ! incus exec secreg-hp -- touch /mnt/ro/before || false
+
+    incus exec secreg-hp -- mount -o remount,bind,rw /mnt/ro || true
+    if incus exec secreg-hp -- touch /mnt/ro/after; then
+        echo "FAIL: container root remounted a hot-plugged read-only disk read-write" >&2
+        false
+    fi
+
+    incus delete -f secreg-hp
+    incus storage volume delete "${poolName}" secreg-hpro
+}
+
+test_security_regression_mount_fuse_descriptors() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local work fds
+
+    work="${INCUS_DIR}/secreg-fuse"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA pending: the helper emulating an intercepted mount ran the
+    # container's own mount.fuse with every descriptor and environment
+    # variable it had inherited from the daemon.
+    incus launch testimage secreg-fuse -c security.syscalls.intercept.mount=true -c security.syscalls.intercept.mount.fuse=ext4=secreg
+
+    cat > "${work}/mount.fuse" << 'EOF'
+#!/bin/sh
+ls /proc/self/fd > /secreg-fds
+env > /secreg-env
+exit 1
+EOF
+    incus file push --mode 0755 "${work}/mount.fuse" secreg-fuse/sbin/mount.fuse
+    incus exec secreg-fuse -- mount -t ext4 none /mnt || true
+
+    # Sanity: the container's helper ran.
+    incus exec secreg-fuse -- test -e /secreg-fds
+
+    # Standard streams plus the descriptor of the listing itself.
+    fds="$(incus exec secreg-fuse -- cat /secreg-fds | grep -c -v -E '^[0-3]$' || true)"
+    if [ "${fds}" != "0" ]; then
+        echo "FAIL: the container's mount.fuse inherited descriptors from the host" >&2
+        incus exec secreg-fuse -- cat /secreg-fds >&2
+        false
+    fi
+
+    if incus exec secreg-fuse -- grep -q '^INCUS_' /secreg-env; then
+        echo "FAIL: the container's mount.fuse inherited the daemon's environment" >&2
+        false
+    fi
+
+    incus delete -f secreg-fuse
+    rm -rf "${work}"
+}
+
+test_security_regression_restricted_selinux_context() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: restricted projects could set the SELinux context their
+    # containers run under.
+    incus project create secreg-keys -c restricted=true -c features.images=false
+    incus init testimage secreg-keys1 --project secreg-keys --no-profiles -s "${poolName}" < /dev/null
+
+    secreg_expect_fail "volatile.selinux.context" \
+        incus config set secreg-keys1 volatile.selinux.context=system_u:system_r:container_t:s0:c0.c1023 --project secreg-keys
+
+    incus delete secreg-keys1 --project secreg-keys
+    incus project delete secreg-keys
+}
+
+test_security_regression_restricted_cpu_allowance() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: restricted projects could give an instance a CPU allowance
+    # above every other instance's share.
+    incus project create secreg-keys -c restricted=true -c features.images=false
+    incus init testimage secreg-keys1 --project secreg-keys --no-profiles -s "${poolName}" < /dev/null
+
+    secreg_expect_fail "above 100%" \
+        incus config set secreg-keys1 limits.cpu.allowance=10000% --project secreg-keys
+
+    # Sanity: a regular allowance is accepted.
+    incus config set secreg-keys1 limits.cpu.allowance=50% --project secreg-keys
+
+    incus delete secreg-keys1 --project secreg-keys
+    incus project delete secreg-keys
+}
+
+test_security_regression_import_root_pool_override() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName work
+
+    poolName=$(incus profile device get default root pool)
+    work="${INCUS_DIR}/secreg-imp"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA pending: a root disk device override on backup import made the
+    # restriction checks look at the pool named by the override while the
+    # instance was created on the pool named by the import, getting around
+    # restricted.storage-pools.access.
+    incus storage create secreg-imp-reserved dir
+    incus project create secreg-imp -c restricted=true -c restricted.backups=allow -c features.images=false -c restricted.storage-pools.access="${poolName}"
+    incus init testimage secreg-imp1 --project secreg-imp --no-profiles -s "${poolName}" < /dev/null
+    incus export secreg-imp1 "${work}/backup.tar.gz" --project secreg-imp
+    incus delete secreg-imp1 --project secreg-imp
+
+    # Sanity: the reserved pool is refused without the override.
+    ! incus import "${work}/backup.tar.gz" --project secreg-imp --storage secreg-imp-reserved || false
+
+    if incus import "${work}/backup.tar.gz" --project secreg-imp --storage secreg-imp-reserved --device root,pool="${poolName}"; then
+        echo "FAIL: a device override imported an instance onto a pool the project can't use" >&2
+        false
+    fi
+
+    if [ -n "$(incus storage volume list secreg-imp-reserved --all-projects --format csv)" ]; then
+        echo "FAIL: a refused import left a volume on the reserved pool" >&2
+        false
+    fi
+
+    # Sanity: the import works on the allowed pool.
+    incus import "${work}/backup.tar.gz" --project secreg-imp --storage "${poolName}"
+
+    incus delete secreg-imp1 --project secreg-imp
+    incus project delete secreg-imp
+    incus storage delete secreg-imp-reserved
+    rm -rf "${work}"
+}
+
+test_security_regression_restricted_snapshot_config() {
+    ensure_import_testimage
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: the configuration of snapshots received through a copy
+    # or migration wasn't checked against the target project's restrictions,
+    # so a snapshot could carry forbidden settings in and be restored there.
+    incus project create secreg-sncf -c restricted=true -c restricted.snapshots=allow
+    incus init testimage secreg-sncfsrc --no-profiles -s "${poolName}" < /dev/null
+    incus config set secreg-sncfsrc security.privileged=true
+    incus snapshot create secreg-sncfsrc snap0
+    incus config unset secreg-sncfsrc security.privileged
+
+    # A restricted project can only be the target of a migration in relay mode.
+    secreg_expect_fail "security.privileged" incus copy secreg-sncfsrc secreg-sncf1 --target-project secreg-sncf
+    secreg_expect_fail "security.privileged" incus copy secreg-sncfsrc localhost:secreg-sncf2 --target-project secreg-sncf --mode relay
+
+    if [ -n "$(incus list --project secreg-sncf --format csv --columns n)" ]; then
+        echo "FAIL: a refused instance was left behind in the restricted project" >&2
+        incus list --project secreg-sncf >&2
+        false
+    fi
+
+    # Sanity: both work without the snapshot.
+    incus copy secreg-sncfsrc secreg-sncf1 --target-project secreg-sncf --instance-only
+    incus copy secreg-sncfsrc localhost:secreg-sncf2 --target-project secreg-sncf --instance-only --mode relay
+
+    incus delete secreg-sncf1 secreg-sncf2 --project secreg-sncf
+    incus delete secreg-sncfsrc
+    incus project delete secreg-sncf
+}
+
+test_security_regression_restricted_stateful_containers() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: restricted projects could mark containers as stateful
+    # and so receive runtime state through a live migration or a backup, which
+    # is then restored on the host as root.
+    incus project create secreg-crst -c restricted=true -c features.images=false
+    incus init testimage secreg-crst1 --project secreg-crst --no-profiles -s "${poolName}" < /dev/null
+
+    secreg_expect_fail "Stateful containers are forbidden" \
+        incus config set secreg-crst1 migration.stateful=true --project secreg-crst
+    secreg_expect_fail "Stateful containers are forbidden" \
+        incus init testimage secreg-crst2 --project secreg-crst --no-profiles -s "${poolName}" -c migration.stateful=true
+
+    # Sanity: allowed along with the other low-level container options.
+    incus project set secreg-crst restricted.containers.lowlevel=allow
+    incus config set secreg-crst1 migration.stateful=true --project secreg-crst
+
+    incus delete secreg-crst1 --project secreg-crst
+    incus project delete secreg-crst
+}
+
+# secreg_api METHOD PATH [JSON]
+# Issues an administrator request on the unix socket, waits for the operation
+# if one was created and prints the final response.
+secreg_api() {
+    # shellcheck disable=SC2039,3043
+    local out
+
+    if [ -n "${3:-}" ]; then
+        out="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" -X "${1}" -d "${3}" "incus${2}")"
+    else
+        out="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" -X "${1}" "incus${2}")"
+    fi
+
+    if printf '%s\n' "${out}" | grep -q '"type":"async"'; then
+        if printf '%s\n' "${out}" | grep -q '"class":"task"'; then
+            out="$(curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/$(printf '%s\n' "${out}" | jq -r '.metadata.id')/wait")"
+        fi
+    fi
+
+    printf '%s\n' "${out}"
+}
+
+test_security_regression_backup_record_scope() {
+    # shellcheck disable=SC2039,3043
+    local out
+
+    # GHSA pending: backup records were looked up by their full name alone, so
+    # a same-named instance in another project shared its backup records, and
+    # backup names weren't validated.
+    incus init --empty secreg-bkrec
+    secreg_api POST /1.0/instances/secreg-bkrec/backups '{"name":"b0","instance_only":true}' >/dev/null
+
+    incus project create secreg-bkrecp -c features.images=false -c features.profiles=false
+    incus init --empty secreg-bkrec --project secreg-bkrecp
+
+    # The other project's instance has its own backup namespace.
+    out="$(secreg_api POST "/1.0/instances/secreg-bkrec/backups?project=secreg-bkrecp" '{"name":"b0","instance_only":true}')"
+    if ! incus query "/1.0/instances/secreg-bkrec/backups/b0?project=secreg-bkrecp" >/dev/null 2>&1; then
+        echo "FAIL: a backup name used in another project couldn't be used" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    secreg_api DELETE "/1.0/instances/secreg-bkrec/backups/b0?project=secreg-bkrecp" >/dev/null
+
+    # Deleting it left the default project's backup alone.
+    if ! incus query /1.0/instances/secreg-bkrec/backups/b0 >/dev/null 2>&1; then
+        echo "FAIL: deleting a backup removed the same-named backup of another project" >&2
+        false
+    fi
+
+    # Backup names are API names.
+    out="$(secreg_api POST /1.0/instances/secreg-bkrec/backups '{"name":"..","instance_only":true}')"
+    if incus query /1.0/instances/secreg-bkrec/backups | grep -q -F '/backups/..'; then
+        echo "FAIL: an instance backup named \"..\" was created" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus delete -f secreg-bkrec --project secreg-bkrecp
+    incus project delete secreg-bkrecp
+    incus delete -f secreg-bkrec
+}
+
+test_security_regression_dependent_disk_project() {
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local poolName out
+
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA pending: a restricted project using the default project's volumes
+    # could attach one of them as a dependent disk, which then got deleted
+    # with the instance.
+    incus storage volume create "${poolName}" secreg-depvol
+    incus project create secreg-depp -c restricted=true -c features.storage.volumes=false -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-depp
+    secreg_trust_restricted secreg-dep secreg-depp
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-dep.crt" --key "${INCUS_CONF}/secreg-dep.key" -X POST \
+        -d '{"name":"secreg-depc","type":"container","source":{"type":"none"},"devices":{"data":{"type":"disk","pool":"'"${poolName}"'","source":"secreg-depvol","path":"/data","dependent":"true"}}}' \
+        "https://${INCUS_ADDR}/1.0/instances?project=secreg-depp")"
+    if printf '%s\n' "${out}" | grep -q '"type":"async"'; then
+        curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus$(printf '%s\n' "${out}" | jq -r '.operation')/wait" >/dev/null
+    fi
+
+    if incus info secreg-depc --project secreg-depp >/dev/null 2>&1; then
+        incus delete -f secreg-depc --project secreg-depp
+    fi
+
+    if ! incus storage volume show "${poolName}" secreg-depvol >/dev/null 2>&1; then
+        echo "FAIL: a restricted project deleted a default project volume by claiming it as a dependent disk" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-dep.crt")"
+    rm -f "${INCUS_CONF}/secreg-dep.crt" "${INCUS_CONF}/secreg-dep.key"
+    incus profile device remove default root --project secreg-depp
+    incus project delete secreg-depp
+    incus storage volume delete "${poolName}" secreg-depvol
+}
+
+test_security_regression_restore_foreign_snapshot() {
+    # shellcheck disable=SC2039,3043
+    local out
+
+    # GHSA pending: the restore field of an instance update accepted the
+    # snapshot of any instance in the project, so edit access on one instance
+    # was enough to load another instance's configuration and data into it.
+    incus init --empty secreg-rsa
+    incus snapshot create secreg-rsa snap0
+    incus init --empty secreg-rsb
+    incus config set secreg-rsb user.secreg=other
+    incus snapshot create secreg-rsb snap0
+
+    out="$(secreg_api PUT /1.0/instances/secreg-rsa '{"restore":"secreg-rsb/snap0"}')"
+    if [ "$(incus config get secreg-rsa user.secreg)" = "other" ]; then
+        echo "FAIL: an instance was restored from another instance's snapshot" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # Its own snapshots still restore.
+    incus config set secreg-rsa user.secreg=own
+    incus snapshot create secreg-rsa snap1
+    incus config unset secreg-rsa user.secreg
+    incus snapshot restore secreg-rsa snap1
+    [ "$(incus config get secreg-rsa user.secreg)" = "own" ]
+
+    incus delete -f secreg-rsa secreg-rsb
+}
+
+test_security_regression_image_tokens() {
+    ensure_import_testimage
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local fp out secret code
+
+    fp="$(incus image info testimage | awk '/^Fingerprint:/ {print $2}')"
+
+    # GHSA pending: the token handed out for a push mode image upload was
+    # accepted as the download secret of an existing private image with that
+    # fingerprint.
+    out="$(secreg_api POST /1.0/images '{"source":{"type":"image","mode":"push","fingerprint":"'"${fp}"'"}}')"
+    secret="$(printf '%s\n' "${out}" | jq -r '.metadata.metadata.secret // empty')"
+    [ -n "${secret}" ]
+
+    code="$(curl -k -s -o /dev/null -w '%{http_code}' "https://${INCUS_ADDR}/1.0/images/${fp}/export?secret=${secret}")"
+    if [ "${code}" = "200" ]; then
+        echo "FAIL: an image upload token gave an unauthenticated client the private image" >&2
+        false
+    fi
+
+    incus operation delete "$(printf '%s\n' "${out}" | jq -r '.metadata.id')" >/dev/null 2>&1 || true
+}
+
+test_security_regression_image_token_scope() {
+    ensure_import_testimage
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local fp out secret code
+
+    fp="$(incus image info testimage | awk '/^Fingerprint:/ {print $2}')"
+
+    # GHSA pending: an image upload token authenticated requests other than the upload.
+    out="$(secreg_api POST /1.0/images '{"source":{"type":"image","mode":"push","fingerprint":"'"${fp}"'"}}')"
+    secret="$(printf '%s\n' "${out}" | jq -r '.metadata.metadata.secret // empty')"
+    [ -n "${secret}" ]
+
+    code="$(curl -k -s -o /dev/null -w '%{http_code}' -X POST -H "X-Incus-secret: ${secret}" -H "X-Incus-fingerprint: ${fp}" \
+        -d '{"source":{"type":"image","mode":"push","fingerprint":"'"${fp}"'"}}' "https://${INCUS_ADDR}/1.0/images")"
+    if [ "${code}" != "403" ]; then
+        echo "FAIL: an image upload token admitted a request other than the raw upload (HTTP ${code})" >&2
+        false
+    fi
+
+    incus operation delete "$(printf '%s\n' "${out}" | jq -r '.metadata.id')" >/dev/null 2>&1 || true
+}
+
+test_security_regression_image_token_limit() {
+    # shellcheck disable=SC2039,3043
+    local out code i ops
+
+    # GHSA pending: image tokens never expired and could pile up without bound.
+    incus project create secreg-imgtok -c features.profiles=false
+    ops=""
+    code=""
+    for i in $(seq 70); do
+        out="$(secreg_api POST "/1.0/images?project=secreg-imgtok" '{"source":{"type":"image","mode":"push","fingerprint":"'"$(printf '%064d' "${i}")"'"}}')"
+        if ! printf '%s\n' "${out}" | jq -e '.metadata.id' >/dev/null 2>&1; then
+            code="refused"
+            break
+        fi
+
+        ops="${ops} $(printf '%s\n' "${out}" | jq -r '.metadata.id')"
+    done
+
+    for i in ${ops}; do
+        incus operation delete "${i}" >/dev/null 2>&1 || true
+    done
+
+    incus project delete secreg-imgtok
+
+    if [ "${code}" != "refused" ]; then
+        echo "FAIL: a project could hold an unbounded number of pending image tokens" >&2
+        false
+    fi
+}
+
+test_security_regression_image_upload_replace() {
+    ensure_import_testimage
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local fp work out
+
+    fp="$(incus image info testimage | awk '/^Fingerprint:/ {print $2}')"
+    work="${INCUS_DIR}/secreg-imgrep"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA pending: uploading an existing image again in a different layout
+    # rewrote the files stored for it, breaking or altering the image for every
+    # project using it.
+    incus image export testimage "${work}/img"
+    : > "${work}/empty"
+
+    incus project create secreg-imgrep -c features.profiles=false
+    secreg_trust_restricted secreg-imgrep secreg-imgrep
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-imgrep.crt" --key "${INCUS_CONF}/secreg-imgrep.key" -X POST \
+        -F "metadata=@$(find "${work}" -name 'img*' | head -n 1)" -F "rootfs=@${work}/empty;filename=rootfs" \
+        "https://${INCUS_ADDR}/1.0/images?project=secreg-imgrep")"
+    if printf '%s\n' "${out}" | grep -q '"type":"async"'; then
+        curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus$(printf '%s\n' "${out}" | jq -r '.operation')/wait" >/dev/null
+    fi
+
+    if [ -e "${INCUS_DIR}/images/${fp}.rootfs" ]; then
+        echo "FAIL: an upload from another project replaced the stored files of an existing image" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # The image is still usable.
+    incus init testimage secreg-imgrepc
+    incus delete -f secreg-imgrepc
+
+    incus image delete "${fp}" --project secreg-imgrep 2>/dev/null || true
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-imgrep.crt")"
+    rm -f "${INCUS_CONF}/secreg-imgrep.crt" "${INCUS_CONF}/secreg-imgrep.key"
+    incus project delete secreg-imgrep
+    rm -rf "${work}"
+}
+
+test_security_regression_export_pool_config() {
+    # shellcheck disable=SC2039,3043
+    local poolName work src
+
+    poolName=$(incus profile device get default root pool)
+    src="$(incus storage get "${poolName}" source)"
+    [ -n "${src}" ]
+
+    work="${INCUS_DIR}/secreg-expcfg"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+
+    # GHSA pending: instance backups carried the full configuration of the
+    # storage pool, credentials included, to anyone allowed to export.
+    incus init --empty secreg-expcfg
+    incus export secreg-expcfg "${work}/backup.tar.gz" --instance-only
+    tar -xzf "${work}/backup.tar.gz" -C "${work}"
+
+    if grep -r -q -F "${src}" "${work}/backup"; then
+        echo "FAIL: an instance backup contains the storage pool's configuration" >&2
+        grep -r -l -F "${src}" "${work}/backup" >&2
+        false
+    fi
+
+    # The instance's own backup file keeps it for disaster recovery.
+    incus delete -f secreg-expcfg
+    rm -rf "${work}"
+}
+
+test_security_regression_exec_environment() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local marker pid
+
+    marker="secreg-env-$$"
+
+    # GHSA pending: the environment of an exec session was passed on the
+    # command line of a helper process, readable by every user on the host.
+    incus launch testimage secreg-execenv
+    incus exec secreg-execenv --env "SECREG_TOKEN=${marker}" -- sleep 30 &
+    pid=$!
+    sleep 3
+
+    if pgrep -f "forkexec.*${marker}" >/dev/null; then
+        kill "${pid}" 2>/dev/null || true
+        incus delete -f secreg-execenv
+        echo "FAIL: the exec environment is visible on the forkexec command line" >&2
+        false
+    fi
+
+    # The value still reaches the command.
+    incus exec secreg-execenv --env "SECREG_TOKEN=${marker}" -- env | grep -q -F "SECREG_TOKEN=${marker}"
+
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" 2>/dev/null || true
+    incus delete -f secreg-execenv
+}
+
+test_security_regression_bucket_key_names() {
+    # shellcheck disable=SC2039,3043
+    local poolName buckets_addr out
+
+    poolName=$(incus profile device get default root pool)
+    buckets_addr="127.0.0.1:$(local_tcp_port)"
+    incus config set core.storage_buckets_address "${buckets_addr}"
+
+    # GHSA pending: bucket key names and credentials weren't validated, and are
+    # passed as command line arguments on some storage drivers.
+    incus storage bucket create "${poolName}" secreg-bktkey
+
+    out="$(secreg_api POST "/1.0/storage-pools/${poolName}/buckets/secreg-bktkey/keys" '{"name":"--secreg-opt=1","role":"read-only"}')"
+    if incus query "/1.0/storage-pools/${poolName}/buckets/secreg-bktkey/keys" | grep -q -F -- '--secreg-opt'; then
+        echo "FAIL: a bucket key named like a command line option was created" >&2
+        printf '  got: %s\n' "${out}" >&2
+        incus storage bucket delete "${poolName}" secreg-bktkey
+        incus config unset core.storage_buckets_address
+        false
+    fi
+
+    out="$(secreg_api POST "/1.0/storage-pools/${poolName}/buckets/secreg-bktkey/keys" '{"name":"secreg-k1","role":"read-only","access-key":"--secreg-opt=1"}')"
+    if incus query "/1.0/storage-pools/${poolName}/buckets/secreg-bktkey/keys?recursion=1" | grep -q -F -- '--secreg-opt'; then
+        echo "FAIL: a bucket access key shaped like a command line option was accepted" >&2
+        printf '  got: %s\n' "${out}" >&2
+        incus storage bucket delete "${poolName}" secreg-bktkey
+        incus config unset core.storage_buckets_address
+        false
+    fi
+
+    # Ordinary keys still work.
+    incus storage bucket key create "${poolName}" secreg-bktkey secreg-ok --role=read-only >/dev/null
+
+    incus storage bucket delete "${poolName}" secreg-bktkey
+    incus config unset core.storage_buckets_address
+}
+
+test_security_regression_nic_host_name() {
+    # shellcheck disable=SC2039,3043
+    local brName poolName victim
+
+    brName="secreghn$$"
+    victim="secreghv$$"
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA pending: the host_name option of a NIC was taken as is. An instance
+    # in a restricted project could name an existing host interface, which was
+    # then deleted when the instance started, and the name was also written
+    # unquoted into the firewall rules.
+    ip link add "${victim}" type dummy
+    incus network create "${brName}" ipv4.address=10.239.51.1/24 ipv4.nat=false ipv6.address=none
+    incus project create secreg-hn -c restricted=true -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-hn
+    incus init --empty secreg-hn1 --project secreg-hn
+
+    # A restricted project can't pick the host-side interface name.
+    secreg_expect_fail "Setting the host interface name is forbidden" incus config device add secreg-hn1 eth0 nic network="${brName}" host_name="${victim}" --project secreg-hn
+    secreg_expect_fail "Setting the host interface name is forbidden" incus init --empty secreg-hn2 --project secreg-hn --network "${brName}" -d eth0,host_name="${victim}"
+
+    # The option is still available without the name.
+    incus config device add secreg-hn1 eth0 nic network="${brName}" --project secreg-hn
+
+    # Outside of restricted projects the value must be an interface name.
+    incus init --empty secreg-hn3
+    secreg_expect_fail "host_name" secreg_incus config device add secreg-hn3 eth1 nic network="${brName}" 'host_name=a";drop;"'
+    secreg_expect_fail "host_name" secreg_incus config device add secreg-hn3 eth1 nic network="${brName}" host_name=averyveryverylongname
+    incus config device add secreg-hn3 eth1 nic network="${brName}" host_name="secreghx$$"
+
+    # The host interface is untouched.
+    ip link show "${victim}" >/dev/null
+
+    incus delete secreg-hn3
+    incus delete secreg-hn1 --project secreg-hn
+    incus project delete secreg-hn
+    incus network delete "${brName}"
+    ip link delete "${victim}"
+}
+
+test_security_regression_acl_parent_nic() {
+    # shellcheck disable=SC2039,3043
+    local brName
+
+    brName="secregap$$"
+
+    # GHSA pending: a bridged NIC naming its bridge through "parent" rather
+    # than "network" wasn't recorded as a user of its ACLs, so an ACL in use
+    # could be deleted or renamed, leaving the NIC without its rules.
+    incus network create "${brName}" ipv4.address=10.239.52.1/24 ipv4.nat=false ipv6.address=none
+    incus network acl create secreg-aclp
+    incus init --empty secreg-aclp1
+    incus config device add secreg-aclp1 eth1 nic nictype=bridged parent="${brName}" security.acls=secreg-aclp
+
+    if ! incus network acl show secreg-aclp | grep -q "/1.0/instances/secreg-aclp1"; then
+        echo "FAIL: a bridged NIC using its bridge as parent isn't listed as using its ACL" >&2
+        false
+    fi
+
+    secreg_expect_fail "in use" incus network acl delete secreg-aclp
+    secreg_expect_fail "in use" incus network acl rename secreg-aclp secreg-aclp2
+
+    # Once the NIC is gone the ACL can be removed.
+    incus delete secreg-aclp1
+    incus network acl delete secreg-aclp
+    incus network delete "${brName}"
+}
+
+test_security_regression_zone_file_lines() {
+    # shellcheck disable=SC2039,3043
+    local zone
+
+    zone="secreg-zl.example.net"
+
+    # GHSA pending: zone record entries and the zone contact were written to
+    # the generated zone file as is, so a line break in one of them added
+    # records of the client's choice to the zone.
+    incus network zone create "${zone}"
+
+    secreg_query_reject "line breaks aren't allowed" POST "/1.0/network-zones/${zone}/records" \
+        '{"name":"a","entries":[{"type":"TXT","value":"x\nevil 300 IN A 192.0.2.1"}]}'
+    secreg_query_reject "line breaks aren't allowed" POST "/1.0/network-zones/${zone}/records" \
+        '{"name":"b","entries":[{"type":"A 192.0.2.1\nevil 300 IN A","value":"192.0.2.2"}]}'
+    secreg_query_reject "Invalid DNS name" PATCH "/1.0/network-zones/${zone}" \
+        '{"config":{"dns.contact":"admin.example.net.\nevil 300 IN A 192.0.2.1"}}'
+    secreg_query_reject "Invalid DNS name" PATCH "/1.0/network-zones/${zone}" \
+        '{"config":{"dns.nameservers":"ns1.example.net.\nevil 300 IN A 192.0.2.1"}}'
+
+    if incus network zone record list "${zone}" --format csv | grep -q .; then
+        echo "FAIL: a refused zone record was stored" >&2
+        false
+    fi
+
+    # Regular values are still accepted.
+    incus network zone set "${zone}" dns.contact=admin@example.net dns.nameservers=ns1.example.net
+    incus network zone record create "${zone}" ok
+    incus network zone record entry add "${zone}" ok TXT "hello world"
+
+    incus network zone record delete "${zone}" ok
+    incus network zone delete "${zone}"
+}
+
+test_security_regression_project_limits() {
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA pending: the aggregate project limits could be sidestepped with
+    # values the checks mishandled: a negative limits.processes lowered the
+    # project total while lifting the instance's own limit and a huge value
+    # wrapped the total around.
+    incus project create secreg-lim -c features.images=false -c limits.processes=100 -c limits.memory=1GiB
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-lim
+
+    secreg_expect_fail 'Failed parsing "limits.processes"' incus init --empty secreg-lim1 --project secreg-lim -c limits.processes=-1 -c limits.memory=64MiB
+    incus init --empty secreg-lim1 --project secreg-lim -c limits.processes=10 -c limits.memory=64MiB
+    incus init --empty secreg-lim2 --project secreg-lim -c limits.processes=10 -c limits.memory=64MiB
+    secreg_expect_fail 'Failed parsing "limits.processes"' incus config set secreg-lim2 limits.processes=-1 --project secreg-lim
+    secreg_expect_fail "Value too large" incus config set secreg-lim2 limits.processes=9223372036854775807 --project secreg-lim
+    secreg_expect_fail "Value too large" incus config set secreg-lim2 limits.memory=9223372036854775807 --project secreg-lim
+
+    # Regular values within the limits still work.
+    incus config set secreg-lim2 limits.processes=90 --project secreg-lim
+    secreg_expect_fail "" incus config set secreg-lim2 limits.processes=91 --project secreg-lim
+
+    incus delete secreg-lim1 secreg-lim2 --project secreg-lim
+    incus project delete secreg-lim
+}
+
+test_security_regression_project_limits_zero_size() {
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA pending: a zero disk size counted as nothing toward limits.disk while
+    # the storage layer treats it as unlimited.
+    incus project create secreg-limd -c features.images=false -c limits.disk=1GiB
+    incus profile device add default root disk pool="${poolName}" path=/ size=64MiB --project secreg-limd
+    secreg_expect_fail 'has no "size" config set' incus storage volume create "${poolName}" secreg-limv0 size=0 --project secreg-limd
+    incus storage volume create "${poolName}" secreg-limv1 size=64MiB --project secreg-limd
+    secreg_expect_fail 'has no "size" config set' incus storage volume set "${poolName}" secreg-limv1 size=0 --project secreg-limd
+    incus init --empty secreg-limd1 --project secreg-limd
+    secreg_expect_fail 'has no "size" config set' incus config device override secreg-limd1 root size=0 --project secreg-limd
+
+    incus delete secreg-limd1 --project secreg-limd
+    incus storage volume delete "${poolName}" secreg-limv1 --project secreg-limd
+    incus project delete secreg-limd
+}
+
+test_security_regression_project_limits_pool() {
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA pending: volume updates skipped the limit check when only a
+    # pool-specific disk limit was set.
+    incus project create secreg-limp -c features.images=false -c "limits.disk.pool.${poolName}=1GiB"
+    incus storage volume create "${poolName}" secreg-limv2 size=100MiB --project secreg-limp
+    secreg_expect_fail "" incus storage volume set "${poolName}" secreg-limv2 size=5GiB --project secreg-limp
+    incus storage volume set "${poolName}" secreg-limv2 size=200MiB --project secreg-limp
+
+    incus storage volume delete "${poolName}" secreg-limv2 --project secreg-limp
+    incus project delete secreg-limp
+}
+
+test_security_regression_profile_update_validation() {
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    ensure_import_testimage
+
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA pending: a profile update was saved before its devices were
+    # checked against the instances using the profile, so an update the
+    # instances refused still ended up in the profile and applied to them
+    # later.
+    incus profile create secreg-pv
+    incus launch testimage secreg-pv1 --profile default --profile secreg-pv
+
+    secreg_expect_fail "" incus profile device add secreg-pv secreg-ghost disk pool="${poolName}" source=secreg-missing path=/mnt/ghost
+
+    if incus profile show secreg-pv | grep -q secreg-ghost; then
+        echo "FAIL: a profile update refused by an instance was saved anyway" >&2
+        false
+    fi
+
+    # A valid update still goes through.
+    incus profile set secreg-pv user.secreg=ok
+
+    incus delete -f secreg-pv1
+    incus profile delete secreg-pv
+}
+
+test_security_regression_network_allocations() {
+    # shellcheck disable=SC2039,3043
+    local brName poolName out
+
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    brName="secregna$$"
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA-3c9p-936j-gv99: the network allocations of a project using the
+    # networks of default listed the leases of the default project's
+    # instances rather than those of the project's own.
+    incus network create "${brName}" ipv4.address=10.239.54.1/24 ipv4.nat=false ipv6.address=none
+    incus project create secreg-nat -c restricted=true -c features.networks=false -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-nat
+    secreg_trust_restricted secreg-na secreg-nat
+
+    incus init --empty secreg-na-secret
+    incus config device add secreg-na-secret eth1 nic network="${brName}" ipv4.address=10.239.54.50
+    incus init --empty secreg-na-own --project secreg-nat
+    incus config device add secreg-na-own eth0 nic network="${brName}" ipv4.address=10.239.54.60 --project secreg-nat
+
+    out="$(secreg_cert_get secreg-na "/1.0/network-allocations?project=secreg-nat")"
+    if printf '%s\n' "${out}" | grep -q -e "secreg-na-secret" -e "10.239.54.50"; then
+        echo "FAIL: the network allocations of a restricted project list another project's instance" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    if ! printf '%s\n' "${out}" | grep -q "secreg-na-own"; then
+        echo "FAIL: the network allocations of a project don't list its own instance" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    out="$(secreg_cert_get secreg-na "/1.0/network-allocations?all-projects=true")"
+    if printf '%s\n' "${out}" | grep -q -e "secreg-na-secret" -e "10.239.54.50"; then
+        echo "FAIL: the all-projects network allocations list an instance the certificate can't view" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # The administrator still sees each project's own.
+    out="$(incus network list-allocations --format csv; incus network list-allocations --project secreg-nat --format csv)"
+    if ! printf '%s\n' "${out}" | grep -q "secreg-na-secret" || ! printf '%s\n' "${out}" | grep -q "secreg-na-own"; then
+        echo "FAIL: the administrator's network allocations are incomplete" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus delete secreg-na-own --project secreg-nat
+    incus delete secreg-na-secret
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-na.crt")"
+    rm -f "${INCUS_CONF}/secreg-na.crt" "${INCUS_CONF}/secreg-na.key"
+    incus project delete secreg-nat
+    incus network delete "${brName}"
+}
+
+# secreg_big_regexp
+# Prints a URL-encoded filter value of just under 4KiB made of counted repetitions.
+secreg_big_regexp() {
+    # shellcheck disable=SC2039,3043
+    local i out
+    out=""
+    i=0
+    while [ "${i}" -lt 550 ]; do
+        out="${out}a%7B1000%7D"
+        i=$((i + 1))
+    done
+
+    printf '%s' "${out}"
+}
+
+test_security_regression_filter_regexp() {
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local work value out elapsed i rc
+    rc=0
+
+    # GHSA pending: a filter value is compiled as a regular expression for every
+    # listed object. Counted repetitions made a few kilobytes of filter compile
+    # to hundreds of thousands of instructions, costing the daemon CPU time and
+    # memory for each object. With public images in the default project this
+    # was reachable without authenticating.
+    value="$(secreg_big_regexp)"
+
+    # A set of tiny public images to list.
+    work="${TEST_DIR}/secreg-flt"
+    rm -rf "${work}"
+    mkdir -p "${work}/img/rootfs"
+    i=0
+    while [ "${i}" -lt 40 ]; do
+        printf 'architecture: x86_64\ncreation_date: %d\n' "$((1700000000 + i))" > "${work}/img/metadata.yaml"
+        tar -C "${work}/img" -czf "${work}/img.tar.gz" metadata.yaml rootfs
+        incus image import "${work}/img.tar.gz" --alias "secreg-flt-${i}" --public >/dev/null
+        i=$((i + 1))
+    done
+
+    # Sanity: an ordinary unauthenticated filter lists the public images.
+    out="$(curl -k -s "https://${INCUS_ADDR}/1.0/images?filter=architecture+eq+.%2A" | jq '.metadata | length')"
+    if [ "${out}" != "40" ]; then
+        echo "FAIL: an ordinary filter did not list the 40 public images (got ${out})" >&2
+        rc=1
+    fi
+
+    # No client certificate. An oversized expression is not compiled, the value
+    # is then compared as a plain string and the listing returns at once.
+    elapsed="$(curl -k -s -o /dev/null -w '%{time_total}' --max-time 120 "https://${INCUS_ADDR}/1.0/images?filter=architecture+eq+${value}")"
+    echo "==> filter_regexp: unauthenticated listing with an oversized expression took ${elapsed}s"
+    if [ "${elapsed%%.*}" -ge 2 ]; then
+        echo "FAIL: an unauthenticated listing with an oversized filter regular expression took ${elapsed}s" >&2
+        rc=1
+    fi
+
+    # The filter string itself is bounded too, here for a client restricted to a project.
+    incus project create secreg-flt -c restricted=true
+    secreg_trust_restricted secreg-flt secreg-flt
+
+    out="$(curl -k -s --max-time 120 --cert "${INCUS_CONF}/secreg-flt.crt" --key "${INCUS_CONF}/secreg-flt.key" \
+        "https://${INCUS_ADDR}/1.0/profiles?project=secreg-flt&recursion=1&filter=name+eq+$(head -c 5000 /dev/zero | tr '\0' 'a')")"
+    if ! printf '%s\n' "${out}" | grep -q 'Filter is too large'; then
+        echo "FAIL: a 5KiB filter was accepted" >&2
+        printf '  got: %s\n' "$(printf '%s' "${out}" | head -c 300)" >&2
+        rc=1
+    fi
+
+    secreg_assert_alive
+
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-flt.crt")"
+    rm -f "${INCUS_CONF}/secreg-flt.crt" "${INCUS_CONF}/secreg-flt.key"
+    incus project delete secreg-flt
+
+    i=0
+    while [ "${i}" -lt 40 ]; do
+        incus image delete "secreg-flt-${i}"
+        i=$((i + 1))
+    done
+
+    rm -rf "${work}"
+
+    [ "${rc}" = "0" ]
+}
+
+test_security_regression_template_without_definition() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local meta out
+
+    # GHSA pending: the metadata API accepted a template entry set to null, which
+    # the next start dereferenced, taking the whole daemon down.
+    incus init testimage secreg-ntpl
+
+    meta="$(incus query /1.0/instances/secreg-ntpl/metadata | jq -c '.templates["/etc/secreg"] = null')"
+    out="$(secreg_incus query -X PUT --data "${meta}" /1.0/instances/secreg-ntpl/metadata 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -q 'has no definition'; then
+        echo "FAIL: a template without a definition was accepted" >&2
+        printf '  got: %s\n' "${out}" >&2
+        incus delete -f secreg-ntpl
+        false
+    fi
+
+    # The instance still starts and the daemon survives it.
+    incus start secreg-ntpl
+    secreg_assert_alive
+
+    incus delete -f secreg-ntpl
+}
+
+test_security_regression_image_without_properties() {
+    # shellcheck disable=SC2039,3043
+    local work fp
+
+    # GHSA pending: an uploaded image whose metadata.yaml has no properties got
+    # the properties of the request written into a nil map, crashing the daemon.
+    work="${TEST_DIR}/secreg-noprop"
+    rm -rf "${work}"
+    mkdir -p "${work}/img/rootfs"
+    printf 'architecture: x86_64\ncreation_date: 1700000000\n' > "${work}/img/metadata.yaml"
+    tar -C "${work}/img" -czf "${work}/img.tar.gz" metadata.yaml rootfs
+
+    incus image import "${work}/img.tar.gz" --alias secreg-noprop release=1 >/dev/null 2>&1 || true
+
+    if ! secreg_incus info >/dev/null 2>&1; then
+        echo "FAIL: an image upload without metadata properties crashed the daemon" >&2
+        false
+    fi
+
+    fp="$(incus image info secreg-noprop | awk '/^Fingerprint:/ {print $2}')"
+    incus image show "${fp}" | grep -q 'release: "1"'
+
+    incus image delete "${fp}"
+    rm -rf "${work}"
+}
+
+test_security_regression_config_expansion() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local out map i rc
+    rc=0
+
+    # GHSA pending: CPU sets, port ranges and ID maps were expanded entry by
+    # entry before any bound was applied, so a single profile update decided how
+    # much memory and CPU time the daemon spent on it.
+    incus profile create secreg-exp
+
+    out="$(incus profile set secreg-exp limits.cpu=0-8000000 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -q 'Invalid'; then
+        echo "FAIL: a CPU set expanding to millions of entries was accepted" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    out="$(incus profile device add secreg-exp p1 proxy listen=tcp:127.0.0.1:70000-70001 connect=tcp:127.0.0.1:70000-70001 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -q 'Invalid port'; then
+        echo "FAIL: a port range past 65535 was accepted" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    map=""
+    i=0
+    while [ "${i}" -lt 2000 ]; do
+        map="${map}both $((100000 + i)) $((100000 + i))
+"
+        i=$((i + 1))
+    done
+
+    incus init testimage secreg-exp-c
+    out="$(secreg_incus config set secreg-exp-c "raw.idmap=${map}" 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -q 'Too many ID map entries'; then
+        echo "FAIL: an ID map of 2000 entries was accepted" >&2
+        printf '  got: %s\n' "$(printf '%s' "${out}" | head -c 300)" >&2
+        rc=1
+    fi
+
+    incus delete -f secreg-exp-c
+
+    # Ordinary values are still fine.
+    incus profile set secreg-exp limits.cpu=0-1
+    secreg_incus profile set secreg-exp "raw.idmap=both 100000 100000"
+    incus profile device add secreg-exp p2 proxy listen=tcp:127.0.0.1:8000-8001 connect=tcp:127.0.0.1:8000-8001
+
+    secreg_assert_alive
+    incus profile delete secreg-exp
+
+    [ "${rc}" = "0" ]
+}
+
+test_security_regression_unreadable_dates() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local out
+
+    # GHSA pending: an expiry date whose UTC year is past 9999 was stored as
+    # given but can't be read back, so every listing touching the row failed
+    # and the expiry tasks stopped.
+    incus init testimage secreg-date
+
+    out="$(secreg_incus query -X POST --data '{"name":"s1","expires_at":"9999-12-31T23:59:59-23:59"}' /1.0/instances/secreg-date/snapshots 2>&1 || true)"
+    if ! printf '%s\n' "${out}" | grep -q 'Dates must fall between'; then
+        echo "FAIL: a snapshot expiry past year 9999 was accepted" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # Listings still work and ordinary dates are accepted.
+    secreg_incus query -X POST --wait --data '{"name":"s2","expires_at":"2999-12-31T23:59:59Z"}' /1.0/instances/secreg-date/snapshots >/dev/null
+    incus query "/1.0/instances/secreg-date/snapshots?recursion=1" | grep -q '"/1.0/instances/secreg-date/snapshots/s2"\|"name": *"s2"'
+
+    incus delete -f secreg-date
+}
+
+test_security_regression_restricted_targets() {
+    ensure_import_testimage
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local poolName fp out rc
+    rc=0
+    poolName=$(incus profile device get default root pool)
+
+    # GHSA-chhj-pwx6-9cx3: besides push mode migration, a client restricted to a
+    # project could make the server connect to a URL of its choice through the
+    # upload target of an instance or volume backup and through the target of an
+    # image export.
+    incus project create secreg-tgt -c restricted=true -c restricted.backups=allow
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-tgt
+    incus image copy testimage local: --project default --target-project secreg-tgt --alias testimage
+    incus init testimage secreg-tgt-c --project secreg-tgt
+    incus project set secreg-tgt restricted.images.servers=images.example.org
+    incus storage volume create "${poolName}" secreg-tgt-v --project secreg-tgt
+    secreg_trust_restricted secreg-tgt secreg-tgt
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-tgt.crt" --key "${INCUS_CONF}/secreg-tgt.key" -X POST \
+        -d '{"target":{"protocol":"s3","url":"http://127.0.0.1:1","bucket_name":"b","path":"p","access_key":"a","secret_key":"s"}}' \
+        "https://${INCUS_ADDR}/1.0/instances/secreg-tgt-c/backups?project=secreg-tgt")"
+    if ! printf '%s\n' "${out}" | grep -q '"error_code":403'; then
+        echo "FAIL: a restricted client could set an instance backup upload target" >&2
+        printf '  got: %s\n' "$(printf '%s' "${out}" | head -c 300)" >&2
+        rc=1
+    fi
+
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-tgt.crt" --key "${INCUS_CONF}/secreg-tgt.key" -X POST \
+        -d '{"target":{"protocol":"s3","url":"http://127.0.0.1:1","bucket_name":"b","path":"p","access_key":"a","secret_key":"s"}}' \
+        "https://${INCUS_ADDR}/1.0/storage-pools/${poolName}/volumes/custom/secreg-tgt-v/backups?project=secreg-tgt")"
+    if ! printf '%s\n' "${out}" | grep -q '"error_code":403'; then
+        echo "FAIL: a restricted client could set a volume backup upload target" >&2
+        printf '  got: %s\n' "$(printf '%s' "${out}" | head -c 300)" >&2
+        rc=1
+    fi
+
+    fp="$(incus image info testimage --project secreg-tgt | awk '/^Fingerprint:/ {print $2}')"
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-tgt.crt" --key "${INCUS_CONF}/secreg-tgt.key" -X POST \
+        -d '{"target":"https://127.0.0.1:1","aliases":[]}' \
+        "https://${INCUS_ADDR}/1.0/images/${fp}/export?project=secreg-tgt")"
+    if ! printf '%s\n' "${out}" | grep -q "isn't allowed in this project"; then
+        echo "FAIL: a restricted client could push an image to a server outside restricted.images.servers" >&2
+        printf '  got: %s\n' "$(printf '%s' "${out}" | head -c 300)" >&2
+        rc=1
+    fi
+
+    # Sanity: a backup without a target is still allowed in the restricted project.
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-tgt.crt" --key "${INCUS_CONF}/secreg-tgt.key" -X POST \
+        -d '{"name":"b2"}' "https://${INCUS_ADDR}/1.0/instances/secreg-tgt-c/backups?project=secreg-tgt")"
+    if ! printf '%s\n' "${out}" | grep -q '"type":"async"'; then
+        echo "FAIL: a restricted client could no longer create a plain backup" >&2
+        printf '  got: %s\n' "$(printf '%s' "${out}" | head -c 300)" >&2
+        rc=1
+    fi
+
+    # Let any operation started above finish before cleaning up.
+    sleep 3
+
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-tgt.crt")"
+    rm -f "${INCUS_CONF}/secreg-tgt.crt" "${INCUS_CONF}/secreg-tgt.key"
+    incus delete -f secreg-tgt-c --project secreg-tgt
+    incus storage volume delete "${poolName}" secreg-tgt-v --project secreg-tgt
+    incus image delete "${fp}" --project secreg-tgt
+    incus project delete secreg-tgt
+
+    [ "${rc}" = "0" ]
+}
+
+test_security_regression_guestapi_body_size() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local out size
+
+    # Guest side client, busybox can't speak HTTP over a unix socket.
+    (
+        cd secreg-guest || return
+        CGO_ENABLED=0 go build -buildvcs=false ./...
+    )
+
+    # GHSA pending: the guest API decoded request bodies of any size, so a guest
+    # could make the daemon buffer far more than the instance's own memory limit.
+    incus launch testimage secreg-gbody -c security.guestapi=true
+    incus file push --mode 0755 secreg-guest/secreg-guest secreg-gbody/bin/
+
+    # Sanity: a small invalid state gets the usual answer.
+    out="$(incus exec secreg-gbody -- secreg-guest big-patch 16)"
+    if [ "${out%% *}" != "status=400" ]; then
+        echo "FAIL: the guest API state update did not answer as expected" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    # Pre-fix the whole 4MiB value is decoded and echoed back in the error.
+    out="$(incus exec secreg-gbody -- secreg-guest big-patch 4194304)"
+    size="${out##*size=}"
+    if [ "${size}" -gt 65536 ] 2>/dev/null || [ "${out#status=}" = "${out}" ]; then
+        echo "FAIL: the guest API read a 4MiB request body" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    secreg_assert_alive
+
+    incus delete -f secreg-gbody
+    rm -f secreg-guest/secreg-guest
+}
+
+test_security_regression_netns_address_count() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local count
+
+    # GHSA pending: the instance state reported every address found in the
+    # instance's network namespace, so the guest decided how much memory each
+    # state query cost the daemon.
+    incus launch testimage secreg-addrs
+    # shellcheck disable=SC2016
+    secreg_incus exec secreg-addrs -- sh -c '
+        i=0
+        while [ "${i}" -lt 9000 ]; do
+            ip addr add "10.$((100 + i / 62500)).$((i / 250 % 250)).$((i % 250 + 1))/32" dev lo
+            i=$((i + 1))
+        done'
+
+    # Make sure the addresses are there.
+    [ "$(incus exec secreg-addrs -- ip -4 addr show dev lo | grep -c "inet 10\.")" = "9000" ]
+
+    count="$(incus query /1.0/instances/secreg-addrs/state | jq '[.network // {} | .[] | .addresses // [] | .[]] | length')"
+    if [ "${count}" -gt 8192 ]; then
+        echo "FAIL: the instance state reported ${count} guest addresses" >&2
+        false
+    fi
+
+    secreg_assert_alive
+
+    incus delete -f secreg-addrs
+}
+
+test_security_regression_image_server_replies() {
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local work port crt key ready server cert req out sent start elapsed rc i bin
+    rc=0
+    bin="$(unset -f incus incus_remote 2>/dev/null; command -v incus)"
+
+    work="${TEST_DIR}/secreg-imgsrv"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    crt="${work}/server.crt"
+    key="${work}/server.key"
+    ready="${work}/ready"
+    port="$(local_tcp_port)"
+
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -nodes \
+        -keyout "${key}" -out "${crt}" -days 1 -subj "/CN=secreg-imgsrv" \
+        -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1
+
+    # GHSA pending: the image server of a download is chosen by the client. The
+    # daemon read that server's index whole into memory whatever its size, and
+    # a server that stopped sending during the image transfer held the image
+    # lock and the operation forever.
+    #
+    # Hostile simplestreams server: under /big the index never ends (capped at
+    # 256MiB, the count of bytes taken by the daemon is recorded), under /stall
+    # the catalog is valid but the image file stops after its first byte.
+    python3 - "${port}" "${crt}" "${key}" "${work}/sent" "${ready}" <<'EOF' &
+import http.server, json, socketserver, ssl, sys, time
+port, crt, key, sentfile, ready = sys.argv[1:6]
+product = "secreg:1:amd64:default"
+index = {"format": "index:1.0", "index": {"images": {
+    "datatype": "image-downloads", "path": "streams/v1/images.json",
+    "format": "products:1.0", "products": [product]}}}
+images = {"content_id": "images", "datatype": "image-downloads", "format": "products:1.0",
+          "products": {product: {
+              "aliases": "secreg/stall", "arch": "amd64", "os": "secreg", "release": "1",
+              "release_title": "1", "variant": "default",
+              "versions": {"20260101_0000": {"items": {
+                  "incus.tar.xz": {"ftype": "incus.tar.xz", "sha256": "a" * 64, "size": 1048576,
+                                   "path": "images/meta.tar.xz",
+                                   "combined_squashfs_sha256": "b" * 64},
+                  "root.squashfs": {"ftype": "squashfs", "sha256": "c" * 64, "size": 1048576,
+                                    "path": "images/root.squashfs"}}}}}}}
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, data):
+        body = json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if p.startswith("/big/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            sent = 0
+            chunk = b'{"a":"' + b"a" * (1024 * 1024)
+            try:
+                while sent < 256 * 1024 * 1024:
+                    self.wfile.write(chunk if sent == 0 else b"a" * (1024 * 1024))
+                    sent += 1024 * 1024
+            except Exception:
+                pass
+            with open(sentfile, "w") as f:
+                f.write(str(sent))
+            self.close_connection = True
+        elif p == "/stall/streams/v1/index.json":
+            self._json(index)
+        elif p == "/stall/streams/v1/images.json":
+            self._json(images)
+        elif p.startswith("/stall/images/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "1048576")
+            self.end_headers()
+            self.wfile.write(b"x")
+            self.wfile.flush()
+            time.sleep(600)
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+httpd = S(("127.0.0.1", int(port)), H)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(crt, key)
+httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+open(ready, "w").close()
+httpd.serve_forever()
+EOF
+    server=$!
+
+    i=0
+    while [ ! -e "${ready}" ] && [ "${i}" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    cert="$(jq -Rs . < "${crt}")"
+
+    # Endless index: the daemon must give up long before the server is done.
+    req="{\"source\":{\"type\":\"image\",\"mode\":\"pull\",\"protocol\":\"simplestreams\",\"server\":\"https://127.0.0.1:${port}/big\",\"alias\":\"x\",\"certificate\":${cert}}}"
+    secreg_incus query --wait -X POST --data "${req}" /1.0/images >/dev/null 2>&1 || true
+
+    i=0
+    while [ ! -e "${work}/sent" ] && [ "${i}" -lt 300 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    sent="$(cat "${work}/sent" 2>/dev/null || echo 268435456)"
+    echo "==> image_server_replies: the daemon took ${sent} bytes of index"
+    if [ "${sent}" -gt 134217728 ]; then
+        echo "FAIL: the daemon read ${sent} bytes of index from an image server" >&2
+        rc=1
+    fi
+
+    # Stalled transfer: the download must be cancelled once it has been idle for a minute.
+    req="{\"source\":{\"type\":\"image\",\"mode\":\"pull\",\"protocol\":\"simplestreams\",\"server\":\"https://127.0.0.1:${port}/stall\",\"alias\":\"secreg/stall\",\"certificate\":${cert}}}"
+    start="$(date +%s)"
+    out="$(timeout 110 "${bin}" --force-local query --wait -X POST --data "${req}" /1.0/images 2>&1 || true)"
+    elapsed=$(($(date +%s) - start))
+    echo "==> image_server_replies: stalled download returned after ${elapsed}s"
+    if [ "${elapsed}" -lt 30 ]; then
+        echo "FAIL: the stalled download test did not reach the image transfer" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    elif [ "${elapsed}" -ge 105 ]; then
+        echo "FAIL: a stalled image download was still running after ${elapsed}s" >&2
+        rc=1
+    fi
+
+    kill "${server}" 2>/dev/null || true
+    wait "${server}" 2>/dev/null || true
+
+    # Give the daemon a moment to notice the closed connection on the pre-fix path.
+    sleep 2
+    secreg_assert_alive
+
+    rm -rf "${work}"
+
+    [ "${rc}" = "0" ]
 }
