@@ -22,6 +22,7 @@ type cmdImport struct {
 	flagStorage string
 	flagConfig  []string
 	flagDevice  []string
+	flagCopy    bool
 }
 
 var cmdImportUsage = u.Usage{u.RemoteColonOpt, u.BackupFile, u.NewName(u.Instance).Optional()}
@@ -47,13 +48,17 @@ incus import backup0.tar.gz -d eth0,ipv4.address=10.0.0.10 -d eth0,ipv6.address=
     Create a new instance, overriding the static addresses of its eth0 device to match the local network.
 
 incus import backup0.tar.gz -c boot.autostart=true
-    Create a new instance, overriding one of its configuration keys.`,
+    Create a new instance, overriding one of its configuration keys.
+
+incus import backup0.tar.gz u3 --copy
+    Create a new instance named u3 with a new identity, alongside the instance the backup was made from.`,
 	))
 
 	cmd.RunE = c.run
 	cli.AddStringFlag(cmd.Flags(), &c.flagStorage, "storage|s", "", "", i18n.G("Storage pool name"))
 	cli.AddStringArrayFlag(cmd.Flags(), &c.flagConfig, "config|c", i18n.G("Config key/value to apply to the new instance (may be passed multiple times)"))
 	cli.AddStringArrayFlag(cmd.Flags(), &c.flagDevice, "device|d", i18n.G("New key/value to apply to a specific device (may be passed multiple times)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.flagCopy, "copy", i18n.G("Import as a copy, resetting volatile keys like volatile.uuid and MAC addresses"))
 
 	return cmd
 }
@@ -111,6 +116,7 @@ func (c *cmdImport) run(cmd *cobra.Command, args []string) error {
 		Name:     instanceName,
 		Config:   c.flagConfig,
 		Devices:  c.flagDevice,
+		Copy:     c.flagCopy,
 	}
 
 	op, err := d.CreateInstanceFromBackup(createArgs)
