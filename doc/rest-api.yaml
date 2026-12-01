@@ -23538,6 +23538,77 @@ paths:
             summary: Update the storage volume snapshot
             tags:
                 - storage
+    /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state:
+        get:
+            description: Gets a specific storage volume snapshot state (usage data).
+            operationId: storage_pool_volume_snapshot_type_state_get
+            parameters:
+                - description: Storage pool name
+                  in: path
+                  name: poolName
+                  required: true
+                  type: string
+                - description: Storage volume type
+                  in: path
+                  name: type
+                  required: true
+                  type: string
+                - description: Storage volume name
+                  in: path
+                  name: volumeName
+                  required: true
+                  type: string
+                - description: Snapshot name
+                  in: path
+                  name: snapshotName
+                  required: true
+                  type: string
+                - description: Project name
+                  in: query
+                  name: project
+                  type: string
+                  x-example: default
+                - description: Cluster member name
+                  in: query
+                  name: target
+                  type: string
+                  x-example: server01
+            produces:
+                - application/json
+            responses:
+                "200":
+                    description: Storage pool
+                    schema:
+                        description: Sync response
+                        properties:
+                            metadata:
+                                $ref: '#/definitions/StorageVolumeState'
+                            status:
+                                description: Status description
+                                example: Success
+                                type: string
+                            status_code:
+                                description: Status code
+                                example: 200
+                                type: integer
+                            type:
+                                description: Response type
+                                example: sync
+                                type: string
+                        type: object
+                "400":
+                    $ref: '#/responses/BadRequest'
+                "403":
+                    $ref: '#/responses/Forbidden'
+                "404":
+                    $ref: '#/responses/NotFound'
+                "409":
+                    $ref: '#/responses/Conflict'
+                "500":
+                    $ref: '#/responses/InternalServerError'
+            summary: Get the storage volume snapshot state
+            tags:
+                - storage
     /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots?recursion=1:
         get:
             description: Returns a list of storage volume snapshots (structs).
