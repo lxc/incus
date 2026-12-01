@@ -881,6 +881,29 @@ SELECT instances.id, projects.name AS project, instances.name, nodes.name AS nod
 	return &inst, nil
 }
 
+// GetInstanceWithUUID returns the project and name of the instance with the given volatile.uuid.
+func (c *ClusterTx) GetInstanceWithUUID(ctx context.Context, instanceUUID string) (string, string, error) {
+	key := "volatile.uuid"
+
+	configs, err := cluster.GetConfig(ctx, c.tx, "instances", "instance", cluster.ConfigFilter{Key: &key, Value: &instanceUUID})
+	if err != nil {
+		return "", "", err
+	}
+
+	for instanceID := range configs {
+		instances, err := cluster.GetInstances(ctx, c.tx, cluster.InstanceFilter{ID: &instanceID})
+		if err != nil {
+			return "", "", err
+		}
+
+		if len(instances) > 0 {
+			return instances[0].Project, instances[0].Name, nil
+		}
+	}
+
+	return "", "", api.StatusErrorf(http.StatusNotFound, "Instance not found")
+}
+
 // GetInstancePool returns the storage pool of a given instance (or snapshot).
 func (c *ClusterTx) GetInstancePool(ctx context.Context, projectName string, instanceName string) (string, error) {
 	// Strip snapshot name if supplied in instanceName, and lookup the storage pool of the parent instance
