@@ -23,6 +23,12 @@ var storagePoolVolumeTypeStateCmd = APIEndpoint{
 	Get: APIEndpointAction{Handler: storagePoolVolumeTypeStateGet, AccessHandler: allowPermission(auth.ObjectTypeStorageVolume, auth.EntitlementCanView, "poolName", "type", "volumeName")},
 }
 
+var storagePoolVolumeSnapshotTypeStateCmd = APIEndpoint{
+	Path: "storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state",
+
+	Get: APIEndpointAction{Handler: storagePoolVolumeSnapshotTypeStateGet, AccessHandler: allowPermission(auth.ObjectTypeStorageVolume, auth.EntitlementCanView, "poolName", "type", "volumeName", "location")},
+}
+
 // swagger:operation GET /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/state storage storage_pool_volume_type_state_get
 //
 //	Get the storage volume state
@@ -90,6 +96,86 @@ var storagePoolVolumeTypeStateCmd = APIEndpoint{
 //	  "500":
 //	    $ref: "#/responses/InternalServerError"
 func storagePoolVolumeTypeStateGet(d *Daemon, r *http.Request) response.Response {
+	return storagePoolVolumeStateGet(d, r, false)
+}
+
+// swagger:operation GET /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state storage storage_pool_volume_snapshot_type_state_get
+//
+//	Get the storage volume snapshot state
+//
+//	Gets a specific storage volume snapshot state (usage data).
+//
+//	---
+//	produces:
+//	  - application/json
+//	parameters:
+//	  - in: path
+//	    name: poolName
+//	    description: Storage pool name
+//	    type: string
+//	    required: true
+//	  - in: path
+//	    name: type
+//	    description: Storage volume type
+//	    type: string
+//	    required: true
+//	  - in: path
+//	    name: volumeName
+//	    description: Storage volume name
+//	    type: string
+//	    required: true
+//	  - in: path
+//	    name: snapshotName
+//	    description: Snapshot name
+//	    type: string
+//	    required: true
+//	  - in: query
+//	    name: project
+//	    description: Project name
+//	    type: string
+//	    x-example: default
+//	  - in: query
+//	    name: target
+//	    description: Cluster member name
+//	    type: string
+//	    x-example: server01
+//	responses:
+//	  "200":
+//	    description: Storage pool
+//	    schema:
+//	      type: object
+//	      description: Sync response
+//	      properties:
+//	        type:
+//	          type: string
+//	          description: Response type
+//	          example: sync
+//	        status:
+//	          type: string
+//	          description: Status description
+//	          example: Success
+//	        status_code:
+//	          type: integer
+//	          description: Status code
+//	          example: 200
+//	        metadata:
+//	          $ref: "#/definitions/StorageVolumeState"
+//	  "400":
+//	    $ref: "#/responses/BadRequest"
+//	  "403":
+//	    $ref: "#/responses/Forbidden"
+//	  "404":
+//	    $ref: "#/responses/NotFound"
+//	  "409":
+//	    $ref: "#/responses/Conflict"
+//	  "500":
+//	    $ref: "#/responses/InternalServerError"
+func storagePoolVolumeSnapshotTypeStateGet(d *Daemon, r *http.Request) response.Response {
+	return storagePoolVolumeStateGet(d, r, true)
+}
+
+// storagePoolVolumeStateGet returns the state of a volume or of one of its snapshots.
+func storagePoolVolumeStateGet(d *Daemon, r *http.Request, snapshot bool) response.Response {
 	s := d.State()
 
 	// Get the name of the pool the storage volume is supposed to be attached to.
@@ -108,6 +194,16 @@ func storagePoolVolumeTypeStateGet(d *Daemon, r *http.Request) response.Response
 	volumeName, err := pathVar(r, "volumeName")
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	if snapshot {
+		// Get the name of the snapshot.
+		snapshotName, err := pathVar(r, "snapshotName")
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		volumeName = fmt.Sprintf("%s/%s", volumeName, snapshotName)
 	}
 
 	// Convert the volume type name to our internal integer representation.
