@@ -3673,3 +3673,8 @@ The backup source is described by `source.backup`, with `type` set to `url` and 
 This is exposed as `incus storage volume import-url`.
 
 This also adds the `restricted.backups.servers` project option, the list of servers a restricted project may import backups from.
+
+## `storage_volume_snapshot_state`
+
+Adds `GET /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state`, which returns the state of a storage volume snapshot.
+For block volumes, `usage.total` is the actual size of the snapshot.

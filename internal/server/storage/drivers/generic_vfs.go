@@ -590,7 +590,7 @@ func genericVFSGetVolumeDiskPath(vol Volume) (string, error) {
 
 // genericVFSGetVolumeDiskSize returns the size in bytes of a block volume for drivers keeping it in a file.
 func genericVFSGetVolumeDiskSize(vol Volume) (int64, error) {
-	if vol.IsSnapshot() || !IsContentBlock(vol.contentType) {
+	if !IsContentBlock(vol.contentType) || (vol.IsSnapshot() && IsQcow2Block(vol)) {
 		return -1, ErrNotSupported
 	}
 

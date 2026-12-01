@@ -1265,8 +1265,12 @@ func (d *linstor) UpdateVolume(vol Volume, changedConfig map[string]string) erro
 
 // GetVolumeDiskSize returns the size in bytes of a block volume without mounting it.
 func (d *linstor) GetVolumeDiskSize(vol Volume) (int64, error) {
-	if vol.IsSnapshot() || !IsContentBlock(vol.contentType) {
+	if !IsContentBlock(vol.contentType) {
 		return -1, ErrNotSupported
+	}
+
+	if vol.IsSnapshot() {
+		return d.getSnapshotSize(vol)
 	}
 
 	return d.getVolumeSize(vol)
@@ -1284,6 +1288,11 @@ func (d *linstor) GetVolumeUsage(vol Volume) (int64, error) {
 		}
 
 		return int64(stat.Blocks-stat.Bfree) * int64(stat.Bsize), nil
+	}
+
+	// Snapshot usage isn't tracked.
+	if vol.IsSnapshot() {
+		return -1, ErrNotSupported
 	}
 
 	usageInKiB, err := d.getVolumeUsage(vol)

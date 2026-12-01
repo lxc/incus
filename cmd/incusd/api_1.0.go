@@ -144,6 +144,7 @@ var api10 = []APIEndpoint{
 	storagePoolVolumeTypeCustomBackupExportCmd,
 	storagePoolVolumeTypeRebuildCmd,
 	storagePoolVolumeTypeStateCmd,
+	storagePoolVolumeSnapshotTypeStateCmd,
 	warningsCmd,
 	warningCmd,
 	metricsCmd,
