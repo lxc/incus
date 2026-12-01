@@ -534,7 +534,7 @@ func (d *zfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcData 
 		}
 
 		// Re-apply the base mount options.
-		if v.contentType == ContentTypeFS {
+		if v.contentType == ContentTypeFS && !d.isBlockBacked(v) {
 			if zfsDelegate {
 				// Unset the zoned property so the mountpoint property can be updated.
 				err := d.setDatasetProperties(d.dataset(v, false), "zoned=off")
