@@ -364,6 +364,7 @@ do_storage_driver_zfs() {
     incus stop -f c4
     incus snapshot create c4 snap0
     incus export c4 "${INCUS_DIR}/c4.tar.gz"
+    incus export c4 "${INCUS_DIR}/c4-optimized.tar.gz" --optimized-storage
     incus rm -f c4
 
     incus import "${INCUS_DIR}/c4.tar.gz" c4
@@ -372,6 +373,13 @@ do_storage_driver_zfs() {
     incus start c4
     incus exec c4 -- test -f /root/foo
     rm "${INCUS_DIR}/c4.tar.gz"
+
+    incus import "${INCUS_DIR}/c4-optimized.tar.gz" c8 --copy
+    [ "$(zfs get -H -o value type incustest-"$(basename "${INCUS_DIR}")/containers/c8")" = "volume" ]
+    incus start c8
+    incus exec c8 -- test -f /root/foo
+    incus rm -f c8
+    rm "${INCUS_DIR}/c4-optimized.tar.gz"
 
     # Snapshot and restore
     incus snapshot create c4 snap1
