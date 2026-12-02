@@ -2,17 +2,21 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/lxc/incus/v7/internal/migration"
 	localMigration "github.com/lxc/incus/v7/internal/server/migration"
+	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 )
 
@@ -149,4 +153,46 @@ func TestMigrationIndexHeaderNilVolumeSnapshot(t *testing.T) {
 	conn = &indexHeaderConn{bytes.NewBufferString(`{"config": {"VolumeSnapshots": [null]}}`)}
 	_, err = b.migrationIndexHeaderReceive(l, localMigration.IndexHeaderVersion, conn, false)
 	require.ErrorContains(t, err, "Bad volume snapshot definition")
+}
+
+// TestCustomVolumeLock checks that a custom volume can't be replaced while it's being read.
+func TestCustomVolumeLock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	// Readers share the lock, including through snapshots of the volume.
+	unlockReader, err := CustomVolumeLock(ctx, "pool1", "default", "vol1", false)
+	require.NoError(t, err)
+
+	unlockSnapReader, err := CustomVolumeLock(ctx, "pool1", "default", "vol1/snap0", false)
+	require.NoError(t, err)
+
+	// Other volumes aren't affected.
+	unlockOther, err := CustomVolumeLock(ctx, "pool1", "default", "vol2", true)
+	require.NoError(t, err)
+	unlockOther()
+
+	unlockOther, err = CustomVolumeLock(ctx, "pool1", "project1", "vol1", true)
+	require.NoError(t, err)
+	unlockOther()
+
+	// An exclusive user gives up while there are readers.
+	_, err = CustomVolumeLock(ctx, "pool1", "default", "vol1", true)
+	require.True(t, api.StatusErrorCheck(err, http.StatusLocked))
+	require.ErrorContains(t, err, `Storage volume "vol1" is in use by another operation`)
+
+	unlockReader()
+	unlockSnapReader()
+
+	ctx, cancel = context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	// And readers give up while there is an exclusive user.
+	unlockWriter, err := CustomVolumeLock(ctx, "pool1", "default", "vol1", true)
+	require.NoError(t, err)
+
+	_, err = CustomVolumeLock(ctx, "pool1", "default", "vol1/snap0", false)
+	require.True(t, api.StatusErrorCheck(err, http.StatusLocked))
+
+	unlockWriter()
 }

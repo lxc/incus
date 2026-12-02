@@ -95,6 +95,14 @@ func (s *migrationSourceWs) DoStorage(st *state.State, projectName string, poolN
 		return err
 	}
 
+	// Don't let the volume be replaced while waiting on the target and sending it.
+	unlock, err := storagePools.CustomVolumeLock(st.ShutdownCtx, poolName, projectName, volName, false)
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
 	srcConfig, err := pool.GenerateCustomVolumeBackupConfig(projectName, volName, !s.volumeOnly, migrateOp)
 	if err != nil {
 		return fmt.Errorf("Failed generating volume migration config: %w", err)

@@ -13,6 +13,7 @@ type lock struct {
 	waitCh    chan struct{}
 	createdAt time.Time
 	waiters   int
+	shared    int
 }
 
 // Info describes a held named lock.
@@ -20,6 +21,7 @@ type Info struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 	Waiters   int       `json:"waiters"`
+	Shared    int       `json:"shared"`
 }
 
 // locks is a hashmap that allows functions to check whether the operation they are about to perform
@@ -39,8 +41,19 @@ type UnlockFunc func()
 // On successfully acquiring the lock, it returns an unlock function which needs to be called to unlock the lock.
 // If the context is canceled then nil will be returned.
 func Lock(ctx context.Context, lockName string) (UnlockFunc, error) {
+	return lockWait(ctx, lockName, false)
+}
+
+// RLock takes a named lock in shared mode, along with any other shared holder and excluding Lock.
+// Shared holders don't queue behind a waiting Lock, so a holder can safely take the same lock again.
+func RLock(ctx context.Context, lockName string) (UnlockFunc, error) {
+	return lockWait(ctx, lockName, true)
+}
+
+// lockWait blocks until the lock is established or the context is cancelled.
+func lockWait(ctx context.Context, lockName string, shared bool) (UnlockFunc, error) {
 	for {
-		unlock, waitCh := tryLock(lockName, true)
+		unlock, waitCh := tryLock(lockName, true, shared)
 		if unlock != nil {
 			return unlock, nil
 		}
@@ -68,7 +81,7 @@ func Lock(ctx context.Context, lockName string) (UnlockFunc, error) {
 // If the lock is acquired successfully, it returns an unlock function that
 // must be called to release the lock.
 func TryLock(lockName string) (UnlockFunc, chan struct{}) {
-	return tryLock(lockName, false)
+	return tryLock(lockName, false, false)
 }
 
 // List returns the currently held locks, sorted by name.
@@ -82,6 +95,7 @@ func List() []Info {
 			Name:      name,
 			CreatedAt: held.createdAt,
 			Waiters:   held.waiters,
+			Shared:    held.shared,
 		})
 	}
 
@@ -92,11 +106,38 @@ func List() []Info {
 	return infos
 }
 
-// tryLock is TryLock with the option of registering as a waiter when the lock is already held.
-func tryLock(lockName string, wait bool) (UnlockFunc, chan struct{}) {
+// tryLock is TryLock with the options of registering as a waiter when the lock is already held and of sharing it.
+func tryLock(lockName string, wait bool, shared bool) (UnlockFunc, chan struct{}) {
 	// Get exclusive access to the map and see if there is already an operation ongoing.
 	locksMutex.Lock()
 	held, ok := locks[lockName]
+
+	if shared && (!ok || held.shared > 0) {
+		// Join the other shared holders, or become the first one.
+		if !ok {
+			held = &lock{waitCh: make(chan struct{}), createdAt: time.Now()}
+			locks[lockName] = held
+		}
+
+		held.shared++
+		locksMutex.Unlock()
+
+		var once sync.Once
+
+		return func() {
+			once.Do(func() {
+				locksMutex.Lock()
+				defer locksMutex.Unlock()
+
+				// The last shared holder releases the lock.
+				held.shared--
+				if held.shared == 0 {
+					close(held.waitCh)
+					delete(locks, lockName)
+				}
+			})
+		}, held.waitCh
+	}
 
 	if !ok {
 		// No ongoing operation, create a new channel to indicate our new operation.
