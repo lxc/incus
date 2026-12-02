@@ -191,6 +191,7 @@ This rule rejects all traffic that doesn't match any of the rules in the applied
 
 You can change this behavior with the network and NIC level `security.acls.default.ingress.action` and `security.acls.default.egress.action` settings.
 The NIC level settings override the network level settings.
+On OVN networks, the NIC level default actions can't differ from those of a network that has ACLs of its own.
 
 For example, to set the default action for inbound traffic to `allow` for all instances connected to a network, use the following command:
 

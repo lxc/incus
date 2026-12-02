@@ -1146,7 +1146,7 @@
 					{
 						"security.acls.default.egress.action": {
 							"default": "reject",
-							"longdesc": "",
+							"longdesc": "This can't differ from the network's default action when the network has ACLs of its own.",
 							"managed": "no",
 							"shortdesc": "Action to use for egress traffic that doesn't match any ACL rule",
 							"type": "string"
@@ -1164,7 +1164,7 @@
 					{
 						"security.acls.default.ingress.action": {
 							"default": "reject",
-							"longdesc": "",
+							"longdesc": "This can't differ from the network's default action when the network has ACLs of its own.",
 							"managed": "no",
 							"shortdesc": "Action to use for ingress traffic that doesn't match any ACL rule",
 							"type": "string"
