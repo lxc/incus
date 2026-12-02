@@ -13,6 +13,7 @@ import (
 	"time"
 
 	internalInstance "github.com/lxc/incus/v6/internal/instance"
+	"github.com/lxc/incus/v6/internal/server/db/cluster"
 	"github.com/lxc/incus/v6/internal/server/db/query"
 	"github.com/lxc/incus/v6/internal/version"
 	"github.com/lxc/incus/v6/shared/api"
@@ -368,6 +369,18 @@ func (c *ClusterTx) UpdateStoragePoolVolume(ctx context.Context, projectName str
 		return err
 	}
 
+	tablePrefix := "storage_volumes"
+	columnPrefix := "storage_volume"
+	if isSnapshot {
+		tablePrefix = "storage_volumes_snapshots"
+		columnPrefix = "storage_volume_snapshot"
+	}
+
+	err = cluster.CheckLimits(ctx, c.tx, tablePrefix, columnPrefix, volume.ID, volumeConfig, nil)
+	if err != nil {
+		return err
+	}
+
 	err = storageVolumeConfigClear(c.tx, volume.ID, isSnapshot)
 	if err != nil {
 		return err
@@ -446,6 +459,11 @@ func (c *ClusterTx) CreateStoragePoolVolume(ctx context.Context, projectName str
 	remoteDrivers := StorageRemoteDriverNames()
 
 	driver, err := c.GetStoragePoolDriver(ctx, poolID)
+	if err != nil {
+		return -1, err
+	}
+
+	err = cluster.CheckLimits(ctx, c.tx, "storage_volumes", "storage_volume", -1, volumeConfig, nil)
 	if err != nil {
 		return -1, err
 	}

@@ -69,7 +69,12 @@ func Create(s *state.State, projectName string, aclInfo *api.NetworkACLsPost) er
 		}
 
 		if aclInfo.Config != nil {
-			err := cluster.CreateNetworkACLConfig(ctx, tx.Tx(), id, aclInfo.Config)
+			err := cluster.CheckLimits(ctx, tx.Tx(), "networks_acls", "network_acl", -1, aclInfo.Config, nil)
+			if err != nil {
+				return err
+			}
+
+			err = cluster.CreateNetworkACLConfig(ctx, tx.Tx(), id, aclInfo.Config)
 			if err != nil {
 				return err
 			}

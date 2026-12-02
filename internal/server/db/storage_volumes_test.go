@@ -4,12 +4,17 @@ package db_test
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lxc/incus/v6/internal/server/db"
+	"github.com/lxc/incus/v6/internal/server/db/cluster"
+	"github.com/lxc/incus/v6/shared/api"
 )
 
 // Addresses of all nodes with matching volume name are returned.
@@ -67,4 +72,50 @@ INSERT INTO storage_volumes(storage_pool_id, node_id, name, type, project_id, de
 `
 	_, err := tx.Tx().Exec(stmt, poolID, nodeID, name)
 	require.NoError(t, err)
+}
+
+// Config key limits apply to volumes and their snapshots.
+func TestStoragePoolVolumeConfigLimit(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	poolID := addPool(t, tx, "pool1")
+
+	config := func(count int) map[string]string {
+		config := make(map[string]string, count)
+		for i := range count {
+			config[fmt.Sprintf("user.%d", i)] = "x"
+		}
+
+		return config
+	}
+
+	_, err := tx.CreateStoragePoolVolume(ctx, "default", "big", "", db.StoragePoolVolumeTypeCustom, poolID, config(cluster.MaxConfigKeys+1), 0, time.Time{})
+	require.True(t, api.StatusErrorCheck(err, http.StatusBadRequest))
+
+	volumeID, err := tx.CreateStoragePoolVolume(ctx, "default", "vol", "", db.StoragePoolVolumeTypeCustom, poolID, config(cluster.MaxConfigKeys), 0, time.Time{})
+	require.NoError(t, err)
+
+	err = tx.UpdateStoragePoolVolume(ctx, "default", "vol", db.StoragePoolVolumeTypeCustom, poolID, "", config(cluster.MaxConfigKeys+1))
+	require.True(t, api.StatusErrorCheck(err, http.StatusBadRequest))
+
+	// A volume from before the limit stays updatable as long as it doesn't grow.
+	for i := range 10 {
+		_, err = tx.Tx().ExecContext(ctx, "INSERT INTO storage_volumes_config (storage_volume_id, key, value) VALUES (?, ?, 'x')", volumeID, fmt.Sprintf("user.old%d", i))
+		require.NoError(t, err)
+	}
+
+	err = tx.UpdateStoragePoolVolume(ctx, "default", "vol", db.StoragePoolVolumeTypeCustom, poolID, "", config(cluster.MaxConfigKeys+10))
+	require.NoError(t, err)
+
+	err = tx.UpdateStoragePoolVolume(ctx, "default", "vol", db.StoragePoolVolumeTypeCustom, poolID, "", config(cluster.MaxConfigKeys+11))
+	require.True(t, api.StatusErrorCheck(err, http.StatusBadRequest))
+
+	// A snapshot may hold as many keys as its volume.
+	_, err = tx.CreateStorageVolumeSnapshot(ctx, "default", "vol/snap0", "", db.StoragePoolVolumeTypeCustom, poolID, config(cluster.MaxConfigKeys+10), time.Time{}, time.Time{})
+	require.NoError(t, err)
+
+	_, err = tx.CreateStorageVolumeSnapshot(ctx, "default", "vol/snap1", "", db.StoragePoolVolumeTypeCustom, poolID, config(cluster.MaxConfigKeys+11), time.Time{}, time.Time{})
+	require.True(t, api.StatusErrorCheck(err, http.StatusBadRequest))
 }

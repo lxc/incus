@@ -12,6 +12,7 @@ import (
 	"time"
 
 	internalInstance "github.com/lxc/incus/v6/internal/instance"
+	"github.com/lxc/incus/v6/internal/server/db/cluster"
 	"github.com/lxc/incus/v6/internal/server/db/query"
 	"github.com/lxc/incus/v6/shared/api"
 )
@@ -30,6 +31,12 @@ func (c *ClusterTx) CreateStorageVolumeSnapshot(ctx context.Context, projectName
 	parentID, err := c.storagePoolVolumeGetTypeID(ctx, projectName, volumeName, volumeType, poolID, c.nodeID)
 	if err != nil {
 		return -1, fmt.Errorf("Failed finding parent volume record for snapshot: %w", err)
+	}
+
+	// A snapshot may hold as much as its volume does.
+	err = cluster.CheckLimits(ctx, c.tx, "storage_volumes", "storage_volume", parentID, volumeConfig, nil)
+	if err != nil {
+		return -1, err
 	}
 
 	_, err = c.tx.ExecContext(ctx, "UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'storage_volumes'")
@@ -65,6 +72,11 @@ func (c *ClusterTx) UpdateStorageVolumeSnapshot(ctx context.Context, projectName
 	}
 
 	volume, err := c.GetStoragePoolVolume(ctx, poolID, projectName, volumeType, volumeName, true)
+	if err != nil {
+		return err
+	}
+
+	err = cluster.CheckLimits(ctx, c.tx, "storage_volumes_snapshots", "storage_volume_snapshot", volume.ID, volumeConfig, nil)
 	if err != nil {
 		return err
 	}

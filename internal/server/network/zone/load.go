@@ -140,6 +140,11 @@ func Create(s *state.State, projectName string, zoneInfo *api.NetworkZonesPost) 
 			return err
 		}
 
+		err = cluster.CheckLimits(ctx, tx.Tx(), "networks_zones", "network_zone", -1, zoneInfo.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = cluster.CreateNetworkZoneConfig(ctx, tx.Tx(), id, zoneInfo.Config)
 		if err != nil {
 			return err

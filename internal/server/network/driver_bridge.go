@@ -2784,6 +2784,11 @@ func (n *bridge) ForwardCreate(forward api.NetworkForwardsPost, clientType reque
 			return err
 		}
 
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", -1, forward.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = dbCluster.CreateNetworkForwardConfig(ctx, tx.Tx(), forwardID, forward.Config)
 		if err != nil {
 			return err
@@ -2992,6 +2997,11 @@ func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, 
 		}
 
 		err = dbCluster.UpdateNetworkForward(ctx, tx.Tx(), n.ID(), listenAddress, fwd)
+		if err != nil {
+			return err
+		}
+
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", curForwardID, newForward.Config, nil)
 		if err != nil {
 			return err
 		}

@@ -123,6 +123,11 @@ func UpdateNetworkACLAPI(ctx context.Context, db tx, id int64, put *api.NetworkA
 		return err
 	}
 
+	err = CheckLimits(ctx, db, "networks_acls", "network_acl", id, put.Config, nil)
+	if err != nil {
+		return err
+	}
+
 	err = UpdateNetworkACLConfig(ctx, db, id, put.Config)
 	if err != nil {
 		return err

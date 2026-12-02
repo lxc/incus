@@ -12,6 +12,7 @@ import (
 
 	dqliteDriver "github.com/cowsql/go-cowsql/driver"
 
+	"github.com/lxc/incus/v6/internal/server/db/cluster"
 	"github.com/lxc/incus/v6/internal/server/db/query"
 	"github.com/lxc/incus/v6/internal/version"
 	"github.com/lxc/incus/v6/shared/api"
@@ -294,6 +295,11 @@ func (c *ClusterTx) CreateStoragePoolBucket(ctx context.Context, poolID int64, p
 		nodeID = c.nodeID
 	}
 
+	err = cluster.CheckLimits(ctx, c.tx, "storage_buckets", "storage_bucket", -1, info.Config, nil)
+	if err != nil {
+		return -1, err
+	}
+
 	// Insert a new Storage Bucket record.
 	result, err := c.tx.ExecContext(ctx, `
 		INSERT INTO storage_buckets
@@ -353,6 +359,11 @@ func storageBucketPoolConfigAdd(tx *sql.Tx, bucketID int64, config map[string]st
 
 // UpdateStoragePoolBucket updates an existing Storage Bucket.
 func (c *ClusterTx) UpdateStoragePoolBucket(ctx context.Context, poolID int64, bucketID int64, info *api.StorageBucketPut) error {
+	err := cluster.CheckLimits(ctx, c.tx, "storage_buckets", "storage_bucket", bucketID, info.Config, nil)
+	if err != nil {
+		return err
+	}
+
 	// Update existing Storage Bucket record.
 	res, err := c.tx.ExecContext(ctx, `
 		UPDATE storage_buckets
