@@ -4696,6 +4696,15 @@ func (d *lxc) cleanup() {
 // and related state) are removed along with the instance.
 // When false, dependencies are preserved (e.g. storage-only moves).
 func (d *lxc) Delete(force bool, cleanupDependencies bool) error {
+	if d.IsSnapshot() {
+		parentName, _, _ := api.GetParentAndSnapshotName(d.name)
+
+		err := d.checkSnapshotChange(parentName)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Setup a new operation.
 	op, err := operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionDelete, nil, false, false)
 	if err != nil {
@@ -4898,6 +4907,15 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 
 	if d.IsRunning() {
 		return errors.New("Renaming of running instance not allowed")
+	}
+
+	if d.IsSnapshot() {
+		parentName, _, _ := api.GetParentAndSnapshotName(d.name)
+
+		err := d.checkSnapshotChange(parentName)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Setup a new operation so a rename can't race another operation on the instance.

@@ -873,8 +873,23 @@ func (d *common) runHooks(hooks []func() error) error {
 	return nil
 }
 
+// checkSnapshotChange refuses snapshot changes while the instance is being moved.
+func (d *common) checkSnapshotChange(instName string) error {
+	op := operationlock.Get(d.project.Name, instName)
+	if op != nil && op.ActionMatch(operationlock.ActionMigrate) {
+		return api.StatusErrorf(http.StatusConflict, "Instance %q is being moved", instName)
+	}
+
+	return nil
+}
+
 // snapshot handles the common part of the snapshotting process.
 func (d *common) snapshotCommon(inst instance.Instance, name string, expiry time.Time, stateful bool) error {
+	err := d.checkSnapshotChange(inst.Name())
+	if err != nil {
+		return err
+	}
+
 	reverter := revert.New()
 	defer reverter.Fail()
 
