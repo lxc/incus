@@ -206,6 +206,30 @@ test_container_devices_nic_routed() {
     incus exec "${ctName}2" -- ping -c2 -W5 "192.0.2.1${ipRand}"
     incus exec "${ctName}2" -- ping6 -c2 -W5 "2001:db8::1${ipRand}"
 
+    # Check a route used by another running instance can't be taken over.
+    incus init testimage "${ctName}3"
+    incus config device add "${ctName}3" eth0 nic name=eth0 nictype=routed ipv4.address="192.0.2.2${ipRand}"
+    ! incus start "${ctName}3" || false
+    ip -4 route show "192.0.2.2${ipRand}" | grep -F "$(incus config get "${ctName}2" volatile.eth0.host_name)"
+
+    # Check a route of the host can't be taken over either.
+    ip link add "${ctName}stl" type veth peer name "${ctName}stp"
+    ip link set "${ctName}stl" up
+    ip -4 route add "192.0.2.4${ipRand}/32" dev "${ctName}stl"
+    incus config device set "${ctName}3" eth0 ipv4.address="192.0.2.4${ipRand}"
+    ! incus start "${ctName}3" || false
+    ip -4 route show "192.0.2.4${ipRand}" | grep -F "${ctName}stl"
+
+    # Check a route left behind by an instance which isn't running gets replaced.
+    incus init testimage "${ctName}4"
+    incus config device add "${ctName}4" eth0 nic name=eth0 nictype=routed
+    incus config set "${ctName}4" volatile.eth0.host_name="${ctName}stl"
+    incus start "${ctName}3"
+    ip -4 route show "192.0.2.4${ipRand}" | grep -F "$(incus config get "${ctName}3" volatile.eth0.host_name)"
+    incus delete -f "${ctName}3"
+    incus delete "${ctName}4"
+    ip link delete "${ctName}stl" 2>/dev/null || true
+
     incus stop -f "${ctName}2"
     incus stop -f "${ctName}"
 

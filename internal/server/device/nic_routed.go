@@ -28,6 +28,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/device/nictype"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
+	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v7/internal/server/ip"
 	"github.com/lxc/incus/v7/internal/server/network"
 	"github.com/lxc/incus/v7/internal/server/network/acl"
@@ -846,6 +847,9 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 		}
 	}
 
+	// Remove the interface of an unclean stop along with its routes, before its name is forgotten.
+	d.removeStaleHostInterface()
+
 	saveData["host_name"] = d.config["host_name"]
 
 	var peerName string
@@ -1224,7 +1228,6 @@ func (d *nicRouted) MigrationHandedOver() error {
 }
 
 // addHostRoute adds a route through the host interface to the VRF and to every requested table.
-// Existing routes are replaced so a leftover or learned route can't block the start.
 func (d *nicRouted) addHostRoute(route *net.IPNet, via net.IP, family ip.Family, tables []string) error {
 	// If a VRF is set we still add a route into the VRF's own table (empty Table value).
 	if d.config["vrf"] != "" {
@@ -1237,7 +1240,7 @@ func (d *nicRouted) addHostRoute(route *net.IPNet, via net.IP, family ip.Family,
 			VRF:     d.config["vrf"],
 		}
 
-		err := r.Replace()
+		err := d.installHostRoute(&r)
 		if err != nil {
 			return fmt.Errorf("Failed adding host route %q: %w", r.Route, err)
 		}
@@ -1252,13 +1255,93 @@ func (d *nicRouted) addHostRoute(route *net.IPNet, via net.IP, family ip.Family,
 			Via:     via,
 		}
 
-		err := r.Replace()
+		err := d.installHostRoute(&r)
 		if err != nil {
 			return fmt.Errorf("Failed adding host route %q to table %q: %w", r.Route, r.Table, err)
 		}
 	}
 
 	return nil
+}
+
+// installHostRoute adds a host route, replacing an existing one only if an instance left it behind.
+func (d *nicRouted) installHostRoute(r *ip.Route) error {
+	err := r.Add()
+	if err == nil || !errors.Is(err, unix.EEXIST) {
+		return err
+	}
+
+	devNames, err := r.Conflicts()
+	if err != nil {
+		return err
+	}
+
+	err = d.checkHostRouteLeftover(devNames)
+	if err != nil {
+		return err
+	}
+
+	return r.Replace()
+}
+
+// checkHostRouteLeftover checks that routes through the given interfaces may be replaced by ours.
+// That's the case for our own instance's host interfaces and for those recorded (volatile host_name)
+// by local instances which aren't running, as an unclean stop leaves the interface and its routes behind.
+// Interfaces of other active instances and those no instance recorded (the host's own) are refused.
+func (d *nicRouted) checkHostRouteLeftover(devNames []string) error {
+	var instances []instance.Instance
+
+	for _, devName := range devNames {
+		if devName != "" && devName == d.config["host_name"] {
+			continue
+		}
+
+		if devName != "" && instances == nil {
+			var err error
+
+			instances, err = instance.LoadNodeAll(d.state, instancetype.Any)
+			if err != nil {
+				return err
+			}
+		}
+
+		recorded := false
+		for _, inst := range instances {
+			if !nicRoutedRecordedHostName(inst, devName) {
+				continue
+			}
+
+			recorded = true
+
+			if inst.Project().Name == d.inst.Project().Name && inst.Name() == d.inst.Name() {
+				continue
+			}
+
+			// An instance in the middle of an operation may be starting and already hold its routes.
+			if inst.IsRunning() || operationlock.Get(inst.Project().Name, inst.Name()) != nil {
+				return errors.New("Route is in use by another instance")
+			}
+		}
+
+		if !recorded {
+			d.logger.Warn("Refusing to replace existing host route", logger.Ctx{"interface": devName})
+
+			return errors.New("Route already exists on the host")
+		}
+	}
+
+	return nil
+}
+
+// nicRoutedRecordedHostName returns whether the instance recorded the interface as the host side of one of its NICs.
+func nicRoutedRecordedHostName(inst instance.Instance, devName string) bool {
+	for k, v := range inst.LocalConfig() {
+		if v == devName && devName != "" && strings.HasPrefix(k, "volatile.") && strings.HasSuffix(k, ".host_name") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // setupParentSysctls configures the required sysctls on the parent to allow l2proxy to work.
