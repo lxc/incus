@@ -563,7 +563,7 @@ func internalVirtualMachineOnResize(d *Daemon, r *http.Request) response.Respons
 			return response.BadRequest(fmt.Errorf("Invalid device/size tuple: %s", dev))
 		}
 
-		size, err := strconv.ParseInt(fields[1], 16, 64)
+		size, err := strconv.ParseInt(fields[1], 10, 64)
 		if err != nil {
 			return response.BadRequest(err)
 		}
