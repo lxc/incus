@@ -76,6 +76,11 @@ When enabled, Incus advertises a `/32` (IPv4) or `/128` (IPv6) route for each ru
 - If the instance NIC has a static `ipv4.address` or `ipv6.address` set, that address is advertised as soon as the instance starts.
 - Otherwise, Incus looks up the dynamically allocated addresses (DHCPv4, DHCPv6 or SLAAC) tied to the NIC's MAC address in the kernel neighbor table for a short period after the instance starts. This requires the instance to generate some network traffic shortly after booting so that its address becomes visible.
 
+```{important}
+An instance that is free to use any address on the bridge can claim an address of the network's subnet that belongs to another instance and have it advertised.
+Enable `security.ipv4_filtering` and `security.ipv6_filtering` on the NICs of instances that you do not trust.
+```
+
 ```bash
 incus network set incusbr0 bgp.ipv4.instances=true
 incus network set incusbr0 bgp.ipv6.instances=true

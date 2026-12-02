@@ -233,6 +233,9 @@ When using network ACLs with a bridge network, be aware of the following limitat
 - {ref}`ACL groups and network selectors <network-acls-selectors>` are not supported.
 - Baseline network service rules are added before ACL rules (in their respective INPUT/OUTPUT chains), because we cannot differentiate between INPUT/OUTPUT and FORWARD traffic once we have jumped into the ACL chain.
   Because of this, ACL rules cannot be used to block baseline service rules.
+- Traffic belonging to an established connection is allowed ahead of the ACL rules, and connections are tracked for the host as a whole.
+  The rules therefore rely on instances not being able to send traffic from an address that isn't theirs.
+  Enable `security.ipv4_filtering` and `security.ipv6_filtering` on the NICs of instances that you do not trust and that share a bridge with instances protected by ACLs.
 
 (network-acls-routed-limitations)=
 ## Routed NIC limitations
