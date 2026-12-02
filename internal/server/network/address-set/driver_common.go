@@ -376,6 +376,11 @@ func (d *common) Update(config *api.NetworkAddressSetPut, clientType request.Cli
 			}
 
 			// Update the configuration.
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_address_sets", "network_address_set", int64(dbRecord.ID), config.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.UpdateNetworkAddressSetConfig(ctx, tx.Tx(), int64(dbRecord.ID), config.Config)
 			if err != nil {
 				return err

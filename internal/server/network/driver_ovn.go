@@ -8721,6 +8721,11 @@ func (n *ovn) ForwardCreate(forward api.NetworkForwardsPost, clientType request.
 				return err
 			}
 
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", -1, forward.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.CreateNetworkForwardConfig(ctx, tx.Tx(), forwardID, forward.Config)
 			if err != nil {
 				return err
@@ -8858,6 +8863,11 @@ func (n *ovn) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, cli
 			}
 
 			err = dbCluster.UpdateNetworkForward(ctx, tx.Tx(), n.ID(), listenAddress, fwd)
+			if err != nil {
+				return err
+			}
+
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", curForwardID, newForward.Config, nil)
 			if err != nil {
 				return err
 			}
@@ -9588,6 +9598,11 @@ func (n *ovn) LoadBalancerCreate(loadBalancer api.NetworkLoadBalancersPost, clie
 			}
 
 			// Save the load balancer configuration.
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_load_balancers", "network_load_balancer", -1, loadBalancer.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.CreateNetworkLoadBalancerConfig(ctx, tx.Tx(), loadBalancerID, loadBalancer.Config)
 			if err != nil {
 				return err
@@ -9736,6 +9751,11 @@ func (n *ovn) LoadBalancerUpdate(listenAddress string, req api.NetworkLoadBalanc
 			}
 
 			err = dbCluster.UpdateNetworkLoadBalancer(ctx, tx.Tx(), n.ID(), listenAddress, lb)
+			if err != nil {
+				return err
+			}
+
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_load_balancers", "network_load_balancer", curLoadBalancerID, newLoadBalancer.Config, nil)
 			if err != nil {
 				return err
 			}
@@ -10855,6 +10875,11 @@ func (n *ovn) PeerUpdate(peerName string, req api.NetworkPeerPut) error {
 		}
 
 		// Update the peer configuration.
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_peers", "network_peer", dbCurPeer.ID, newPeer.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = dbCluster.UpdateNetworkPeerConfig(ctx, tx.Tx(), dbCurPeer.ID, newPeer.Config)
 		if err != nil {
 			return fmt.Errorf("Failed to update network peer config: %w", err)

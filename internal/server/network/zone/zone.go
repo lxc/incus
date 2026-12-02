@@ -388,6 +388,11 @@ func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType)
 				return err
 			}
 
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_zones", "network_zone", int64(dbZone.ID), config.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.UpdateNetworkZoneConfig(ctx, tx.Tx(), int64(dbZone.ID), config.Config)
 			if err != nil {
 				return err

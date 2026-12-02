@@ -155,6 +155,11 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 			return err
 		}
 
+		err = cluster.CheckLimits(ctx, tx.Tx(), "profiles", "profile", id, req.Config, devices)
+		if err != nil {
+			return err
+		}
+
 		err = cluster.UpdateProfileConfig(ctx, tx.Tx(), id, req.Config)
 		if err != nil {
 			return err

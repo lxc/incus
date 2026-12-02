@@ -73,6 +73,11 @@ func Create(s *state.State, projectName string, asInfo *api.NetworkAddressSetsPo
 			return err
 		}
 
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_address_sets", "network_address_set", -1, asInfo.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = dbCluster.CreateNetworkAddressSetConfig(ctx, tx.Tx(), id, asInfo.Config)
 		if err != nil {
 			return err
