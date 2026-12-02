@@ -4606,6 +4606,12 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 	}
 
 	err = inst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
+		// Leave volumes attached after the snapshot alone, their snapshot only holds the data at attach time.
+		srcDev := src.ExpandedDevices()[dev.Name]
+		if util.IsFalseOrEmpty(srcDev["dependent"]) || srcDev["pool"] != dev.Config["pool"] || srcDev["source"] != dev.Config["source"] {
+			return nil
+		}
+
 		// Load the pool for the disk.
 		diskPool, err := LoadByName(b.state, dev.Config["pool"])
 		if err != nil {
