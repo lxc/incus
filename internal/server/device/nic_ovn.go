@@ -45,7 +45,7 @@ type ovnNet interface {
 	network.Network
 
 	UplinkName() string
-	InstanceDevicePortValidateExternalAddress(instanceProject api.Project, externalAddress net.IP) error
+	InstanceDevicePortValidateExternalAddress(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalAddress net.IP) error
 	InstanceDevicePortValidateExternalRoutes(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalRoutes []*net.IPNet) error
 	InstanceDevicePortValidateAddresses(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error
 	InstanceDevicePortAdd(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error
@@ -597,7 +597,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 	// Validate the external address against the list of network forwards.
 	isNetworkForward := func(value string) error {
 		// Check the project restrictions first so as not to reveal the forwards of another project.
-		err := d.network.InstanceDevicePortValidateExternalAddress(instConf.Project(), net.ParseIP(value))
+		err := d.network.InstanceDevicePortValidateExternalAddress(instConf.Project(), d.inst, d.name, net.ParseIP(value))
 		if err != nil {
 			return err
 		}
