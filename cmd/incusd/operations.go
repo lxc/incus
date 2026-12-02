@@ -635,7 +635,7 @@ func operationCancel(s *state.State, r *http.Request, projectName string, op *ap
 //
 //	Get the operations
 //
-//	Returns a list of operations (structs).
+//	Returns the operations (structs), grouped by status.
 //
 //	---
 //	produces:
@@ -670,10 +670,12 @@ func operationCancel(s *state.State, r *http.Request, projectName string, op *ap
 //	          description: Status code
 //	          example: 200
 //	        metadata:
-//	          type: array
-//	          description: List of operations
-//	          items:
-//	            $ref: "#/definitions/Operation"
+//	          type: object
+//	          description: JSON object of operation statuses to operations
+//	          additionalProperties:
+//	            type: array
+//	            items:
+//	              $ref: "#/definitions/Operation"
 //	  "400":
 //	    $ref: "#/responses/BadRequest"
 //	  "403":
