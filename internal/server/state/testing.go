@@ -30,6 +30,7 @@ func NewTestState(t *testing.T) (*State, func()) {
 
 	state := &State{
 		ShutdownCtx:            context.TODO(),
+		HostShutdownCtx:        context.TODO(),
 		DB:                     &db.DB{Node: node, Cluster: cluster},
 		OS:                     os,
 		Firewall:               firewall.New(),
