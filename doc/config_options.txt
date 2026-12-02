@@ -1315,7 +1315,7 @@ The `local` routing table (255) cannot be used.
 :managed: "no"
 :shortdesc: "Action to use for egress traffic that doesn't match any ACL rule"
 :type: "string"
-
+This can't differ from the network's default action when the network has ACLs of its own.
 ```
 
 ```{config:option} security.acls.default.egress.logged devices-nic_ovn
@@ -1331,7 +1331,7 @@ The `local` routing table (255) cannot be used.
 :managed: "no"
 :shortdesc: "Action to use for ingress traffic that doesn't match any ACL rule"
 :type: "string"
-
+This can't differ from the network's default action when the network has ACLs of its own.
 ```
 
 ```{config:option} security.acls.default.ingress.logged devices-nic_ovn

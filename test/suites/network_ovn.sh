@@ -2217,6 +2217,26 @@ test_network_ovn_acl() {
     ! incus exec c2 -- ping -c1 -w5 -4 c1.incus || false
     ! incus exec c2 -- ping -c1 -w5 -6 c1.incus || false
 
+    # Check a NIC can't change the default actions of a network with ACLs.
+    ! incus config device set c1 eth0 security.acls.default.ingress.action=allow || false
+    ! incus config device set c1 eth0 security.acls.default.egress.action=allow || false
+    incus config device set c1 eth0 security.acls.default.ingress.action=reject
+    incus config device unset c1 eth0 security.acls.default.ingress.action
+
+    # Check a default action set on the NIC before the network got its ACLs is kept but ignored.
+    incus network unset ovn0 security.acls
+    incus config device set c1 eth0 security.acls.default.ingress.action=allow
+    incus network set ovn0 security.acls=incusbr0-ping
+    sleep 2
+    ! incus exec c2 -- ping -c1 -w5 -4 10.10.11.2 || false
+    ! incus exec c2 -- ping -c1 -w5 -6 fd42:4242:4242:1011::2 || false
+    incus config set c1 user.foo=bar
+    incus restart -f c1
+    sleep 5
+    ! incus exec c2 -- ping -c1 -w5 -4 10.10.11.2 || false
+    ! incus exec c2 -- ping -c1 -w5 -6 fd42:4242:4242:1011::2 || false
+    incus config device unset c1 eth0 security.acls.default.ingress.action
+
     # Create new ACL to allow ingress ping, assign to NIC and test pinging static assigned IPs.
     incus network acl create ingress-ping
     incus network acl rule add ingress-ping ingress action=allow protocol=icmp4
