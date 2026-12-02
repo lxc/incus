@@ -46,6 +46,7 @@ type ovnNet interface {
 
 	UplinkName() string
 	InstanceDevicePortValidateExternalAddress(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalAddress net.IP) error
+	InstanceDevicePortValidateACLDefaults(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, devConfig deviceConfig.Device) error
 	InstanceDevicePortValidateExternalRoutes(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalRoutes []*net.IPNet) error
 	InstanceDevicePortValidateAddresses(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error
 	InstanceDevicePortAdd(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error
@@ -236,7 +237,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 		"security.acls",
 
 		// gendoc:generate(entity=devices, group=nic_ovn, key=security.acls.default.ingress.action)
-		//
+		// This can't differ from the network's default action when the network has ACLs of its own.
 		// ---
 		//  type: string
 		//  default: reject
@@ -245,7 +246,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 		"security.acls.default.ingress.action",
 
 		// gendoc:generate(entity=devices, group=nic_ovn, key=security.acls.default.egress.action)
-		//
+		// This can't differ from the network's default action when the network has ACLs of its own.
 		// ---
 		//  type: string
 		//  default: reject
@@ -658,6 +659,12 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 				return fmt.Errorf("Cannot use %q in a restricted project on a network from another project", k)
 			}
 		}
+	}
+
+	// Check the default ACL actions don't change those of a network with ACLs.
+	err = d.network.InstanceDevicePortValidateACLDefaults(instConf.Project(), d.inst, d.name, d.config)
+	if err != nil {
+		return err
 	}
 
 	// Check Security ACLs exist and can be applied to the network.
