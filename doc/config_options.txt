@@ -930,6 +930,7 @@ Only supported on native Linux bridges.
 ```{config:option} ipv4.address devices-nic_ipvlan
 :shortdesc: "Comma-delimited list of IPv4 static addresses to add to the instance (in l2 mode, these can be specified as CIDR values or singular addresses using a subnet of /24)"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -950,6 +951,7 @@ The `local` routing table (255) cannot be used.
 ```{config:option} ipv6.address devices-nic_ipvlan
 :shortdesc: "Comma-delimited list of IPv6 static addresses to add to the instance (in `l2` mode, these can be specified as CIDR values or singular addresses using a subnet of /64)"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -1679,6 +1681,7 @@ Only supported when the parent is a native Linux bridge.
 ```{config:option} ipv4.address devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv4 static addresses to add to the instance"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -1709,6 +1712,7 @@ The custom policy routing table ID to add IPv4 static routes to (in addition to 
 :type: "string"
 When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 The `local` routing table (255) cannot be used.
+In restricted projects, at most 16 tables can be set.
 
 ```
 
@@ -1722,12 +1726,14 @@ The `local` routing table (255) cannot be used.
 ```{config:option} ipv4.routes devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv4 static routes to add on host to NIC (without L2 ARP/NDP proxy)"
 :type: "string"
+In restricted projects, at most 256 routes can be set.
 
 ```
 
 ```{config:option} ipv6.address devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv6 static addresses to add to the instance"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -1758,6 +1764,7 @@ The custom policy routing table ID to add IPv6 static routes to (in addition to 
 :type: "string"
 When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 The `local` routing table (255) cannot be used.
+In restricted projects, at most 16 tables can be set.
 
 ```
 
@@ -1771,6 +1778,7 @@ The `local` routing table (255) cannot be used.
 ```{config:option} ipv6.routes devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv6 static routes to add on host to NIC (without L2 ARP/NDP proxy)"
 :type: "string"
+In restricted projects, at most 256 routes can be set.
 
 ```
 

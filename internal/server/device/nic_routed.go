@@ -256,12 +256,16 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv4.routes)
 		//
+		// In restricted projects, at most 256 routes can be set.
+		//
 		// ---
 		//  type: string
 		//  shortdesc: Comma-delimited list of IPv4 static routes to add on host to NIC (without L2 ARP/NDP proxy)
 		"ipv4.routes",
 
 		// gendoc:generate(entity=devices, group=nic_routed, key=ipv6.routes)
+		//
+		// In restricted projects, at most 256 routes can be set.
 		//
 		// ---
 		//  type: string
@@ -306,6 +310,7 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 		//
 		// When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 		// The `local` routing table (255) cannot be used.
+		// In restricted projects, at most 16 tables can be set.
 		//
 		// ---
 		//  type: string
@@ -317,6 +322,7 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 		//
 		// When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
 		// The `local` routing table (255) cannot be used.
+		// In restricted projects, at most 16 tables can be set.
 		//
 		// ---
 		//  type: string
@@ -496,12 +502,16 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 
 	// gendoc:generate(entity=devices, group=nic_routed, key=ipv4.address)
 	//
+	// In restricted projects, at most 256 addresses can be set.
+	//
 	// ---
 	//  type: string
 	//  shortdesc: Comma-delimited list of IPv4 static addresses to add to the instance
 	rules["ipv4.address"] = validate.Optional(validate.IsListOf(validate.IsNetworkAddressV4))
 
 	// gendoc:generate(entity=devices, group=nic_routed, key=ipv6.address)
+	//
+	// In restricted projects, at most 256 addresses can be set.
 	//
 	// ---
 	//  type: string
@@ -541,6 +551,22 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 
 		return nil
 	})
+
+	// Bound the per-entry work done at validation and start for restricted projects.
+	err = nicValidateListLimits(instConf, d.config, nicRestrictedMaxAddresses, "ipv4.address", "ipv6.address")
+	if err != nil {
+		return err
+	}
+
+	err = nicValidateListLimits(instConf, d.config, nicRestrictedMaxRoutes, "ipv4.routes", "ipv6.routes")
+	if err != nil {
+		return err
+	}
+
+	err = nicValidateListLimits(instConf, d.config, nicRestrictedMaxHostTables, "ipv4.host_tables", "ipv6.host_tables")
+	if err != nil {
+		return err
+	}
 
 	err = d.config.Validate(rules)
 	if err != nil {
