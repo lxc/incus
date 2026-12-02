@@ -826,11 +826,18 @@ func (v Volume) Clone() Volume {
 	return NewVolume(v.driver, v.pool, v.volType, v.contentType, v.name, newConfig, newPoolConfig)
 }
 
-// OperationLockName returns the name of the lock held while a volume's content is being put in
-// place, so that access to the volume waits until it is ready. It omits the content type so the
-// filesystem and ISO/block forms of one custom volume share it.
+// VolumeOperationLockName returns the name of the lock taken exclusively while a volume or its content is
+// replaced and shared while it is read. It omits the content type so the filesystem and ISO/block forms of
+// one custom volume share it, and snapshots share the lock of their parent volume.
+func VolumeOperationLockName(poolName string, volType VolumeType, volName string) string {
+	parentName, _, _ := api.GetParentAndSnapshotName(volName)
+
+	return fmt.Sprintf("volume-operation_%s_%s_%s", poolName, volType, parentName)
+}
+
+// OperationLockName returns the name of the operation lock of the volume.
 func (v Volume) OperationLockName() string {
-	return fmt.Sprintf("volume-operation_%s_%s_%s", v.Pool(), v.Type(), v.Name())
+	return VolumeOperationLockName(v.pool, v.volType, v.name)
 }
 
 // forkfileLockName returns the forkfile lock name.
@@ -889,7 +896,7 @@ func (v Volume) LockForkfile() (locking.UnlockFunc, error) {
 // FileSFTPConn returns a connection to the forkfile handler.
 func (v Volume) FileSFTPConn(s *state.State) (net.Conn, error) {
 	// Wait for any in-progress operation that is still putting this volume's content in place.
-	opUnlock, err := locking.Lock(context.TODO(), v.OperationLockName())
+	opUnlock, err := locking.RLock(context.TODO(), v.OperationLockName())
 	if err != nil {
 		return nil, err
 	}
