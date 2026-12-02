@@ -1351,3 +1351,32 @@ func pingOverIfaceByName(deadline time.Time, address net.IP, parentInterface str
 
 	return nil
 }
+
+// Most entries the list options of routed and ipvlan NICs can have in restricted projects.
+const (
+	nicRestrictedMaxAddresses  = 256
+	nicRestrictedMaxRoutes     = 256
+	nicRestrictedMaxHostTables = 16
+)
+
+// nicValidateListLimits caps the entries of comma-delimited options for instances of restricted projects.
+func nicValidateListLimits(instConf instance.ConfigReader, config deviceConfig.Device, limit int, keys ...string) error {
+	if !util.IsTrue(instConf.Project().Config["restricted"]) {
+		return nil
+	}
+
+	for _, key := range keys {
+		count := 0
+		for entry := range strings.SplitSeq(config[key], ",") {
+			if strings.TrimSpace(entry) != "" {
+				count++
+			}
+		}
+
+		if count > limit {
+			return fmt.Errorf("Too many entries in %q (%d, restricted projects are limited to %d)", key, count, limit)
+		}
+	}
+
+	return nil
+}
