@@ -535,7 +535,7 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 			return response.InternalError(err)
 		}
 
-		return response.PipeResponse(r, reader)
+		return response.PipeResponse(r, reader, exportWriteTimeout, backupCancel)
 	}
 
 	return operations.OperationResponse(op)

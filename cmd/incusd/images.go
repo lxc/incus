@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/cowsql/go-cowsql/cluster/membership"
 	"github.com/kballard/go-shellquote"
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/sync/semaphore"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/internal/filter"
@@ -149,7 +151,93 @@ func (w *errorRecordingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func compressFile(compress string, infile io.Reader, outfile io.Writer) error {
+// compressorLimiter limits running compressors, server-wide and per project.
+type compressorLimiter struct {
+	global     *semaphore.Weighted
+	perProject int64
+
+	mu       sync.Mutex
+	projects map[string]*compressorProject
+}
+
+// compressorProject tracks the slots of one project, refs counts both holders and waiters.
+type compressorProject struct {
+	slots *semaphore.Weighted
+	refs  int
+}
+
+// newCompressorLimiter leaves at least one slot out of reach of any single project.
+func newCompressorLimiter(slots int64) *compressorLimiter {
+	return &compressorLimiter{
+		global:     semaphore.NewWeighted(slots),
+		perProject: max(1, slots-1),
+		projects:   map[string]*compressorProject{},
+	}
+}
+
+// unref drops the project entry once nothing holds or waits on it.
+func (l *compressorLimiter) unref(projectName string, p *compressorProject) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	p.refs--
+	if p.refs == 0 {
+		delete(l.projects, projectName)
+	}
+}
+
+// acquire waits for a slot and returns the function releasing it.
+func (l *compressorLimiter) acquire(ctx context.Context, projectName string) (func(), error) {
+	l.mu.Lock()
+	p, ok := l.projects[projectName]
+	if !ok {
+		p = &compressorProject{slots: semaphore.NewWeighted(l.perProject)}
+		l.projects[projectName] = p
+	}
+
+	p.refs++
+	l.mu.Unlock()
+
+	// The project slot comes first so that a project never queues for more than its share.
+	err := p.slots.Acquire(ctx, 1)
+	if err != nil {
+		l.unref(projectName, p)
+
+		return nil, err
+	}
+
+	err = l.global.Acquire(ctx, 1)
+	if err != nil {
+		p.slots.Release(1)
+		l.unref(projectName, p)
+
+		return nil, err
+	}
+
+	return func() {
+		l.global.Release(1)
+		p.slots.Release(1)
+		l.unref(projectName, p)
+	}, nil
+}
+
+// compressorSlots limits how many compressors run at once, further requests wait for a slot.
+var compressorSlots = newCompressorLimiter(int64(max(4, runtime.NumCPU()/2)))
+
+// compressFile runs the compressor once a slot is available to the project.
+func compressFile(ctx context.Context, projectName string, compress string, infile io.Reader, outfile io.Writer) error {
+	release, err := compressorSlots.acquire(ctx, projectName)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
+	return runCompressor(ctx, compress, infile, outfile)
+}
+
+// runCompressor runs the compressor, the caller is responsible for holding a slot.
+func runCompressor(ctx context.Context, compress string, infile io.Reader, outfile io.Writer) error {
 	// Compressors with reproducible output and the flags needed for it.
 	reproducible := map[string][]string{
 		"gzip": {"-n"},
@@ -182,11 +270,15 @@ func compressFile(compress string, infile io.Reader, outfile io.Writer) error {
 		}
 
 		args = append(args, "--no-skip", "--force", "--compressor", "xz", tempfile.Name())
-		cmd = exec.Command(args[0], args[1:]...)
+		cmd = exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Stdin = infile
 
 		output, err := cmd.CombinedOutput()
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
 			return fmt.Errorf("tar2sqfs: %v (%v)", err, strings.TrimSpace(string(output)))
 		}
 		// Replay the result to outfile
@@ -224,12 +316,16 @@ func compressFile(compress string, infile io.Reader, outfile io.Writer) error {
 		writer := &errorRecordingWriter{w: outfile}
 		stderr := bytes.Buffer{}
 
-		cmd := exec.Command(fields[0], args...)
+		cmd := exec.CommandContext(ctx, fields[0], args...)
 		cmd.Stdin = infile
 		cmd.Stdout = writer
 		cmd.Stderr = &stderr
 		err := cmd.Run()
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
 			if writer.err != nil {
 				return writer.err
 			}
@@ -407,6 +503,15 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 		}
 	}
 
+	// Wait for a slot (a publish counts as one even when it runs two compressors).
+	releaseCompressor := func() {}
+	if compress != "none" {
+		releaseCompressor, err = compressorSlots.acquire(ctx, c.Project().Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Setup tar, optional compress and sha256 to happen in one pass.
 	wg := sync.WaitGroup{}
 	var compressErr error
@@ -426,7 +531,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 
 		go func() {
 			defer wg.Done()
-			compressErr = compressFile(compress, tarReader, compressWriter)
+			compressErr = runCompressor(ctx, compress, tarReader, compressWriter)
 
 			// If a compression error occurred, close the writer to end the instance export.
 			if compressErr != nil {
@@ -450,7 +555,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 
 		go func() {
 			defer wg.Done()
-			compressErr = compressFile(compress, tarReader, compressWriter)
+			compressErr = runCompressor(ctx, compress, tarReader, compressWriter)
 			// If a compression error occurred, close the writer to end the instance export.
 			if compressErr != nil {
 				_ = rootfsProgressWriter.Close()
@@ -494,6 +599,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 	_ = metaProgressWriter.Close()
 	_ = rootfsProgressWriter.Close()
 	wg.Wait() // Wait until compression helper has finished if used.
+	releaseCompressor()
 	_ = metaFile.Close()
 	_ = rootfsFile.Close()
 

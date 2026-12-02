@@ -800,13 +800,16 @@ func (r *upgradeResponse) Render(w http.ResponseWriter) error {
 }
 
 type pipeResponse struct {
-	req    *http.Request
-	reader *io.PipeReader
+	req     *http.Request
+	reader  *io.PipeReader
+	timeout time.Duration
+	cancel  func()
 }
 
 // PipeResponse returns a new pipe response.
-func PipeResponse(r *http.Request, reader *io.PipeReader) Response {
-	return &pipeResponse{r, reader}
+// A client accepting no data for the timeout gets dropped, cancel is called when the response is cut short.
+func PipeResponse(r *http.Request, reader *io.PipeReader, timeout time.Duration, cancel func()) Response {
+	return &pipeResponse{r, reader, timeout, cancel}
 }
 
 // Code returns the HTTP code.
@@ -814,25 +817,68 @@ func (r *pipeResponse) Code() int {
 	return http.StatusOK
 }
 
+// stallWriter fails a write which the client doesn't accept within the timeout.
+type stallWriter struct {
+	w       io.Writer
+	rc      *http.ResponseController
+	timeout time.Duration
+}
+
+// Write sends and flushes the data under a deadline of its own.
+func (s *stallWriter) Write(p []byte) (int, error) {
+	err := s.rc.SetWriteDeadline(time.Now().Add(s.timeout))
+	if err != nil {
+		return 0, err
+	}
+
+	n, err := s.w.Write(p)
+	if err == nil {
+		err = s.rc.Flush()
+	}
+
+	// An HTTP/2 deadline resets the stream even with no write pending, so clear it.
+	_ = s.rc.SetWriteDeadline(time.Time{})
+
+	return n, err
+}
+
 // Render writes the response.
 func (r *pipeResponse) Render(w http.ResponseWriter) error {
 	defer logger.WarnOnError(r.reader.Close, "Failed to close reader")
+
+	rc := http.NewResponseController(w)
+
+	var dst io.Writer = w
+	if r.timeout > 0 {
+		dst = &stallWriter{w: w, rc: rc, timeout: r.timeout}
+	}
+
+	// Stop waiting for data once the client is gone.
+	stop := context.AfterFunc(r.req.Context(), func() { _ = r.reader.CloseWithError(r.req.Context().Err()) })
+	defer stop()
+
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(r.Code())
 
 	// We really want to flush the headers now, so that we do not hit a timeout on the receiver side
 	// in the case of slow optimized storage export.
-	flusher, ok := w.(http.Flusher)
-	if ok {
-		flusher.Flush()
-	}
+	_ = rc.Flush()
 
-	_, err := util.SafeCopy(w, r.reader)
+	_, err := util.SafeCopy(dst, r.reader)
 	if err != nil {
+		if r.cancel != nil {
+			r.cancel()
+		}
+
 		// It's too late to send a clean error back to the client, so
 		// instead use the Go HTTP ErrAbortHandler logic to terminate the
 		// connection. This does not cause the daemon itself to panic.
 		panic(http.ErrAbortHandler)
+	}
+
+	// Bound the end of the response as well, the server clears this once done.
+	if r.timeout > 0 {
+		_ = rc.SetWriteDeadline(time.Now().Add(r.timeout))
 	}
 
 	return nil
