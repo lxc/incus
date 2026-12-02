@@ -15,12 +15,22 @@ import (
 )
 
 // validateInstancePath rejects a path that could escape the instance when used as a mount target,
-// as liblxc resolves ".." components against the host before pivot_root.
+// as liblxc resolves ".." components and /proc process links against the host before pivot_root.
 func validateInstancePath(value string) error {
 	for _, part := range strings.Split(value, "/") {
 		if part == ".." {
 			return errors.New("Path may not contain \"..\" components")
 		}
+	}
+
+	parts := strings.Split(strings.TrimPrefix(filepath.Clean("/"+value), "/"), "/")
+	if len(parts) < 2 || parts[0] != "proc" {
+		return nil
+	}
+
+	_, err := strconv.ParseUint(parts[1], 10, 32)
+	if err == nil || parts[1] == "self" || parts[1] == "thread-self" {
+		return errors.New("Path may not go through a /proc process directory")
 	}
 
 	return nil
