@@ -3838,11 +3838,13 @@ func (d *lxc) onStop(args map[string]string) error {
 	// Make sure we can't call go-lxc functions by mistake
 	d.fromHook = true
 
-	// Record power state.
-	err = d.VolatileSet(map[string]string{
-		"volatile.last_state.power": instance.PowerStateStopped,
-		"volatile.last_state.ready": "false",
-	})
+	// Record power state, keeping it on server shutdown so the instance gets started back.
+	volatile := map[string]string{"volatile.last_state.ready": "false"}
+	if d.state.HostShutdownCtx.Err() == nil {
+		volatile["volatile.last_state.power"] = instance.PowerStateStopped
+	}
+
+	err = d.VolatileSet(volatile)
 	if err != nil {
 		// Don't return an error here as we still want to cleanup the instance even if DB not available.
 		d.logger.Error("Failed recording last power state", logger.Ctx{"err": err})
