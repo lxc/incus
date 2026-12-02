@@ -634,7 +634,7 @@ func storagePoolVolumeTypeCustomBackupsPost(d *Daemon, r *http.Request) response
 			return response.InternalError(err)
 		}
 
-		return response.PipeResponse(r, reader)
+		return response.PipeResponse(r, reader, exportWriteTimeout, backupCancel)
 	}
 
 	return operations.OperationResponse(op)
