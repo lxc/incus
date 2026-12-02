@@ -289,6 +289,61 @@ func (r *Route) Replace() error {
 	return nil
 }
 
+// Conflicts returns the devices of the existing routes preventing this one from being added.
+// Those have the same prefix, table, metric and TOS, a route without a device is returned as "".
+func (r *Route) Conflicts() ([]string, error) {
+	route, err := r.netlinkRoute(routeApply)
+	if err != nil {
+		return nil, err
+	}
+
+	// The kernel uses the main table and, for IPv6, a metric of 1024 when those are unset.
+	filter := &netlink.Route{Dst: route.Dst, Table: route.Table}
+	if filter.Table == 0 {
+		filter.Table = unix.RT_TABLE_MAIN
+	}
+
+	priority := route.Priority
+	if priority == 0 && r.Family == FamilyV6 {
+		priority = 1024
+	}
+
+	devNames := []string{}
+	addLink := func(index int) {
+		devName := ""
+
+		if index != 0 {
+			link, err := netlink.LinkByIndex(index)
+			if err == nil {
+				devName = link.Attrs().Name
+			}
+		}
+
+		devNames = append(devNames, devName)
+	}
+
+	err = netlink.RouteListFilteredIter(route.Family, filter, netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE, func(existing netlink.Route) (cont bool) {
+		if existing.Priority != priority || existing.Tos != route.Tos {
+			return true
+		}
+
+		if len(existing.MultiPath) == 0 {
+			addLink(existing.LinkIndex)
+		}
+
+		for _, nexthop := range existing.MultiPath {
+			addLink(nexthop.LinkIndex)
+		}
+
+		return true
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Failed to list routes matching %+v: %w", route, err)
+	}
+
+	return devNames, nil
+}
+
 // List lists matching routes.
 func (r *Route) List() ([]Route, error) {
 	routes := []Route{}

@@ -314,6 +314,7 @@ IP addresses, gateways and routes
   ```
 
   The NIC type configures static routes on the host pointing to the instance's `veth` interface for all of the instance's IPs.
+  The instance fails to start if one of those routes already exists on the host or is used by another running instance.
 
 Multiple IP addresses
 : Each NIC device can have multiple IP addresses added to it.
