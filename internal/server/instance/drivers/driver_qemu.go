@@ -2805,8 +2805,23 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		}
 	}
 
-	// Attempt to drop privileges (doesn't work when restoring state).
-	if !stateful && d.state.OS.UnprivUser != "" {
+	// Attempt to drop privileges.
+	dropPrivileges := d.state.OS.UnprivUser != ""
+	if dropPrivileges && d.migrationSharedConfig && seCtx == "" {
+		// The shared config volume is read-only, so only drop privileges if the source already did.
+		var stat unix.Stat_t
+
+		err = unix.Stat(d.Path(), &stat)
+		if err != nil {
+			return err
+		}
+
+		if int(stat.Uid) != int(d.state.OS.UnprivUID) {
+			dropPrivileges = false
+		}
+	}
+
+	if dropPrivileges {
 		qemuUID := int(d.state.OS.UnprivUID)
 
 		// SELinux policies don't let the confined QEMU domain switch user, the domain confines it instead.
@@ -2840,35 +2855,38 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 			}
 		}
 
-		// Change ownership of main instance directory.
-		err = os.Chown(d.Path(), qemuUID, -1)
-		if err != nil {
-			err = fmt.Errorf("Failed to chown instance path: %w", err)
-			return err
-		}
+		// A shared config volume is read-only here and was set up by the source.
+		if !d.migrationSharedConfig {
+			// Change ownership of main instance directory.
+			err = os.Chown(d.Path(), qemuUID, -1)
+			if err != nil {
+				err = fmt.Errorf("Failed to chown instance path: %w", err)
+				return err
+			}
 
-		// Change ownership of config directory files so they are accessible to the
-		// unprivileged qemu process so that the 9p share can work.
-		//
-		// Security note: The 9P share will present the UID owner of these files on the host
-		// to the VM. In order to ensure that non-root users in the VM cannot access these
-		// files be sure to mount the 9P share in the VM with the "access=0" option to allow
-		// only root user in VM to access the mounted share.
-		err = filepath.Walk(filepath.Join(d.Path(), "config"),
-			func(path string, info os.FileInfo, err error) error {
-				if err != nil {
-					return err
-				}
+			// Change ownership of config directory files so they are accessible to the
+			// unprivileged qemu process so that the 9p share can work.
+			//
+			// Security note: The 9P share will present the UID owner of these files on the host
+			// to the VM. In order to ensure that non-root users in the VM cannot access these
+			// files be sure to mount the 9P share in the VM with the "access=0" option to allow
+			// only root user in VM to access the mounted share.
+			err = filepath.Walk(filepath.Join(d.Path(), "config"),
+				func(path string, info os.FileInfo, err error) error {
+					if err != nil {
+						return err
+					}
 
-				err = os.Chown(path, qemuUID, -1)
-				if err != nil {
-					return err
-				}
+					err = os.Chown(path, qemuUID, -1)
+					if err != nil {
+						return err
+					}
 
-				return nil
-			})
-		if err != nil {
-			return err
+					return nil
+				})
+			if err != nil {
+				return err
+			}
 		}
 	}
 
