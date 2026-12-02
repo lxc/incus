@@ -156,6 +156,11 @@ func AddressSetUsedBy(s *state.State, projectName string, usageFunc func(aclName
 			return err
 		})
 		if err != nil {
+			// The ACL was deleted since it got listed.
+			if response.IsNotFoundError(err) {
+				continue
+			}
+
 			return fmt.Errorf("Failed loading ACL %q: %w", aclName, err)
 		}
 
@@ -296,7 +301,7 @@ func GetAddressSetsForACLs(s *state.State, projectName string, ACLNames []string
 			return nil
 		}, setName)
 		if err != nil {
-			return nil, fmt.Errorf("Failed to fetch address set %s use", setName)
+			return nil, fmt.Errorf("Failed to fetch address set %s use: %w", setName, err)
 		}
 	}
 
