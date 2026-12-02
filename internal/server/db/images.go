@@ -847,6 +847,19 @@ func (c *ClusterTx) UpdateImage(ctx context.Context, id int, fname string, sz in
 		return err
 	}
 
+	// Only refuse properties above the limit if they grow.
+	if len(properties) > cluster.MaxConfigKeys {
+		oldCount, err := query.Count(ctx, c.tx, "images_properties", "image_id=?", id)
+		if err != nil {
+			return err
+		}
+
+		err = cluster.CheckConfigCount(oldCount, properties)
+		if err != nil {
+			return err
+		}
+	}
+
 	_, err = c.tx.ExecContext(ctx, `DELETE FROM images_properties WHERE image_id=?`, id)
 	if err != nil {
 		return err
@@ -902,6 +915,11 @@ func (c *ClusterTx) CreateImage(ctx context.Context, project string, fp string, 
 	arch, err := osarch.ArchitectureID(architecture)
 	if err != nil {
 		arch = 0
+	}
+
+	err = cluster.CheckConfigCount(0, properties)
+	if err != nil {
+		return err
 	}
 
 	imageType := instancetype.Any

@@ -267,6 +267,11 @@ func (c *ClusterTx) GetNetworkNameAndProjectWithID(ctx context.Context, networkI
 
 // CreateNetworkConfig adds a new entry in the networks_config table.
 func (c *ClusterTx) CreateNetworkConfig(networkID, nodeID int64, config map[string]string) error {
+	err := cluster.CheckConfigCount(0, config)
+	if err != nil {
+		return err
+	}
+
 	return c.networkConfigAdd(networkID, nodeID, config)
 }
 
@@ -794,6 +799,11 @@ func (c *ClusterTx) getNetworkConfig(ctx context.Context, tx *ClusterTx, network
 
 // CreateNetwork creates a new network.
 func (c *ClusterTx) CreateNetwork(ctx context.Context, projectName string, name string, description string, netType NetworkType, config map[string]string) (int64, error) {
+	err := cluster.CheckConfigCount(0, config)
+	if err != nil {
+		return -1, err
+	}
+
 	// Insert a new network record with state networkCreated.
 	result, err := c.tx.ExecContext(ctx, "INSERT INTO networks (project_id, name, description, state, type) VALUES ((SELECT id FROM projects WHERE name = ?), ?, ?, ?, ?)",
 		projectName, name, description, networkCreated, netType)
@@ -832,6 +842,19 @@ func (c *ClusterTx) UpdateNetwork(ctx context.Context, project string, name, des
 	err = c.UpdateNetworkDescription(id, description)
 	if err != nil {
 		return err
+	}
+
+	// Only refuse a config above the limit if it grows.
+	if len(config) > cluster.MaxConfigKeys {
+		oldCount, err := query.Count(ctx, c.tx, "networks_config", "network_id=? AND (node_id=? OR node_id IS NULL)", id, c.nodeID)
+		if err != nil {
+			return err
+		}
+
+		err = cluster.CheckConfigCount(oldCount, config)
+		if err != nil {
+			return err
+		}
 	}
 
 	err = clearNetworkConfig(c.tx, id, c.nodeID)

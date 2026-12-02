@@ -932,6 +932,12 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 				ExpiryDate:   sql.NullTime{Time: args.ExpiryDate, Valid: true},
 			}
 
+			// A snapshot may hold as much as its instance does.
+			err = cluster.CheckLimits(ctx, tx.Tx(), "instances", "instance", int64(instance.ID), args.Config, devices)
+			if err != nil {
+				return err
+			}
+
 			id, err := cluster.CreateInstanceSnapshot(ctx, tx.Tx(), snapshot)
 			if err != nil {
 				return fmt.Errorf("Add snapshot info to the database: %w", err)
@@ -982,6 +988,11 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 			LastUseDate:  sql.NullTime{Time: args.LastUsedDate, Valid: true},
 			Description:  args.Description,
 			ExpiryDate:   sql.NullTime{Time: args.ExpiryDate, Valid: true},
+		}
+
+		err = cluster.CheckLimits(ctx, tx.Tx(), "instances", "instance", -1, args.Config, devices)
+		if err != nil {
+			return err
 		}
 
 		instanceID, err := cluster.CreateInstance(ctx, tx.Tx(), dbInst)

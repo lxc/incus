@@ -449,6 +449,11 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 			Description: req.Description,
 		}
 
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "profiles", "profile", -1, req.Config, devices)
+		if err != nil {
+			return err
+		}
+
 		id, err := dbCluster.CreateProfile(ctx, tx.Tx(), profile)
 		if err != nil {
 			return err
