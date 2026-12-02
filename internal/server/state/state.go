@@ -42,6 +42,9 @@ type State struct {
 	// Shutdown Context
 	ShutdownCtx context.Context
 
+	// Cancelled when the instances are being stopped along with the server.
+	HostShutdownCtx context.Context
+
 	// Databases
 	DB *db.DB
 
