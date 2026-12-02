@@ -147,6 +147,9 @@ type Daemon struct {
 	shutdownCancel context.CancelFunc // Cancels the shutdownCtx to indicate shutdown starting.
 	shutdownDoneCh chan error         // Receives the result of the d.Stop() function and tells the daemon to end.
 
+	hostShutdownCtx    context.Context    // Cancelled when the instances are being stopped along with the server.
+	hostShutdownCancel context.CancelFunc // Cancels the hostShutdownCtx.
+
 	shutdownForceCtx    context.Context    // Cancelled when the shutdown should stop waiting on operations and instances.
 	shutdownForceCancel context.CancelFunc // Cancels the shutdownForceCtx to force the shutdown.
 
@@ -208,6 +211,7 @@ func newDaemon(config *DaemonConfig, osInfo *sys.OS) *Daemon {
 	devIncusEvents := events.NewDevIncusServer(daemon.Debug, daemon.Verbose)
 	shutdownCtx, shutdownCancel := context.WithCancel(context.Background())
 	shutdownForceCtx, shutdownForceCancel := context.WithCancel(context.Background())
+	hostShutdownCtx, hostShutdownCancel := context.WithCancel(context.Background())
 
 	d := &Daemon{
 		clientCerts:    &certificate.Cache{},
@@ -222,6 +226,9 @@ func newDaemon(config *DaemonConfig, osInfo *sys.OS) *Daemon {
 		shutdownCtx:    shutdownCtx,
 		shutdownCancel: shutdownCancel,
 		shutdownDoneCh: make(chan error),
+
+		hostShutdownCtx:    hostShutdownCtx,
+		hostShutdownCancel: hostShutdownCancel,
 
 		shutdownForceCtx:    shutdownForceCtx,
 		shutdownForceCancel: shutdownForceCancel,
@@ -806,6 +813,7 @@ func (d *Daemon) State() *state.State {
 		Events:                 d.events,
 		Firewall:               d.firewall,
 		GlobalConfig:           globalConfig,
+		HostShutdownCtx:        d.hostShutdownCtx,
 		InstanceTypes:          instanceTypes,
 		LocalConfig:            localConfig,
 		OS:                     d.os,
@@ -1979,6 +1987,11 @@ func (d *Daemon) Stop(ctx context.Context, sig os.Signal) error {
 	logger.Info("Starting shutdown sequence", logger.Ctx{"signal": sig})
 
 	s := d.State()
+
+	// Have the instances keep their power state so they get started back.
+	if sig == unix.SIGPWR {
+		d.hostShutdownCancel()
+	}
 
 	evacuated := false
 	if sig == unix.SIGPWR && d.serverClustered && s.GlobalConfig.ShutdownAction() == "evacuate" && !s.DB.Cluster.LocalNodeIsEvacuated() {
