@@ -96,6 +96,23 @@ The upstream [`pprof`](https://github.com/google/pprof) tool can also fetch the 
 pprof -tls_cert ~/.config/incus/client.crt -tls_key ~/.config/incus/client.key "https+insecure://192.0.2.10:8443/internal/debug/pprof/profile?seconds=30"
 ```
 
+## Inspecting the locks held by `incusd`
+
+When an instance or storage action appears stuck, the API can list the locks currently held by the server under `/internal/debug/locks`.
+As with the profiles, this is restricted to clients allowed to administer the server.
+
+```bash
+incus query my-remote:/internal/debug/locks
+```
+
+The output has two sections:
+
+- `instance_operations` lists the instances busy with an action (`start`, `stop`, `migrate`, ...), along with the matching API operation when there is one.
+- `named` lists the other exclusive locks, mostly those taken by storage, network and image operations, with the number of requests waiting on each.
+
+Every entry includes the time at which the lock was taken.
+In a cluster, each member only reports its own locks, add `?target=<member>` to the path to query a specific member.
+
 ## Debug the Incus database
 
 The files of the global {ref}`database <database>` are stored under the `./database/global`

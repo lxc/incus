@@ -300,6 +300,10 @@ test_remote_admin() {
     incus_remote query --raw foo:/internal/debug/pprof/ | grep -F "goroutine"
     [ "$(curl -k -s "https://${INCUS_ADDR}/internal/debug/pprof/heap" | jq '.error_code')" -eq 403 ]
 
+    # The held locks are served to trusted clients only.
+    incus_remote query foo:/internal/debug/locks | jq -e '(.instance_operations | type) == "array" and (.named | type) == "array"'
+    [ "$(curl -k -s "https://${INCUS_ADDR}/internal/debug/locks" | jq '.error_code')" -eq 403 ]
+
     incus_remote remote set-default foo
     [ "$(incus_remote remote get-default)" = "foo" ]
 
