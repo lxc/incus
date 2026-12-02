@@ -85,6 +85,9 @@ func backupDecompress(decomArgs []string, tarFile *os.File, budget int64) error 
 	return err
 }
 
+// exportWriteTimeout is how long the client of a direct export may go without accepting data.
+const exportWriteTimeout = 5 * time.Minute
+
 // Create a new backup.
 func backupCreate(ctx context.Context, s *state.State, args db.InstanceBackup, sourceInst instance.Instance, op *operations.Operation, writer *io.PipeWriter) error {
 	l := logger.AddContext(logger.Ctx{"project": sourceInst.Project().Name, "instance": sourceInst.Name(), "name": args.Name})
@@ -230,7 +233,7 @@ func backupCreate(ctx context.Context, s *state.State, args db.InstanceBackup, s
 
 		var err error
 		if compress != "none" {
-			err = compressFile(compress, tarPipeReader, backupProgressWriter)
+			err = compressFile(ctx, sourceInst.Project().Name, compress, tarPipeReader, backupProgressWriter)
 		} else {
 			_, err = io.Copy(backupProgressWriter, tarPipeReader)
 		}
@@ -598,7 +601,7 @@ func volumeBackupCreate(ctx context.Context, s *state.State, args db.StoragePool
 
 			var err error
 			if compress != "none" {
-				err = compressFile(compress, tarPipeReader, fileWriter)
+				err = compressFile(ctx, projectName, compress, tarPipeReader, fileWriter)
 			} else {
 				_, err = io.Copy(fileWriter, tarPipeReader)
 			}
@@ -865,7 +868,7 @@ func bucketBackupCreate(ctx context.Context, s *state.State, args db.StoragePool
 
 		var err error
 		if compress != "none" {
-			err = compressFile(compress, tarPipeReader, tarFileWriter)
+			err = compressFile(ctx, projectName, compress, tarPipeReader, tarFileWriter)
 		} else {
 			_, err = io.Copy(tarFileWriter, tarPipeReader)
 		}
