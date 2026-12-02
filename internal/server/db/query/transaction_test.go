@@ -3,8 +3,11 @@ package query_test
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,4 +50,26 @@ func newDB(t *testing.T) *sql.DB {
 	db, err := sql.Open("sqlite3", ":memory:")
 	assert.NoError(t, err)
 	return db
+}
+
+// A connection error caused by the transaction's deadline is reported as the deadline and isn't retriable.
+func TestTransaction_DeadlineExceeded(t *testing.T) {
+	db := newDB(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+
+	err := query.Transaction(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
+		<-ctx.Done()
+		return fmt.Errorf("Insert failed: %w", driver.ErrBadConn)
+	})
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, query.IsRetriableError(err))
+
+	// A connection lost ahead of the deadline stays retriable.
+	err = query.Transaction(context.Background(), db, func(ctx context.Context, tx *sql.Tx) error {
+		return fmt.Errorf("Insert failed: %w", driver.ErrBadConn)
+	})
+	assert.ErrorIs(t, err, driver.ErrBadConn)
+	assert.True(t, query.IsRetriableError(err))
 }
