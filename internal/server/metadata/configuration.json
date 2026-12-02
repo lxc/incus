@@ -1016,7 +1016,7 @@
 					},
 					{
 						"ipv4.address": {
-							"longdesc": "",
+							"longdesc": "In restricted projects, at most 256 addresses can be set.\n",
 							"shortdesc": "Comma-delimited list of IPv4 static addresses to add to the instance (in l2 mode, these can be specified as CIDR values or singular addresses using a subnet of /24)",
 							"type": "string"
 						}
@@ -1038,7 +1038,7 @@
 					},
 					{
 						"ipv6.address": {
-							"longdesc": "",
+							"longdesc": "In restricted projects, at most 256 addresses can be set.\n",
 							"shortdesc": "Comma-delimited list of IPv6 static addresses to add to the instance (in `l2` mode, these can be specified as CIDR values or singular addresses using a subnet of /64)",
 							"type": "string"
 						}
@@ -1873,7 +1873,7 @@
 					},
 					{
 						"ipv4.address": {
-							"longdesc": "",
+							"longdesc": "In restricted projects, at most 256 addresses can be set.\n",
 							"shortdesc": "Comma-delimited list of IPv4 static addresses to add to the instance",
 							"type": "string"
 						}
@@ -1904,7 +1904,7 @@
 					{
 						"ipv4.host_tables": {
 							"default": "254",
-							"longdesc": "When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.\nThe `local` routing table (255) cannot be used.\n",
+							"longdesc": "When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.\nThe `local` routing table (255) cannot be used.\nIn restricted projects, at most 16 tables can be set.\n",
 							"shortdesc": "Comma-delimited list of routing tables IDs to add IPv4 static routes to",
 							"type": "string"
 						}
@@ -1919,14 +1919,14 @@
 					},
 					{
 						"ipv4.routes": {
-							"longdesc": "",
+							"longdesc": "In restricted projects, at most 256 routes can be set.\n",
 							"shortdesc": "Comma-delimited list of IPv4 static routes to add on host to NIC (without L2 ARP/NDP proxy)",
 							"type": "string"
 						}
 					},
 					{
 						"ipv6.address": {
-							"longdesc": "",
+							"longdesc": "In restricted projects, at most 256 addresses can be set.\n",
 							"shortdesc": "Comma-delimited list of IPv6 static addresses to add to the instance",
 							"type": "string"
 						}
@@ -1957,7 +1957,7 @@
 					{
 						"ipv6.host_tables": {
 							"default": "254",
-							"longdesc": "When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.\nThe `local` routing table (255) cannot be used.\n",
+							"longdesc": "When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.\nThe `local` routing table (255) cannot be used.\nIn restricted projects, at most 16 tables can be set.\n",
 							"shortdesc": "Comma-delimited list of routing tables IDs to add IPv6 static routes to",
 							"type": "string"
 						}
@@ -1972,7 +1972,7 @@
 					},
 					{
 						"ipv6.routes": {
-							"longdesc": "",
+							"longdesc": "In restricted projects, at most 256 routes can be set.\n",
 							"shortdesc": "Comma-delimited list of IPv6 static routes to add on host to NIC (without L2 ARP/NDP proxy)",
 							"type": "string"
 						}

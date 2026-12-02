@@ -128,6 +128,8 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 
 	// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv4.address)
 	//
+	// In restricted projects, at most 256 addresses can be set.
+	//
 	// ---
 	//  type: string
 	//  shortdesc: Comma-delimited list of IPv4 static addresses to add to the instance (in l2 mode, these can be specified as CIDR values or singular addresses using a subnet of /24)
@@ -162,6 +164,8 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 	}
 
 	// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv6.address)
+	//
+	// In restricted projects, at most 256 addresses can be set.
 	//
 	// ---
 	//  type: string
@@ -220,7 +224,13 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 		rules["ipv6.gateway"] = validate.Optional(validate.IsNetworkAddressV6)
 	}
 
-	err := d.config.Validate(rules)
+	// Bound the per-entry work done at validation and start for restricted projects.
+	err := nicValidateListLimits(instConf, d.config, nicRestrictedMaxAddresses, "ipv4.address", "ipv6.address")
+	if err != nil {
+		return err
+	}
+
+	err = d.config.Validate(rules)
 	if err != nil {
 		return err
 	}

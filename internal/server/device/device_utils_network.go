@@ -826,6 +826,35 @@ func nicParseLimits(config deviceConfig.Device) (*nicLimits, error) {
 	return limits, nil
 }
 
+// Most entries the list options of routed and ipvlan NICs can have in restricted projects.
+const (
+	nicRestrictedMaxAddresses  = 256
+	nicRestrictedMaxRoutes     = 256
+	nicRestrictedMaxHostTables = 16
+)
+
+// nicValidateListLimits caps the entries of comma-delimited options for instances of restricted projects.
+func nicValidateListLimits(instConf instance.ConfigReader, config deviceConfig.Device, limit int, keys ...string) error {
+	if !util.IsTrue(instConf.Project().Config["restricted"]) {
+		return nil
+	}
+
+	for _, key := range keys {
+		count := 0
+		for entry := range strings.SplitSeq(config[key], ",") {
+			if strings.TrimSpace(entry) != "" {
+				count++
+			}
+		}
+
+		if count > limit {
+			return fmt.Errorf("Too many entries in %q (%d, restricted projects are limited to %d)", key, count, limit)
+		}
+	}
+
+	return nil
+}
+
 // nicValidateBurstLimits checks that the burst limits of a device are consistent with its sustained limits.
 func nicValidateBurstLimits(config deviceConfig.Device, burstRate bool) error {
 	limits, err := nicParseLimits(config)
