@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -101,7 +100,7 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 	dir = filepath.Join(tmp, filepath.Base(dir))
 	dir = strings.TrimRight(dir, "/")
 
-	hardLinks := []uint64{}
+	hardLinks := map[uint64]struct{}{}
 	convert := func(p string, fi os.FileInfo, err error) (e error) {
 		if err != nil {
 			return err
@@ -113,12 +112,14 @@ func (m *Set) doShiftIntoContainer(dir string, how string, skipper ShiftSkipper)
 			return err
 		}
 
-		if stat.Nlink >= 2 {
-			if slices.Contains(hardLinks, stat.Ino) {
+		// Directories can't be hard linked, no need to track them.
+		if stat.Nlink >= 2 && !fi.IsDir() {
+			_, ok := hardLinks[stat.Ino]
+			if ok {
 				return nil
 			}
 
-			hardLinks = append(hardLinks, stat.Ino)
+			hardLinks[stat.Ino] = struct{}{}
 		}
 
 		uid := int64(stat.Uid)
