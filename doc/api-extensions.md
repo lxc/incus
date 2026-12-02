@@ -1375,7 +1375,7 @@ Introduces the `ipv4.routes` and `ipv6.routes` setting on `physical` networks th
 allowed to be used in child OVN networks in their `ipv4.routes.external` and `ipv6.routes.external` settings.
 
 Introduces the `restricted.networks.subnets` project setting that specifies which external subnets are allowed to
-be used by OVN networks inside the project (if not set then all routes defined on the uplink network are allowed).
+be used by OVN networks inside the project (if not set then a restricted project can't use any external subnet).
 
 ## `network_ovn_nat`
 

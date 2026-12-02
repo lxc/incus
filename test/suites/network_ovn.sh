@@ -337,11 +337,29 @@ test_network_ovn_basic() {
 
     # Test using external subnets using physical uplink.
     incus project set testovn restricted.networks.uplinks=dummy
+
+    # Check a restricted project can't use external subnets without restricted.networks.subnets.
+    ! incus network create ovn-virtual-network --type=ovn --project testovn network=dummy \
+        ipv4.address=198.51.100.1/24 \
+        ipv6.address=2001:db8:1:2::1/64 \
+        ipv4.nat=false \
+        ipv6.nat=false || false
+    ! incus network create ovn-virtual-network --type=ovn --project testovn network=dummy ipv4.nat.address=198.51.100.2 || false
+
+    incus project set testovn restricted.networks.subnets=dummy:198.51.100.0/24,dummy:2001:db8:1:2::/64
     incus network create ovn-virtual-network --type=ovn --project testovn network=dummy \
         ipv4.address=198.51.100.1/24 \
         ipv6.address=2001:db8:1:2::1/64 \
         ipv4.nat=false \
         ipv6.nat=false
+
+    # Check the existing external subnets are kept without restricted.networks.subnets but can't be changed.
+    incus project unset testovn restricted.networks.subnets
+    incus network set ovn-virtual-network --project testovn user.foo=bar
+    ! incus network set ovn-virtual-network --project testovn ipv4.address=198.51.100.129/25 || false
+    ! incus network forward create ovn-virtual-network 198.51.100.200 --project testovn || false
+    ! incus network load-balancer create ovn-virtual-network 198.51.100.200 --project testovn || false
+    incus project set testovn restricted.networks.subnets=dummy:198.51.100.0/24,dummy:2001:db8:1:2::/64
 
     # Check network external subnet overlap is prevented.
     ! incus network create ovn-virtual-network2 --type=ovn --project default network=dummy \
@@ -417,9 +435,19 @@ test_network_ovn_basic() {
     incus network unset dummy ipv4.routes.anycast --project default
     incus network unset dummy ipv6.routes.anycast --project default
 
+    # Check the existing NIC external routes are kept without restricted.networks.subnets but can't be changed or added.
+    incus project unset testovn restricted.networks.subnets
+    incus config set u1 user.foo=bar --project testovn
+    ! incus config device set u1 eth0 ipv4.routes.external=198.51.100.64/26 --project testovn || false
+    ! printf 'devices:\n  eth0:\n    type: nic\n    network: ovn-virtual-network\n    ipv4.routes.external: 198.51.100.64/26\n' | incus init "${instanceImage}" u2 --project testovn -s "${poolName}" || false
+    incus init "${instanceImage}" u2 --project testovn -s "${poolName}"
+    ! incus config device add u2 eth0 nic network=ovn-virtual-network name=eth0 ipv4.routes.external=198.51.100.64/26 --project testovn || false
+    incus delete -f u2 --project testovn
+
     # Check ARP proxy entries get added when starting instance port with external routes.
     incus start u1 --project testovn
     ovn-nbctl --bare --format=csv --column=options find logical_switch_port | grep -F "arp_proxy=198.51.100.0/26 2001:db8:1:2::/122"
+    incus project set testovn restricted.networks.subnets=dummy:198.51.100.0/24,dummy:2001:db8:1:2::/64
 
     # Add internal static route to instance NIC.
     incus config device set u1 eth0 ipv4.routes=203.0.113.1/32 ipv6.routes=2001:db8:2:2::1/128 --project testovn
