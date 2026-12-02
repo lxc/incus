@@ -162,6 +162,7 @@ func (c *cmdLowLevelRepair) command() *cobra.Command {
 		`Run a low-level repair action on an instance.
 
 Supported actions:
+  discard-bitmaps          Discard the dirty bitmaps of a stopped virtual machine, making its next incremental backup a full one
   rebuild-config-volume    Rebuild the config volume of a stopped QCOW2 backed virtual machine
   rebuild-nvram            Rebuild the virtual machine's UEFI NVRAM`,
 	))
@@ -174,7 +175,7 @@ Supported actions:
 		}
 
 		if len(args) == 1 {
-			return []string{"rebuild-config-volume", "rebuild-nvram"}, cobra.ShellCompDirectiveNoFileComp
+			return []string{"discard-bitmaps", "rebuild-config-volume", "rebuild-nvram"}, cobra.ShellCompDirectiveNoFileComp
 		}
 
 		return nil, cobra.ShellCompDirectiveNoFileComp

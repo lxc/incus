@@ -6959,12 +6959,12 @@ func (d *qemu) ensureMetadataImage(rawPath string, devName string, qcow2 bool) (
 		}
 
 		if imgInfo.Format != storageDrivers.BlockVolumeTypeQcow2 {
-			return "", "", fmt.Errorf("Existing metadata image %q is not qcow2", qcow2Path)
+			return "", "", fmt.Errorf("Existing metadata image %q is not qcow2 (the %q repair action discards it)", qcow2Path, "discard-bitmaps")
 		}
 
 		// A metadata image never has a backing file, refuse one that names any.
 		if imgInfo.BackingFilename != "" {
-			return "", "", fmt.Errorf("Existing metadata image %q has a backing file", qcow2Path)
+			return "", "", fmt.Errorf("Existing metadata image %q has a backing file (the %q repair action discards it)", qcow2Path, "discard-bitmaps")
 		}
 
 		// QEMU loads every bitmap in memory, refuse more or finer ones than it would have been asked for.
@@ -17091,6 +17091,24 @@ func (d *qemu) ResetNVRAM() error {
 
 	defer logger.WarnOnError(d.unmount, "Failed to unmount instance")
 	return d.setupNvram()
+}
+
+// DiscardBitmaps removes the metadata images of a stopped instance along with the dirty bitmaps they hold.
+func (d *qemu) DiscardBitmaps() error {
+	// Mount the instance's config volume.
+	_, err := d.mount()
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(d.unmount, "Failed to unmount instance")
+
+	err = os.RemoveAll(d.imageMetadataDir())
+	if err != nil {
+		return err
+	}
+
+	return os.RemoveAll(d.localImageMetadataDir())
 }
 
 // hasVFIOMigration returns whether the instance features live-migratable VFIO devices.
