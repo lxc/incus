@@ -32,6 +32,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v6/internal/server/device/config"
 	"github.com/lxc/incus/v6/internal/server/dnsmasq/dhcpalloc"
 	"github.com/lxc/incus/v6/internal/server/instance"
+	"github.com/lxc/incus/v6/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v6/internal/server/ip"
 	"github.com/lxc/incus/v6/internal/server/locking"
 	"github.com/lxc/incus/v6/internal/server/network/acl"
@@ -261,15 +262,20 @@ func (n *ovn) uplinkRoutes(uplink *api.Network) ([]*net.IPNet, error) {
 	return uplinkRoutes, nil
 }
 
+// projectExternalSubnetsBlocked returns whether the project is restricted without any restricted.networks.subnets.
+func projectExternalSubnetsBlocked(p *api.Project) bool {
+	return util.IsTrue(p.Config["restricted"]) && p.Config["restricted.networks.subnets"] == ""
+}
+
 // projectRestrictedSubnets parses the restrict.networks.subnets project setting and returns slice of *net.IPNet.
 // Returns nil slice if no project restrictions, or empty slice if no allowed subnets.
 func (n *ovn) projectRestrictedSubnets(p *api.Project, uplinkNetworkName string) ([]*net.IPNet, error) {
 	// Parse project's restricted subnets.
 	var projectRestrictedSubnets []*net.IPNet // Nil value indicates not restricted.
-	if util.IsTrue(p.Config["restricted"]) && p.Config["restricted.networks.subnets"] != "" {
+	if util.IsTrue(p.Config["restricted"]) {
 		projectRestrictedSubnets = []*net.IPNet{} // Empty slice indicates no allowed subnets.
 
-		for _, subnetRaw := range util.SplitNTrimSpace(p.Config["restricted.networks.subnets"], ",", -1, false) {
+		for _, subnetRaw := range util.SplitNTrimSpace(p.Config["restricted.networks.subnets"], ",", -1, true) {
 			subnetParts := strings.SplitN(subnetRaw, ":", 2)
 			if len(subnetParts) != 2 {
 				return nil, fmt.Errorf(`Project subnet %q invalid, must be in the format of "<uplink network>:<subnet>"`, subnetRaw)
@@ -294,6 +300,100 @@ func (n *ovn) projectRestrictedSubnets(p *api.Project, uplinkNetworkName string)
 	return projectRestrictedSubnets, nil
 }
 
+// isLocallyCreated returns whether this member has finished creating the network (also true before it gets started).
+func (n *ovn) isLocallyCreated() bool {
+	node, found := n.nodes[n.state.DB.Cluster.GetNodeID()]
+
+	return found && db.NetworkStateToAPIStatus(node.State) == api.NetworkStatusCreated
+}
+
+// listenerAddresses returns the listen addresses of our forwards and load balancers.
+func (n *ovn) listenerAddresses() ([]string, error) {
+	listenAddresses := []string{}
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		networkID := n.ID()
+
+		dbForwards, err := dbCluster.GetNetworkForwards(ctx, tx.Tx(), dbCluster.NetworkForwardFilter{NetworkID: &networkID})
+		if err != nil {
+			return fmt.Errorf("Failed loading network forwards: %w", err)
+		}
+
+		for _, dbForward := range dbForwards {
+			listenAddresses = append(listenAddresses, dbForward.ListenAddress)
+		}
+
+		dbLoadBalancers, err := dbCluster.GetNetworkLoadBalancers(ctx, tx.Tx(), dbCluster.NetworkLoadBalancerFilter{NetworkID: &networkID})
+		if err != nil {
+			return fmt.Errorf("Failed loading network load balancers: %w", err)
+		}
+
+		for _, dbLoadBalancer := range dbLoadBalancers {
+			listenAddresses = append(listenAddresses, dbLoadBalancer.ListenAddress)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return listenAddresses, nil
+}
+
+// warnUnlistedExternalSubnets logs the external subnets kept by a restricted project without restricted.networks.subnets.
+func (n *ovn) warnUnlistedExternalSubnets() {
+	if n.config["network"] == "none" {
+		return
+	}
+
+	var p *api.Project
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), n.project)
+		if err != nil {
+			return err
+		}
+
+		p, err = dbProject.ToAPI(ctx, tx.Tx())
+
+		return err
+	})
+	if err != nil || !projectExternalSubnetsBlocked(p) {
+		return
+	}
+
+	ourNetwork := map[string][]*api.Network{n.project: {{Name: n.name, NetworkPut: api.NetworkPut{Config: n.config}}}}
+
+	externalSubnets, err := n.ovnNetworkExternalSubnets(ourNetwork)
+	if err != nil {
+		return
+	}
+
+	nicExternalRoutes, err := n.ovnNICExternalRoutes(ourNetwork)
+	if err != nil {
+		return
+	}
+
+	listenAddresses, err := n.listenerAddresses()
+	if err != nil {
+		return
+	}
+
+	subnets := make([]string, 0, len(externalSubnets)+len(nicExternalRoutes)+len(listenAddresses))
+	for _, externalSubnet := range append(externalSubnets, nicExternalRoutes...) {
+		subnets = append(subnets, externalSubnet.subnet.String())
+	}
+
+	subnets = append(subnets, listenAddresses...)
+
+	if len(subnets) == 0 {
+		return
+	}
+
+	n.logger.Warn("Restricted project uses external subnets without restricted.networks.subnets, those can't be changed or added to until it is set", logger.Ctx{"project": n.project, "subnets": strings.Join(subnets, ",")})
+}
+
 // validateExternalSubnet checks the supplied ipNet is allowed within the uplink routes and project
 // restricted subnets. If projectRestrictedSubnets is nil, then it is not checked as this indicates project has
 // no restrictions. Whereas if uplinkRoutes is nil/empty then this will always return an error.
@@ -309,7 +409,7 @@ func (n *ovn) validateExternalSubnet(uplink *api.Network, projectRestrictedSubne
 		}
 
 		if !foundMatch {
-			return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets", ipNet.String())
+			return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets (restricted.networks.subnets)", ipNet.String())
 		}
 	}
 
@@ -1080,15 +1180,32 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		}
 	}
 
+	// Without restricted.networks.subnets, a restricted project only keeps the external subnets it already has.
+	var storedSubnets []*net.IPNet
+	isStored := func(keys ...string) bool {
+		if !projectExternalSubnetsBlocked(p) || !n.isLocallyCreated() {
+			return false
+		}
+
+		keys = append(keys, "network", "parent")
+
+		return !slices.ContainsFunc(keys, func(key string) bool { return config[key] != n.config[key] })
+	}
+
 	// If NAT disabled, parse the external subnets that are being requested.
 	var externalSubnets []*net.IPNet // Subnets to check for conflicts with other networks/NICs.
 	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
 		addressKey := fmt.Sprintf("%s.address", keyPrefix)
+		natKey := fmt.Sprintf("%s.nat", keyPrefix)
 		netSubnet := netSubnets[addressKey]
 
-		if util.IsFalseOrEmpty(config[fmt.Sprintf("%s.nat", keyPrefix)]) && netSubnet != nil {
+		if util.IsFalseOrEmpty(config[natKey]) && netSubnet != nil {
 			// Add to list to check for conflicts.
 			externalSubnets = append(externalSubnets, netSubnet)
+
+			if isStored(addressKey, natKey) {
+				storedSubnets = append(storedSubnets, netSubnet)
+			}
 		}
 	}
 
@@ -1113,6 +1230,10 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 
 			// Add to list to check for conflicts.
 			externalSNATSubnets = append(externalSNATSubnets, snatIPNet)
+
+			if isStored(snatAddressKey) {
+				storedSubnets = append(storedSubnets, snatIPNet)
+			}
 		}
 	}
 
@@ -1139,7 +1260,12 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		for _, externalSubnet := range externalSubnets {
 			// Check the external subnet is allowed within both the uplink's external routes and any
 			// project restricted subnets.
-			err = n.validateExternalSubnet(uplink, projectRestrictedSubnets, externalSubnet)
+			allowedSubnets := projectRestrictedSubnets
+			if slices.Contains(storedSubnets, externalSubnet) {
+				allowedSubnets = nil
+			}
+
+			err = n.validateExternalSubnet(uplink, allowedSubnets, externalSubnet)
 			if err != nil {
 				return err
 			}
@@ -1175,7 +1301,12 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		for _, externalSNATSubnet := range externalSNATSubnets {
 			// Check the external subnet is allowed within both the uplink's external routes and any
 			// project restricted subnets.
-			err = n.validateExternalSubnet(uplink, projectRestrictedSubnets, externalSNATSubnet)
+			allowedSubnets := projectRestrictedSubnets
+			if slices.Contains(storedSubnets, externalSNATSubnet) {
+				allowedSubnets = nil
+			}
+
+			err = n.validateExternalSubnet(uplink, allowedSubnets, externalSNATSubnet)
 			if err != nil {
 				return err
 			}
@@ -3989,6 +4120,8 @@ func (n *ovn) Start() error {
 		return fmt.Errorf("Failed getting project ID for project %q: %w", n.project, err)
 	}
 
+	n.warnUnlistedExternalSubnets()
+
 	// Ensure network level port group exists.
 	err = n.ensureNetworkPortGroup(projectID)
 	if err != nil {
@@ -4668,10 +4801,96 @@ func (n *ovn) instanceDevicePortRoutesParse(deviceConfig map[string]string) ([]*
 	return internalRoutes, externalRoutes, nil
 }
 
+// instanceDeviceStoredConfigs returns the configs already stored for a NIC name on this network.
+// This covers the NICs of all instances in the project when no instance is supplied, as device validation
+// doesn't always know its instance. An instance still being created never counts as it is recorded before validation.
+func (n *ovn) instanceDeviceStoredConfigs(instanceProject string, deviceInstance instance.Instance, deviceName string) ([]map[string]string, error) {
+	var stored []map[string]string
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+			if deviceInstance != nil && inst.Name != deviceInstance.Name() {
+				return nil
+			}
+
+			instOp := operationlock.Get(inst.Project, inst.Name)
+			if instOp != nil && instOp.Action() == operationlock.ActionCreate {
+				return nil
+			}
+
+			devConfig, found := db.ExpandInstanceDevices(inst.Devices.Clone(), inst.Profiles)[deviceName]
+			if !found || devConfig["type"] != "nic" || devConfig["network"] != n.name {
+				return nil
+			}
+
+			if project.NetworkProjectForNameFromRecord(&p, devConfig["network"]) != n.project {
+				return nil
+			}
+
+			stored = append(stored, devConfig)
+
+			return nil
+		}, dbCluster.InstanceFilter{Project: &instanceProject})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Failed loading the instances of project %q: %w", instanceProject, err)
+	}
+
+	return stored, nil
+}
+
+// instanceDeviceStoredExternals returns the external addresses and routes already stored for a NIC name on this network.
+func (n *ovn) instanceDeviceStoredExternals(instanceProject string, deviceInstance instance.Instance, deviceName string) (map[string]struct{}, error) {
+	devConfigs, err := n.instanceDeviceStoredConfigs(instanceProject, deviceInstance, deviceName)
+	if err != nil {
+		return nil, err
+	}
+
+	stored := map[string]struct{}{}
+	for _, devConfig := range devConfigs {
+		for _, key := range []string{"ipv4.address.external", "ipv6.address.external"} {
+			address := net.ParseIP(devConfig[key])
+			if address != nil {
+				stored[address.String()] = struct{}{}
+			}
+		}
+
+		for _, key := range []string{"ipv4.routes.external", "ipv6.routes.external"} {
+			for _, cidr := range util.SplitNTrimSpace(devConfig[key], ",", -1, true) {
+				_, ipNet, _ := net.ParseCIDR(cidr)
+				if ipNet != nil {
+					stored[ipNet.String()] = struct{}{}
+				}
+			}
+		}
+	}
+
+	return stored, nil
+}
+
 // InstanceDevicePortValidateExternalAddress validates the external address for an OVN instance port.
-func (n *ovn) InstanceDevicePortValidateExternalAddress(instanceProject api.Project, externalAddress net.IP) error {
+func (n *ovn) InstanceDevicePortValidateExternalAddress(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalAddress net.IP) error {
+	if util.IsFalseOrEmpty(instanceProject.Config["restricted"]) {
+		return nil
+	}
+
+	// Without restricted.networks.subnets, a restricted project only keeps the external addresses it already has.
+	if projectExternalSubnetsBlocked(&instanceProject) {
+		stored, err := n.instanceDeviceStoredExternals(instanceProject.Name, deviceInstance, deviceName)
+		if err != nil {
+			return err
+		}
+
+		_, found := stored[externalAddress.String()]
+		if found {
+			return nil
+		}
+
+		return fmt.Errorf("External address %q requires the project to have restricted.networks.subnets set", externalAddress.String())
+	}
+
 	// Forwards were validated against our own project when created.
-	if instanceProject.Name == n.project || util.IsFalseOrEmpty(instanceProject.Config["restricted"]) {
+	if instanceProject.Name == n.project {
 		return nil
 	}
 
@@ -4687,7 +4906,7 @@ func (n *ovn) InstanceDevicePortValidateExternalAddress(instanceProject api.Proj
 		}
 	}
 
-	return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets", externalAddress.String())
+	return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets (restricted.networks.subnets)", externalAddress.String())
 }
 
 // InstanceDevicePortValidateExternalRoutes validates the external routes for an OVN instance port.
@@ -4759,6 +4978,15 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Proje
 		}
 	}
 
+	// Without restricted.networks.subnets, a restricted project only keeps the external routes it already has.
+	var storedRoutes map[string]struct{}
+	if projectExternalSubnetsBlocked(p) || projectExternalSubnetsBlocked(&instanceProject) {
+		storedRoutes, err = n.instanceDeviceStoredExternals(instanceProject.Name, deviceInstance, deviceName)
+		if err != nil {
+			return err
+		}
+	}
+
 	otherRouterIPs, err := n.otherRouterAddresses(n.config["network"])
 	if err != nil {
 		return err
@@ -4774,13 +5002,20 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Proje
 	for _, portExternalRoute := range portExternalRoutes {
 		// Check the external port route is allowed within both the uplink's external routes and any
 		// project restricted subnets.
-		err = n.validateExternalSubnet(uplink, projectRestrictedSubnets, portExternalRoute)
+		_, isStored := storedRoutes[portExternalRoute.String()]
+
+		allowedSubnets := projectRestrictedSubnets
+		if isStored && projectExternalSubnetsBlocked(p) {
+			allowedSubnets = nil
+		}
+
+		err = n.validateExternalSubnet(uplink, allowedSubnets, portExternalRoute)
 		if err != nil {
 			return err
 		}
 
 		// Check the external port route is allowed within the instance project's restricted subnets too.
-		if instanceProjectRestrictedSubnets != nil {
+		if instanceProjectRestrictedSubnets != nil && (!isStored || !projectExternalSubnetsBlocked(&instanceProject)) {
 			err = n.validateExternalSubnet(uplink, instanceProjectRestrictedSubnets, portExternalRoute)
 			if err != nil {
 				return err

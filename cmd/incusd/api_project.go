@@ -1862,6 +1862,8 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		// gendoc:generate(entity=project, group=restricted, key=restricted.networks.subnets)
 		// Specify a comma-delimited list of network subnets from the uplink networks that are allocated for use in this project.
 		// Use the form `<uplink>:<subnet>`.
+		// Without it, the project can't use any external address or route on OVN networks and NICs (external routes,
+		// subnets without NAT, NAT addresses, network forwards and load balancers).
 		// Host-side routes on bridged NICs must fall within the subnets listed for their network.
 		// ---
 		//  type: string
