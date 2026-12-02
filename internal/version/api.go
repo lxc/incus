@@ -620,6 +620,7 @@ var APIExtensions = []string{
 	"network_type_routed",
 	"logging_loki_tenant",
 	"amd_sev_snp",
+	"instances_debug_repair_discard_bitmaps",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
