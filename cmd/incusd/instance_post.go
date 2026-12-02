@@ -895,6 +895,16 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 
 		defer target.Disconnect()
 
+		// Keep the snapshots from changing while the instance gets copied.
+		// A copy to another member goes through a migration which holds its own lock.
+		var moveOp *operationlock.InstanceOperation
+		if sameMember {
+			moveOp, err = operationlock.Create(inst.Project().Name, inst.Name(), op, operationlock.ActionMigrate, false, false)
+			if err != nil {
+				return err
+			}
+		}
+
 		// Create the target instance.
 		destOp, err := target.CreateInstance(api.InstancesPost{
 			Name:        targetInstName,
@@ -908,17 +918,22 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			},
 		})
 		if err != nil {
+			moveOp.Done(nil)
+
 			return fmt.Errorf("Failed requesting instance create on destination: %w", err)
 		}
 
 		// Setup a progress handler.
 		_, err = destOp.AddHandler(progressHandler)
 		if err != nil {
+			moveOp.Done(nil)
+
 			return err
 		}
 
 		// Wait for the migration to complete.
 		err = destOp.Wait()
+		moveOp.Done(nil)
 		if err != nil {
 			return fmt.Errorf("Instance move to destination failed: %w", err)
 		}
