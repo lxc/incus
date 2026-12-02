@@ -2116,6 +2116,10 @@ func InstanceIncludeWhenCopying(configKey string, remoteCopy bool, stateful bool
 		return true // Include volatile.last_state.idmap when doing local copy to avoid needless remapping.
 	}
 
+	if configKey == "volatile.vm.rtc_adjustment" || configKey == "volatile.vm.rtc_offset" {
+		return true // The guest's clock depends on its RTC correction.
+	}
+
 	if stateful && IsVMBootStateKey(configKey) {
 		return true // The saved VM state can only be restored with the layout it was started with.
 	}
