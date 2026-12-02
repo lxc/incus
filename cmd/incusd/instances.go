@@ -275,6 +275,12 @@ func bulkStartInstances(instances []instance.Instance) ([]instance.Instance, []i
 // Returns true if boot.autostart is enabled or boot.autostart is not set and instance was previously running.
 func instanceShouldAutoStart(inst instance.Instance) bool {
 	config := inst.ExpandedConfig()
+
+	// Start protected instances can't be started.
+	if util.IsTrue(config["security.protection.start"]) {
+		return false
+	}
+
 	autoStart := config["boot.autostart"]
 	lastState := config["volatile.last_state.power"]
 
@@ -282,7 +288,8 @@ func instanceShouldAutoStart(inst instance.Instance) bool {
 }
 
 // instanceStart starts a single instance and returns whether it got started.
-func instanceStart(s *state.State, inst instance.Instance) bool {
+// The limiter slot held by the caller is given up while waiting to retry.
+func instanceStart(s *state.State, limit *instanceLimiter, inst instance.Instance) bool {
 	// Let's make up to 3 attempts to start instances.
 	maxAttempts := 3
 
@@ -322,9 +329,12 @@ func instanceStart(s *state.State, inst instance.Instance) bool {
 
 			instLogger.Warn("Failed auto start instance attempt", logger.Ctx{"attempt": attempt, "maxAttempts": maxAttempts, "err": err})
 
-			if attempt >= maxAttempts {
+			// Don't retry errors that another attempt can't fix.
+			permanent := api.StatusErrorCheck(err, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound)
+
+			if permanent || attempt >= maxAttempts {
 				warnErr := s.DB.Cluster.Transaction(s.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
-					// If unable to start after 3 tries, record a warning.
+					// Record a warning for instances that couldn't be started.
 					return tx.UpsertWarning(ctx, s.ServerName, inst.Project().Name, cluster.TypeInstance, inst.ID(), warningtype.InstanceAutostartFailure, fmt.Sprintf("%v", err))
 				})
 				if warnErr != nil {
@@ -336,7 +346,9 @@ func instanceStart(s *state.State, inst instance.Instance) bool {
 				return false
 			}
 
+			limit.release()
 			time.Sleep(5 * time.Second)
+			limit.acquire(inst.Project().Name)
 
 			continue
 		}
@@ -542,7 +554,7 @@ func instancesStart(s *state.State, instances []instance.Instance) {
 
 	_ = instancesPerProject(instances, func(projectInstances []instance.Instance) error {
 		return instancesInStartOrder(s.ShutdownCtx, limit, projectInstances, "Failed to start instances", func(inst instance.Instance) (bool, error) {
-			return instanceStart(s, inst), nil
+			return instanceStart(s, limit, inst), nil
 		})
 	})
 }
