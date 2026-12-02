@@ -1441,6 +1441,7 @@ func pruneExpiredAndAutoCreateCustomVolumeSnapshotsTask(d *Daemon) (task.Func, t
 		var volumes, remoteVolumes, expiredSnapshots, expiredRemoteSnapshots []db.StorageVolumeArgs
 		var memberCount int
 		var onlineMemberIDs []int64
+		usedOnMemberIDs := map[string]int64{}
 
 		err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 			// Get the list of expired custom volume snapshots for this member (or remote).
@@ -1515,15 +1516,54 @@ func pruneExpiredAndAutoCreateCustomVolumeSnapshotsTask(d *Daemon) (task.Func, t
 				memberCount = len(members)
 
 				// Filter to online members.
+				onlineMembers := map[string]int64{}
 				for _, member := range members {
 					if member.IsOffline(s.GlobalConfig.OfflineThreshold()) {
 						continue
 					}
 
 					onlineMemberIDs = append(onlineMemberIDs, member.ID)
+					onlineMembers[member.Name] = member.ID
 				}
 
-				return nil
+				// Record the member of an instance using each volume, favoring a running one.
+				wanted := map[string]bool{}
+				for _, v := range remoteVolumes {
+					wanted[v.ProjectName+"/"+v.PoolName+"/"+v.Name] = false
+				}
+
+				for _, v := range expiredRemoteSnapshots {
+					volName, _, _ := api.GetParentAndSnapshotName(v.Name)
+					wanted[v.ProjectName+"/"+v.PoolName+"/"+volName] = false
+				}
+
+				return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+					memberID, ok := onlineMembers[inst.Node]
+					if !ok {
+						return nil
+					}
+
+					running := inst.Config["volatile.last_state.power"] == instance.PowerStateRunning
+					storageProject := project.StorageVolumeProjectFromRecord(&p, db.StoragePoolVolumeTypeCustom)
+
+					for _, dev := range db.ExpandInstanceDevices(inst.Devices.Clone(), inst.Profiles) {
+						if dev["type"] != "disk" || dev["pool"] == "" {
+							continue
+						}
+
+						key := storageProject + "/" + dev["pool"] + "/" + strings.Split(dev["source"], "/")[0]
+
+						usedByRunning, ok := wanted[key]
+						if !ok || usedByRunning {
+							continue
+						}
+
+						wanted[key] = running
+						usedOnMemberIDs[key] = memberID
+					}
+
+					return nil
+				})
 			}
 
 			return nil
@@ -1547,7 +1587,14 @@ func pruneExpiredAndAutoCreateCustomVolumeSnapshotsTask(d *Daemon) (task.Func, t
 					// to perform the snapshot expiry. This avoids expiring the snapshot on
 					// every member and spreads the load across the online cluster members.
 					if memberCount > 1 {
-						selectedMemberID, err := localUtil.GetStableRandomInt64FromList(int64(v.ID), onlineMemberIDs)
+						volName, _, _ := api.GetParentAndSnapshotName(v.Name)
+
+						// The member using the volume is the only one able to act on it.
+						selectedMemberID, ok := usedOnMemberIDs[v.ProjectName+"/"+v.PoolName+"/"+volName]
+						if !ok {
+							selectedMemberID, err = localUtil.GetStableRandomInt64FromList(int64(v.ID), onlineMemberIDs)
+						}
+
 						if err != nil {
 							logger.Error("Failed scheduling remote expire custom volume snapshot task", logger.Ctx{"volName": v.Name, "project": v.ProjectName, "pool": v.PoolName, "err": err})
 							continue
@@ -1578,7 +1625,12 @@ func pruneExpiredAndAutoCreateCustomVolumeSnapshotsTask(d *Daemon) (task.Func, t
 					// member and spreads the load taking the snapshots across the online
 					// cluster members.
 					if memberCount > 1 {
-						selectedNodeID, err := localUtil.GetStableRandomInt64FromList(int64(v.ID), onlineMemberIDs)
+						// The member using the volume is the only one able to act on it.
+						selectedNodeID, ok := usedOnMemberIDs[v.ProjectName+"/"+v.PoolName+"/"+v.Name]
+						if !ok {
+							selectedNodeID, err = localUtil.GetStableRandomInt64FromList(int64(v.ID), onlineMemberIDs)
+						}
+
 						if err != nil {
 							logger.Error("Failed scheduling remote auto custom volume snapshot task", logger.Ctx{"volName": v.Name, "project": v.ProjectName, "pool": v.PoolName, "err": err})
 							continue
