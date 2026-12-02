@@ -18976,7 +18976,7 @@ paths:
                 - operations
     /1.0/operations?recursion=1:
         get:
-            description: Returns a list of operations (structs).
+            description: Returns the operations (structs), grouped by status.
             operationId: operations_get_recursion1
             parameters:
                 - description: Project name
@@ -18997,10 +18997,12 @@ paths:
                         description: Sync response
                         properties:
                             metadata:
-                                description: List of operations
-                                items:
-                                    $ref: '#/definitions/Operation'
-                                type: array
+                                additionalProperties:
+                                    items:
+                                        $ref: '#/definitions/Operation'
+                                    type: array
+                                description: JSON object of operation statuses to operations
+                                type: object
                             status:
                                 description: Status description
                                 example: Success
