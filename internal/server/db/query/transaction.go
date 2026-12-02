@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"strings"
@@ -39,7 +40,7 @@ func Transaction(ctx context.Context, db *sql.DB, f func(context.Context, *sql.T
 
 	err = f(ctx, tx)
 	if err != nil {
-		return rollback(tx, err)
+		return rollback(tx, interrupted(ctx, err))
 	}
 
 	err = tx.Commit()
@@ -53,7 +54,23 @@ func Transaction(ctx context.Context, db *sql.DB, f func(context.Context, *sql.T
 		err = nil // Ignore duplicate commits/rollbacks
 	}
 
-	return err
+	return interrupted(ctx, err)
+}
+
+// interrupted returns the error of the transaction's context in place of the connection error it caused.
+// The driver reports a statement cut short by the deadline as a bad connection, which would get retried.
+func interrupted(ctx context.Context, err error) error {
+	ctxErr := ctx.Err()
+	if err == nil || ctxErr == nil || errors.Is(err, ctxErr) {
+		return err
+	}
+
+	// A connection lost ahead of the deadline has no context error and stays retriable.
+	if !errors.Is(err, driver.ErrBadConn) && !strings.Contains(err.Error(), "bad connection") {
+		return err
+	}
+
+	return fmt.Errorf("Transaction interrupted: %w", ctxErr)
 }
 
 // Rollback a transaction after the given error occurred. If the rollback
