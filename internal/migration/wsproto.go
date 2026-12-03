@@ -39,7 +39,11 @@ func protoRecvRaw(ws *websocket.Conn) ([]byte, error) {
 		return nil, errors.New("Only binary messages allowed")
 	}
 
-	// Bound the message size, the peer isn't trusted.
+	return ReadMessage(r)
+}
+
+// ReadMessage reads a whole message, bounding its size as the peer isn't trusted.
+func ReadMessage(r io.Reader) ([]byte, error) {
 	buf, err := io.ReadAll(io.LimitReader(r, MessageMaxSize+1))
 	if err != nil {
 		return nil, err
