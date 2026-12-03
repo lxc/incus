@@ -855,13 +855,14 @@ var InstanceConfigKeysContainer = map[string]func(value string) error{
 
 	// gendoc:generate(entity=instance, group=nvidia, key=nvidia.driver.capabilities)
 	// The specified driver capabilities are used to set `libnvidia-container NVIDIA_DRIVER_CAPABILITIES`.
+	// This is a comma-separated list of `compute`, `compat32`, `display`, `graphics`, `ngx`, `utility` and `video`, or `all`.
 	// ---
 	//  type: string
 	//  defaultdesc: `compute,utility`
 	//  liveupdate: no
 	//  condition: container
 	//  shortdesc: What driver capabilities the instance needs
-	"nvidia.driver.capabilities": isNvidiaConfigValue,
+	"nvidia.driver.capabilities": validate.Optional(isNvidiaConfigValue, validate.IsListOf(validate.IsOneOf("all", "compute", "compat32", "display", "graphics", "ngx", "utility", "video"))),
 
 	// gendoc:generate(entity=instance, group=nvidia, key=nvidia.require.cuda)
 	// The specified version expression is used to set `libnvidia-container NVIDIA_REQUIRE_CUDA`.
