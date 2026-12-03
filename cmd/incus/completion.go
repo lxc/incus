@@ -7,12 +7,51 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lxc/incus/v6/internal/instance"
 	"github.com/lxc/incus/v6/shared/api"
 )
+
+// cmpSafe drops the completions that a shell could interpret as syntax.
+func cmpSafe(results []string) []string {
+	safe := make([]string, 0, len(results))
+	for _, result := range results {
+		valid := true
+		for _, r := range result {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("-_.:/@+=,%~ ", r) {
+				continue
+			}
+
+			valid = false
+			break
+		}
+
+		if valid {
+			safe = append(safe, result)
+		}
+	}
+
+	return safe
+}
+
+// cmpWrap filters the argument completions of a command and its sub-commands.
+func cmpWrap(cmd *cobra.Command) {
+	fn := cmd.ValidArgsFunction
+	if fn != nil {
+		cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			results, directive := fn(cmd, args, toComplete)
+
+			return cmpSafe(results), directive
+		}
+	}
+
+	for _, sub := range cmd.Commands() {
+		cmpWrap(sub)
+	}
+}
 
 func (g *cmdGlobal) cmpClusterGroupNames(toComplete string) ([]string, cobra.ShellCompDirective) {
 	var results []string

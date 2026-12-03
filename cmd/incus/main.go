@@ -317,6 +317,9 @@ Custom commands can be defined through aliases, use "incus alias" to control tho
 	app.Flags().BoolVar(&globalCmd.flagHelpAll, "all", false, i18n.G("Show less common commands"))
 	help.Flags().BoolVar(&globalCmd.flagHelpAll, "all", false, i18n.G("Show less common commands"))
 
+	// Never hand shell syntax coming from a server to the completion scripts.
+	cmpWrap(app)
+
 	return app, &globalCmd, nil
 }
 
