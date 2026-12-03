@@ -152,6 +152,7 @@ In that mode, only client certificates issued by the CA can be added to the trus
 Alternatively, you can set {config:option}`server-core:core.trust_ca_certificates` to `true` to have the server automatically trust any valid client certificate issued by the CA.
 Such certificates don't need to be added to the trust store and get full access to the server, unless they are added to the trust store as restricted certificates.
 Certificates listed in a `ca.crl` file placed in the server's configuration directory are rejected.
+If that revocation list is outside of its validity period, all certificates relying on the CA are rejected until it is replaced.
 
 ```{caution}
 Only enable `core.trust_ca_certificates` with a CA dedicated to Incus, as anyone holding a certificate issued by that CA can then administer the server.
