@@ -2983,7 +2983,7 @@
 							"condition": "container",
 							"defaultdesc": "`compute,utility`",
 							"liveupdate": "no",
-							"longdesc": "The specified driver capabilities are used to set `libnvidia-container NVIDIA_DRIVER_CAPABILITIES`.",
+							"longdesc": "The specified driver capabilities are used to set `libnvidia-container NVIDIA_DRIVER_CAPABILITIES`.\nThis is a comma-separated list of `compute`, `compat32`, `display`, `graphics`, `ngx`, `utility` and `video`, or `all`.",
 							"shortdesc": "What driver capabilities the instance needs",
 							"type": "string"
 						}
