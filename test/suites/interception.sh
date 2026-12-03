@@ -22,6 +22,10 @@ test_interception() {
     incus exec c1 -- setfattr -n trusted.overlay.opaque -v y xattr-test
     [ "$(getfattr --only-values --absolute-names -n trusted.overlay.opaque "${INCUS_DIR}/containers/c1/rootfs/root/xattr-test")" = "y" ]
 
+    ## FIFO without a writer
+    incus exec c1 -- mkfifo xattr-fifo
+    incus exec c1 -- timeout 10 setfattr -n trusted.overlay.opaque -v y xattr-fifo
+
     echo "==> Testing mknod interception"
     ! incus exec c1 -- mknod mknod-test c 1 3 || false
     incus config set c1 security.syscalls.intercept.mknod true

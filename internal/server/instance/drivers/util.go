@@ -130,6 +130,9 @@ func qemuEscapeCmdline(value string) string {
 	return strings.ReplaceAll(value, ",", ",,")
 }
 
+// qemuMemoryBlockSize is the size hotplugged memory is rounded up to.
+const qemuMemoryBlockSize = 128 * 1024 * 1024 // 128MiB
+
 // roundUpToBlockSize returns the smallest multiple of blockSize greater than or equal to the input value.
 func roundUpToBlockSize(value int64, blockSize int64) int64 {
 	return ((value + blockSize - 1) / blockSize) * blockSize
@@ -137,7 +140,6 @@ func roundUpToBlockSize(value int64, blockSize int64) int64 {
 
 // memoryConfigSectionToMap converts a memory object of type cfg.Section to type map[string]any.
 func memoryConfigSectionToMap(section *cfg.Section) map[string]any {
-	const blockSize = 128 * 1024 * 1024 // 128MiB
 	obj := map[string]any{}
 	hostNodes := []int{}
 
@@ -156,7 +158,7 @@ func memoryConfigSectionToMap(section *cfg.Section) map[string]any {
 				continue
 			}
 
-			obj["size"] = roundUpToBlockSize(int64(memSizeMB)*1024*1024, blockSize)
+			obj["size"] = roundUpToBlockSize(int64(memSizeMB)*1024*1024, qemuMemoryBlockSize)
 		} else if key == "merge" || key == "dump" || key == "prealloc" || key == "share" || key == "reserve" {
 			val := false
 			if value == "on" {

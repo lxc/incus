@@ -537,8 +537,11 @@ func (d *common) UpdateBucket(bucket Volume, changedConfig map[string]string) er
 	return ErrNotSupported
 }
 
-// bucketKeyValueRegex matches bucket key names and credentials, which may not start with a dash.
+// bucketKeyValueRegex matches bucket key names, which may not start with a dash.
 var bucketKeyValueRegex = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+/=._-]*$`)
+
+// bucketKeyCredentialRegex matches bucket credentials, generated ones can start with + or /.
+var bucketKeyCredentialRegex = regexp.MustCompile(`^[A-Za-z0-9+/][A-Za-z0-9+/=._-]*$`)
 
 // ValidateBucketKey validates the supplied bucket key config.
 func (d *common) ValidateBucketKey(keyName string, creds S3Credentials, roleName string) error {
@@ -551,11 +554,11 @@ func (d *common) ValidateBucketKey(keyName string, creds S3Credentials, roleName
 		return errors.New("Invalid key name")
 	}
 
-	if creds.AccessKey != "" && !bucketKeyValueRegex.MatchString(creds.AccessKey) {
+	if creds.AccessKey != "" && !bucketKeyCredentialRegex.MatchString(creds.AccessKey) {
 		return errors.New("Invalid access key")
 	}
 
-	if creds.SecretKey != "" && !bucketKeyValueRegex.MatchString(creds.SecretKey) {
+	if creds.SecretKey != "" && !bucketKeyCredentialRegex.MatchString(creds.SecretKey) {
 		return errors.New("Invalid secret key")
 	}
 

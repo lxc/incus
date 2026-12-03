@@ -292,7 +292,8 @@ static void setxattr_emulate(void)
 		_exit(EXIT_FAILURE);
 	}
 
-	target_fd = open(target, O_RDONLY | O_CLOEXEC);
+	// Never block on a FIFO or terminal.
+	target_fd = open(target, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
 	if (target_fd < 0) {
 		fprintf(stderr, "%d", errno);
 		_exit(EXIT_FAILURE);

@@ -143,9 +143,17 @@ func (d *qemu) checkBootStateLimits(bs *qemuBootState) error {
 			return err
 		}
 
+		topology, err := d.cpuTopology()
+		if err != nil {
+			return err
+		}
+
+		// Hotplugged memory is rounded up to whole blocks per NUMA node.
+		blockSize := int64(qemuMemoryBlockSize * max(1, len(topology.Nodes)))
+
 		total := bs.MemoryTopology.Base
 		for _, extra := range bs.MemoryTopology.Extra {
-			if extra <= 0 {
+			if extra <= 0 || extra%blockSize != 0 {
 				return errors.New("Invalid hotplugged memory size in the boot state")
 			}
 
