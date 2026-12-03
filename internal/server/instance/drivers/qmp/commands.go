@@ -1621,6 +1621,41 @@ func (m *Monitor) BlockNodeDirtyBitmaps(nodeName string) ([]BlockDirtyInfo, erro
 	return nil, fmt.Errorf("Block node %q not found", nodeName)
 }
 
+// BlockNodeChildren returns the driver of the given block node and its child node names by role.
+// QEMU versions before 10.1 don't report the children.
+func (m *Monitor) BlockNodeChildren(nodeName string) (string, map[string]string, error) {
+	var resp struct {
+		Return []struct {
+			NodeName string `json:"node-name"`
+			Driver   string `json:"drv"`
+			Children []struct {
+				NodeName string `json:"node-name"`
+				Child    string `json:"child"`
+			} `json:"children"`
+		} `json:"return"`
+	}
+
+	err := m.Run("query-named-block-nodes", nil, &resp)
+	if err != nil {
+		return "", nil, err
+	}
+
+	for _, node := range resp.Return {
+		if node.NodeName != nodeName {
+			continue
+		}
+
+		children := make(map[string]string, len(node.Children))
+		for _, child := range node.Children {
+			children[child.Child] = child.NodeName
+		}
+
+		return node.Driver, children, nil
+	}
+
+	return "", nil, fmt.Errorf("Block node %q not found", nodeName)
+}
+
 // BlockNodeProtocol represents the protocol node holding the data of a block node.
 type BlockNodeProtocol struct {
 	NodeName string
