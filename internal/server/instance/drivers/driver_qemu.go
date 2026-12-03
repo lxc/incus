@@ -10759,6 +10759,77 @@ func (d *qemu) resumeGuest(monitor *qmp.Monitor) error {
 	return nil
 }
 
+// unlockPersistentBitmaps makes the persistent bitmaps of a qcow2 node writable again.
+// QEMU turns them read-only once the node gets an overlay, which fails a later commit into it.
+func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string) error {
+	bitmaps, err := monitor.BlockNodeDirtyBitmaps(nodeName)
+	if err != nil {
+		return err
+	}
+
+	isPersistent := func(bitmap qmp.BlockDirtyInfo) bool { return bitmap.Persistent }
+	if !slices.ContainsFunc(bitmaps, isPersistent) {
+		return nil
+	}
+
+	_, children, err := monitor.BlockNodeChildren(nodeName)
+	if err != nil {
+		return err
+	}
+
+	// QEMU versions before 10.1 don't report the child nodes needed to reopen the node.
+	if children["file"] == "" {
+		return nil
+	}
+
+	fileDriver, _, err := monitor.BlockNodeChildren(children["file"])
+	if err != nil {
+		return err
+	}
+
+	file, err := monitor.GetBlockNodeFile(nodeName)
+	if err != nil {
+		return err
+	}
+
+	l2CacheSize, err := d.qcow2L2CacheSize(file.VirtualSize, file.ClusterSize, file.ExtendedL2)
+	if err != nil {
+		return err
+	}
+
+	// Options left out are reset, so repeat the ones the node was added with.
+	options := map[string]any{
+		"driver":    "qcow2",
+		"node-name": nodeName,
+		"read-only": false,
+		"discard":   "unmap",
+		"file":      children["file"],
+		"backing":   nil,
+	}
+
+	if children["backing"] != "" {
+		options["backing"] = children["backing"]
+	}
+
+	if children["data-file"] != "" {
+		options["data-file"] = children["data-file"]
+	} else if fileDriver == "host_device" {
+		options["discard-no-unref"] = true
+	}
+
+	if l2CacheSize > 0 {
+		options["l2-cache-size"] = l2CacheSize
+	}
+
+	// Reopening the node read-write resets the state of its bitmaps.
+	err = monitor.BlockDevReopen([]map[string]any{options})
+	if err != nil {
+		return fmt.Errorf("Failed reopening %q: %w", nodeName, err)
+	}
+
+	return nil
+}
+
 // mergeEphemeralSnapshot merges an ephemeral snapshot back into its base disk and removes it.
 // On merge failure the overlay is kept attached as it still holds the guest's writes.
 func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) error {
@@ -10766,6 +10837,16 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 	err := d.resumeGuest(monitor)
 	if err != nil {
 		d.logger.Warn("Failed resuming instance", logger.Ctx{"err": err})
+	}
+
+	// Let the merge write to a base holding persistent bitmaps.
+	_, children, err := monitor.BlockNodeChildren(overlayNode)
+	if err == nil && children["backing"] != "" {
+		err = d.unlockPersistentBitmaps(monitor, children["backing"])
+	}
+
+	if err != nil {
+		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
 	}
 
 	// Merge the snapshot back into the source disk so we don't lose writes,
@@ -10982,6 +11063,12 @@ func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshot
 	if err != nil {
 		removeOverlay()
 		return nil, fmt.Errorf("Failed taking temporary migration storage snapshot: %w", err)
+	}
+
+	// Keep the persistent bitmaps usable, they get migrated with the state.
+	err = d.unlockPersistentBitmaps(monitor, blockDevName)
+	if err != nil {
+		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"disk": diskName, "err": err})
 	}
 
 	cleanup := func() {
@@ -14897,6 +14984,12 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	rootDevName := blockDevs[len(blockDevs)-1]
 	snapChildDevName := blockDevs[snapshotIndex+1]
 	snapDevName := blockDevs[snapshotIndex]
+
+	// Let the commit write to a base holding persistent bitmaps.
+	err = d.unlockPersistentBitmaps(monitor, snapDevName)
+	if err != nil {
+		return err
+	}
 
 	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName)
 	if err != nil {
