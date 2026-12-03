@@ -1233,7 +1233,7 @@ func (n *bridge) setup(oldConfig map[string]string) error {
 	}
 
 	// Attempt to add a dummy device to the bridge to force the MTU.
-	if bridge.MTU != bridgeMTUDefault && n.config["bridge.driver"] != "openvswitch" {
+	if (bridge.MTU != bridgeMTUDefault || n.config["bridge.mtu"] != "") && n.config["bridge.driver"] != "openvswitch" {
 		dummy := &ip.Dummy{
 			Link: ip.Link{
 				Name: fmt.Sprintf("%s-mtu", n.name),
