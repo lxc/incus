@@ -389,6 +389,9 @@ Custom commands can be defined through aliases, use "incus alias" to control tho
 	cli.AddBoolFlag(app.Flags(), &globalCmd.flagHelpAll, "all|a", i18n.G("Show less common commands"))
 	cli.AddBoolFlag(help.Flags(), &globalCmd.flagHelpAll, "all|a", i18n.G("Show less common commands"))
 
+	// Never hand shell syntax coming from a server to the completion scripts.
+	cmpWrap(app)
+
 	return app, &globalCmd, nil
 }
 
