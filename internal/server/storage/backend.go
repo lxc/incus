@@ -5441,7 +5441,7 @@ func (b *backend) migrationIndexHeaderSend(l logger.Logger, indexHeaderVersion u
 
 		l.Debug("Sent migration index header, waiting for response", logger.Ctx{"version": indexHeaderVersion})
 
-		respBuf, err := io.ReadAll(conn)
+		respBuf, err := migration.ReadMessage(conn)
 		if err != nil {
 			return nil, fmt.Errorf("Failed reading migration index header: %w", err)
 		}
@@ -5470,7 +5470,7 @@ func (b *backend) migrationIndexHeaderReceive(l logger.Logger, indexHeaderVersio
 	if indexHeaderVersion > 0 {
 		l.Debug("Waiting for migration index header", logger.Ctx{"version": indexHeaderVersion})
 
-		buf, err := io.ReadAll(conn)
+		buf, err := migration.ReadMessage(conn)
 		if err != nil {
 			return nil, fmt.Errorf("Failed reading migration index header: %w", err)
 		}

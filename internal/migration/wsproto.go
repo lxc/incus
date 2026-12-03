@@ -29,22 +29,26 @@ func ProtoRecv(ws *websocket.Conn, msg proto.Message) error {
 		return errors.New("Only binary messages allowed")
 	}
 
-	// Bound the message size, the peer isn't trusted.
-	buf, err := io.ReadAll(io.LimitReader(r, MessageMaxSize+1))
+	buf, err := ReadMessage(r)
 	if err != nil {
 		return err
+	}
+
+	return proto.Unmarshal(buf, msg)
+}
+
+// ReadMessage reads a whole message, bounding its size as the peer isn't trusted.
+func ReadMessage(r io.Reader) ([]byte, error) {
+	buf, err := io.ReadAll(io.LimitReader(r, MessageMaxSize+1))
+	if err != nil {
+		return nil, err
 	}
 
 	if len(buf) > MessageMaxSize {
-		return fmt.Errorf("Migration message exceeds the maximum size of %d bytes", MessageMaxSize)
+		return nil, fmt.Errorf("Migration message exceeds the maximum size of %d bytes", MessageMaxSize)
 	}
 
-	err = proto.Unmarshal(buf, msg)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return buf, nil
 }
 
 // ProtoSend sends a protobuf message over a websocket.
