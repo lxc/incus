@@ -517,7 +517,7 @@ type ImageFileRequest struct {
 	// If set, it must return the path to the image file or an empty string if not available
 	DeltaSourceRetriever func(fingerprint string, file string) string
 
-	// Maximum unpacked size of an OCI image (0 for no limit)
+	// Maximum downloaded and unpacked size of an OCI image (0 for no limit)
 	MaxUnpackedSize int64
 }
 

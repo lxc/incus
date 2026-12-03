@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -171,11 +172,24 @@ func (r *ProtocolOCI) GetImageFile(fingerprint string, req ImageFileRequest) (*I
 
 	imageTag := "latest"
 
+	// The registry declares the layer sizes, so hold what gets staged to the limit.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	if req.MaxUnpackedSize > 0 {
+		go ociWatchSize(ctx, cancel, filepath.Join(ociPath, "oci"), req.MaxUnpackedSize)
+	}
+
 	stdout, err := r.runSkopeo(
+		ctx,
 		"copy", info.Source,
 		"--remove-signatures",
 		fmt.Sprintf("oci:%s:%s", filepath.Join(ociPath, "oci"), imageTag))
 	if err != nil {
+		if context.Cause(ctx) != nil {
+			err = context.Cause(ctx)
+		}
+
 		logger.Debug("Error copying remote image to local", logger.Ctx{"image": info.Alias, "stdout": stdout, "stderr": err})
 		return nil, err
 	}
@@ -321,7 +335,42 @@ func (r *ProtocolOCI) GetImageAliasNames() ([]string, error) {
 	return nil, errors.New("Can't list image aliases from OCI registry")
 }
 
-func (r *ProtocolOCI) runSkopeo(action string, image string, args ...string) (string, error) {
+// ociWatchSize cancels the context once the directory holds more than maxSize bytes.
+func ociWatchSize(ctx context.Context, cancel context.CancelCauseFunc, path string, maxSize int64) {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		var size int64
+
+		_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return nil
+			}
+
+			info, err := entry.Info()
+			if err == nil {
+				size += info.Size()
+			}
+
+			return nil
+		})
+
+		if size > maxSize {
+			cancel(fmt.Errorf("OCI image exceeds the allowed size of %d bytes", maxSize))
+
+			return
+		}
+	}
+}
+
+func (r *ProtocolOCI) runSkopeo(ctx context.Context, action string, image string, args ...string) (string, error) {
 	// Parse and mangle the server URL.
 	uri, err := url.Parse(r.httpHost)
 	if err != nil {
@@ -384,7 +433,7 @@ func (r *ProtocolOCI) runSkopeo(action string, image string, args ...string) (st
 
 	// Get the image information from skopeo.
 	stdout, _, err := subprocess.RunCommandSplit(
-		context.TODO(),
+		ctx,
 		env,
 		nil,
 		"skopeo",
@@ -406,7 +455,7 @@ func (r *ProtocolOCI) GetImageAlias(name string) (*api.ImageAliasesEntry, string
 	}
 
 	// Get the image information from skopeo.
-	stdout, err := r.runSkopeo("inspect", name)
+	stdout, err := r.runSkopeo(context.TODO(), "inspect", name)
 	if err != nil {
 		logger.Debug("Error getting image alias", logger.Ctx{"name": name, "stdout": stdout, "stderr": err})
 		return nil, "", err
