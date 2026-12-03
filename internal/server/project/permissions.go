@@ -2090,7 +2090,18 @@ func FilterUsedBy(authorizer auth.Authorizer, r *http.Request, entries []string)
 
 		entityType, projectName, location, pathArgs, err := cluster.URLToEntityType(entry)
 		if err != nil {
-			// Network peers aren't an entity type, they follow their network.
+			// Network peers and zones aren't entity types.
+			zoneName, zoneProject, isZone := networkZoneURL(entry)
+			if isZone {
+				err = authorizer.CheckPermission(r.Context(), r, auth.ObjectNetworkZone(zoneProject, zoneName), auth.EntitlementCanView)
+				if err == nil {
+					usedBy = append(usedBy, entry)
+				}
+
+				continue
+			}
+
+			// Peers follow their network.
 			networkName, networkProject, ok := networkPeerURL(entry)
 			if !ok {
 				continue
@@ -2144,6 +2155,26 @@ func networkPeerURL(entry string) (string, string, bool) {
 
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if len(parts) != 5 || parts[1] != "networks" || parts[3] != "peers" {
+		return "", "", false
+	}
+
+	projectName := u.Query().Get("project")
+	if projectName == "" {
+		projectName = api.ProjectDefaultName
+	}
+
+	return parts[2], projectName, true
+}
+
+// networkZoneURL returns the name and project of a network zone URL.
+func networkZoneURL(entry string) (string, string, bool) {
+	u, err := url.Parse(entry)
+	if err != nil {
+		return "", "", false
+	}
+
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 3 || parts[1] != "network-zones" {
 		return "", "", false
 	}
 
