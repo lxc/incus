@@ -121,6 +121,9 @@ If the server certificate is valid and signed by the CA, then the connection con
 
 Note that the generated certificates are not automatically trusted. You must still add them to the server in one of the ways described in {ref}`authentication-trusted-clients`.
 
+Certificates listed in a `ca.crl` file placed in the server's configuration directory are rejected.
+If that revocation list is outside of its validity period, all certificates relying on the CA are rejected until it is replaced.
+
 ### Encrypting local keys
 
 The `incus` client also supports encrypted client keys. Keys generated via the methods above can be encrypted with a password, using:

@@ -181,6 +181,10 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 					return false, "" // CRL not signed by CA
 				}
 
+				if !crlCurrent(crl) {
+					return false, "" // Revocation status unknown.
+				}
+
 				for _, revoked := range crl.RevokedCertificateEntries {
 					if cert.SerialNumber.Cmp(revoked.SerialNumber) == 0 {
 						return false, "" // Certificate is revoked, so not trusted anymore.
@@ -202,6 +206,17 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 	}
 
 	return false, ""
+}
+
+// crlCurrent checks that the revocation list is within its validity period.
+func crlCurrent(crl *x509.RevocationList) bool {
+	now := time.Now()
+	if now.Before(crl.ThisUpdate) || (!crl.NextUpdate.IsZero() && now.After(crl.NextUpdate)) {
+		logger.Warn("Rejecting CA signed certificate as the revocation list is outside of its validity period")
+		return false
+	}
+
+	return true
 }
 
 // IsRecursionRequest checks whether the given HTTP request is marked with the
