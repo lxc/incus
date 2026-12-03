@@ -184,7 +184,7 @@ func projectsGet(d *Daemon, r *http.Request) response.Response {
 		return response.InternalError(err)
 	}
 
-	filtered := make([]api.Project, 0)
+	loaded := make([]api.Project, 0)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		projects, err := cluster.GetProjects(ctx, tx.Tx())
 		if err != nil {
@@ -206,24 +206,32 @@ func projectsGet(d *Daemon, r *http.Request) response.Response {
 				return err
 			}
 
-			if clauses != nil && len(clauses.Clauses) > 0 {
-				match, err := filter.Match(*apiProject, *clauses)
-				if err != nil {
-					return err
-				}
-
-				if !match {
-					continue
-				}
-			}
-
-			filtered = append(filtered, *apiProject)
+			loaded = append(loaded, *apiProject)
 		}
 
 		return nil
 	})
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	filtered := make([]api.Project, 0, len(loaded))
+	for _, apiProject := range loaded {
+		// Only show what the caller can view.
+		apiProject.UsedBy = projecthelpers.FilterUsedBy(s.Authorizer, r, apiProject.UsedBy)
+
+		if clauses != nil && len(clauses.Clauses) > 0 {
+			match, err := filter.Match(apiProject, *clauses)
+			if err != nil {
+				return response.SmartError(err)
+			}
+
+			if !match {
+				continue
+			}
+		}
+
+		filtered = append(filtered, apiProject)
 	}
 
 	if recursion {
@@ -534,6 +542,9 @@ func projectGet(d *Daemon, r *http.Request) response.Response {
 	if err != nil {
 		return response.SmartError(err)
 	}
+
+	// Only show what the caller can view.
+	project.UsedBy = projecthelpers.FilterUsedBy(s.Authorizer, r, project.UsedBy)
 
 	etag := []any{
 		project.Description,
