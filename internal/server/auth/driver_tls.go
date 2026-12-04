@@ -137,7 +137,7 @@ func (t *TLS) CheckPermission(ctx context.Context, r *http.Request, object Objec
 	}
 
 	// Also allow read-only access to inherited resources, but only through a trusted project that inherits them.
-	if object.Project() == api.ProjectDefaultName && entitlement == EntitlementCanView && slices.Contains(projectNames, details.ProjectName) && t.inheritsFromDefault(ctx, []string{details.ProjectName}, object.Type()) {
+	if object.Project() == api.ProjectDefaultName && (entitlement == EntitlementCanView || entitlement == EntitlementCanViewSensitive) && slices.Contains(projectNames, details.ProjectName) && t.inheritsFromDefault(ctx, []string{details.ProjectName}, object.Type()) {
 		return nil
 	}
 
@@ -215,7 +215,7 @@ func (t *TLS) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 
 	// Objects from the default project are only visible when the relevant certificate projects inherit them.
 	inherited := false
-	if entitlement == EntitlementCanView {
+	if entitlement == EntitlementCanView || entitlement == EntitlementCanViewSensitive {
 		if details.IsAllProjectsRequest {
 			inherited = t.inheritsFromDefault(ctx, projectNames, objectType)
 		} else if slices.Contains(projectNames, details.ProjectName) {

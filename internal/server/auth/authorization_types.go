@@ -38,7 +38,7 @@ const (
 	// EntitlementCanViewResources is the entitlement to view resources.
 	EntitlementCanViewResources Entitlement = "can_view_resources"
 
-	// EntitlementCanViewSensitive is the entitlement to view sensitive information.
+	// EntitlementCanViewSensitive is the entitlement to view sensitive information (also applies to instances and profiles).
 	EntitlementCanViewSensitive Entitlement = "can_view_sensitive"
 )
 
