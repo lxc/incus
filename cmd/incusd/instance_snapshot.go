@@ -203,13 +203,27 @@ func instanceSnapshotsGet(d *Daemon, r *http.Request) response.Response {
 			return response.SmartError(err)
 		}
 
+		sensitive, err := canViewSensitive(s, r, auth.ObjectInstance(projectName, cname))
+		if err != nil {
+			return response.SmartError(err)
+		}
+
 		for _, snap := range snaps {
 			render, _, err := snap.RenderWithUsage()
 			if err != nil {
 				continue
 			}
 
-			resultMap = append(resultMap, render.(*api.InstanceSnapshot))
+			apiSnap, ok := render.(*api.InstanceSnapshot)
+			if !ok {
+				continue
+			}
+
+			if !sensitive {
+				instanceSnapshotDropSensitive(apiSnap)
+			}
+
+			resultMap = append(resultMap, apiSnap)
 		}
 	}
 
@@ -408,7 +422,7 @@ func instanceSnapshotHandler(d *Daemon, r *http.Request) response.Response {
 
 	switch r.Method {
 	case "GET":
-		return snapshotGet(snapInst)
+		return snapshotGet(s, r, snapInst)
 	case "POST":
 		return snapshotPost(s, r, snapInst)
 	case "DELETE":
@@ -661,14 +675,31 @@ func snapshotPut(s *state.State, r *http.Request, snapInst instance.Instance) re
 //	    $ref: "#/responses/Conflict"
 //	  "500":
 //	    $ref: "#/responses/InternalServerError"
-func snapshotGet(snapInst instance.Instance) response.Response {
+func snapshotGet(s *state.State, r *http.Request, snapInst instance.Instance) response.Response {
 	render, _, err := snapInst.RenderWithUsage()
 	if err != nil {
 		return response.SmartError(err)
 	}
 
+	apiSnap, ok := render.(*api.InstanceSnapshot)
+	if !ok {
+		return response.InternalError(errors.New("Unexpected snapshot type"))
+	}
+
+	// Drop the sensitive config keys for those not allowed to see them.
+	parentName, _, _ := api.GetParentAndSnapshotName(snapInst.Name())
+
+	sensitive, err := canViewSensitive(s, r, auth.ObjectInstance(snapInst.Project().Name, parentName))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	if !sensitive {
+		instanceSnapshotDropSensitive(apiSnap)
+	}
+
 	etag := []any{snapInst.ExpiryDate()}
-	return response.SyncResponseETag(true, render.(*api.InstanceSnapshot), etag)
+	return response.SyncResponseETag(true, apiSnap, etag)
 }
 
 // swagger:operation POST /1.0/instances/{name}/snapshots/{snapshot} instances instance_snapshot_post

@@ -6,9 +6,11 @@ import (
 	"strconv"
 
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
+	"github.com/lxc/incus/v7/internal/server/auth"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
+	"github.com/lxc/incus/v7/shared/api"
 )
 
 // swagger:operation GET /1.0/instances/{name} instances instance_get
@@ -162,6 +164,24 @@ func instanceGet(d *Daemon, r *http.Request) response.Response {
 
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	// Drop the sensitive config keys for those not allowed to see them.
+	sensitive, err := canViewSensitive(s, r, auth.ObjectInstance(projectName, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	if !sensitive {
+		switch v := state.(type) {
+		case *api.Instance:
+			instanceDropSensitive(v)
+		case *api.InstanceFull:
+			instanceDropSensitive(&v.Instance)
+			for i := range v.Snapshots {
+				instanceSnapshotDropSensitive(&v.Snapshots[i])
+			}
+		}
 	}
 
 	return response.SyncResponseETag(true, state, etag)

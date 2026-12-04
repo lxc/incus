@@ -197,6 +197,11 @@ func profilesGet(d *Daemon, r *http.Request) response.Response {
 		return response.InternalError(err)
 	}
 
+	userCanViewSensitive, err := sensitiveViewChecker(s, r, auth.ObjectTypeProfile)
+	if err != nil {
+		return response.InternalError(err)
+	}
+
 	fullResults := make([]api.Profile, 0)
 	linkResults := make([]string, 0)
 
@@ -251,6 +256,11 @@ func profilesGet(d *Daemon, r *http.Request) response.Response {
 				}
 
 				apiProfile.UsedBy = project.FilterUsedBy(s.Authorizer, r, apiProfile.UsedBy)
+
+				// Drop the sensitive config keys for those not allowed to see them.
+				if !userCanViewSensitive(auth.ObjectProfile(objectProjectName, profile.Name)) {
+					apiProfile.Config = instanceConfigDropSensitive(apiProfile.Config)
+				}
 
 				fullResults = append(fullResults, *apiProfile)
 				linkResults = append(linkResults, apiProfile.URL(version.APIVersion, profile.Project).String())
@@ -560,6 +570,17 @@ func profileGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	etag := []any{resp.Config, resp.Description, resp.Devices}
+
+	// Drop the sensitive config keys for those not allowed to see them.
+	sensitive, err := canViewSensitive(s, r, auth.ObjectProfile(p.Name, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	if !sensitive {
+		resp.Config = instanceConfigDropSensitive(resp.Config)
+	}
+
 	return response.SyncResponseETag(true, resp, etag)
 }
 
