@@ -402,9 +402,26 @@ func evacuateInstances(ctx context.Context, opts evacuateOpts) error {
 
 	limit := newInstanceLimiter(max(runtime.NumCPU()/16, 1))
 
-	return instancesPerProject(opts.instances, func(projectInstances []instance.Instance) error {
-		return evacuateProjectInstances(ctx, limit, projectInstances, opts)
-	})
+	// Instances staying on the member may provide services to the others, so stop them last.
+	var moving, staying []instance.Instance
+	for _, inst := range opts.instances {
+		if evacuateActionStays(evacuateInstanceAction(inst, opts.mode)) {
+			staying = append(staying, inst)
+		} else {
+			moving = append(moving, inst)
+		}
+	}
+
+	for _, instances := range [][]instance.Instance{moving, staying} {
+		err := instancesPerProject(instances, func(projectInstances []instance.Instance) error {
+			return evacuateProjectInstances(ctx, limit, projectInstances, opts)
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // evacuateProjectInstances evacuates the instances of a single project.
