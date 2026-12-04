@@ -79,6 +79,8 @@ Those instances are first all stopped following `boot.stop.priority`, then moved
 Instances that are live migrated or aren't running aren't part of that order.
 Otherwise, all instances of the project are processed in parallel.
 
+Instances that stay on the server, like those with `cluster.evacuate` set to `stop`, are only stopped once all other instances have been moved, as those may rely on them.
+
 When the evacuated server is available again, use the [`incus cluster restore`](incus_cluster_restore.md) command to move the server back into a normal running state.
 This command also moves the evacuated instances back from the servers that were temporarily holding them.
 Instances that get started follow the same order as when the server starts up, within their project.

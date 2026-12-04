@@ -3074,6 +3074,12 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 				err = fmt.Errorf("Failed to add CPUs: %w", err)
 				return err
 			}
+		} else {
+			// No hotplug, apply the NUMA restrictions to the boot-time vCPUs.
+			err = d.postCPUHotplug(monitor)
+			if err != nil {
+				return err
+			}
 		}
 	} else {
 		// Get the list of PIDs from the VM.
