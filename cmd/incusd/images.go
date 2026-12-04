@@ -561,7 +561,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 		rootfsPath = rootfsFile.Name()
 	}
 
-	storeRevert, err := imageStoreFiles(info.Fingerprint, metaFile.Name(), rootfsPath)
+	storeRevert, err := imageStoreFiles(info.Fingerprint, metaFile.Name(), rootfsPath, false)
 	if err != nil {
 		return nil, err
 	}
@@ -809,13 +809,14 @@ func imageSameSize(a string, b string) bool {
 
 // imageStoreFiles moves an image into the shared image store, never replacing a stored copy.
 // The returned hook removes the files again if they were newly stored.
-func imageStoreFiles(fingerprint string, metaPath string, rootfsPath string) (revert.Hook, error) {
+// Images with a fingerprint not derived from their files (OCI) are regenerated on each download, so sameContent skips the size check.
+func imageStoreFiles(fingerprint string, metaPath string, rootfsPath string, sameContent bool) (revert.Hook, error) {
 	imgPath := internalUtil.VarPath("images", fingerprint)
 	rootfsImgPath := imgPath + ".rootfs"
 
 	if util.PathExists(imgPath) || util.PathExists(rootfsImgPath) {
 		// Same fingerprint and sizes means the same split, so the stored copy is reused.
-		if !imageSameSize(imgPath, metaPath) || !imageSameSize(rootfsImgPath, rootfsPath) {
+		if !sameContent && (!imageSameSize(imgPath, metaPath) || !imageSameSize(rootfsImgPath, rootfsPath)) {
 			return nil, api.StatusErrorf(http.StatusConflict, "Image %q already exists in a different format", fingerprint)
 		}
 
@@ -956,7 +957,7 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 			return nil, err
 		}
 
-		storeRevert, err := imageStoreFiles(info.Fingerprint, imageTarf.Name(), rootfsTarf.Name())
+		storeRevert, err := imageStoreFiles(info.Fingerprint, imageTarf.Name(), rootfsTarf.Name(), false)
 		if err != nil {
 			l.Error("Failed to store the image", logger.Ctx{"err": err})
 			return nil, err
@@ -999,7 +1000,7 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 
 		info.Type = imageType
 
-		storeRevert, err := imageStoreFiles(info.Fingerprint, post.Name(), "")
+		storeRevert, err := imageStoreFiles(info.Fingerprint, post.Name(), "", false)
 		if err != nil {
 			l.Error("Failed to store the image", logger.Ctx{"err": err})
 			return nil, err
