@@ -3708,3 +3708,9 @@ Without it, restricted projects keep refusing both modes.
 
 Adds the `restricted.networks.peers` project option, the list of projects whose networks a restricted project may peer its own networks with.
 Without it, a restricted project can only peer networks within the project.
+
+## `authorization_view_sensitive`
+
+Adds the `can_view_sensitive` entitlement to instances and profiles.
+Clients that can view an instance, instance snapshot or profile but hold neither `can_view_sensitive` nor `can_edit` on it no longer get its `cloud-init.*`, `environment.*`, `systemd.credential.*`, `systemd.credential-binary.*` and `user.*` configuration keys.
+See {ref}`authorization-sensitive-config`.
