@@ -79,6 +79,10 @@ func (c *cmdFile) command() *cobra.Command {
 	fileEditCmd := cmdFileEdit{global: c.global, file: c, filePull: &filePullCmd, filePush: &filePushCmd}
 	cmd.AddCommand(fileEditCmd.command())
 
+	// Test
+	fileTestCmd := cmdFileTest{global: c.global, file: c}
+	cmd.AddCommand(fileTestCmd.command())
+
 	// Workaround for subcommand usage errors. See: https://github.com/spf13/cobra/issues/706
 	cmd.Args = cobra.NoArgs
 	cmd.Run = func(cmd *cobra.Command, _ []string) { _ = cmd.Usage() }
@@ -1053,4 +1057,88 @@ func (c *cmdFileMount) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return sshSFTPServer(cmd.Context(), func() (net.Conn, error) { return d.GetInstanceFileSFTPConn(instanceName) }, c.flagAuthNone, c.flagAuthUser, c.flagListen)
+}
+
+// Test.
+type cmdFileTest struct {
+	global *cmdGlobal
+	file   *cmdFile
+}
+
+var cmdFileTestUsage = u.Usage{u.MakePath(u.Instance, u.Path).Remote()}
+
+func (c *cmdFileTest) command() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.Use = cli.U("test", cmdFileTestUsage...)
+	cmd.Short = i18n.G("Test files in instances")
+	cmd.Long = cli.FormatSection(color.DescriptionPrefix, i18n.G(
+		`Test files in instances
+
+Exit with status 0 if the test succeeds, 1 otherwise.
+
+The following tests are supported, with the same meaning as in test(1):
+  -e FILE       FILE exists
+  -d FILE       FILE exists and is a directory
+  -f FILE       FILE exists and is a regular file
+  FILE1 -nt FILE   FILE1 is newer than FILE
+  FILE1 -ot FILE   FILE1 is older than FILE
+
+FILE1 is a local file, FILE is a remote file in an instance.`,
+	))
+	cmd.Example = cli.FormatSection("", i18n.G(
+		`incus file test -e foo/etc/nginx/nginx.conf
+   To check that /etc/nginx/nginx.conf exists in instance "foo".
+
+incus file test nginx.conf -nt foo/etc/nginx/nginx.conf
+   To check that the local nginx.conf is newer than the one in instance "foo".`,
+	))
+
+	cmd.RunE = c.run
+	cmd.Args = cobra.ArbitraryArgs
+	cmd.DisableFlagParsing = true
+
+	cmd.ValidArgsFunction = func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return c.global.cmpFiles(toComplete, false)
+	}
+
+	return cmd
+}
+
+func (c *cmdFileTest) run(cmd *cobra.Command, args []string) error {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		return cmd.Help()
+	}
+
+	op, localPath, remoteArg, err := parseFileTestArgs(false, args)
+	if err != nil {
+		return err
+	}
+
+	// Split remote instance and path.
+	parsed, err := c.global.Parse(u.Usage{u.MakePath(u.Instance, u.Path).Remote()}, cmd, remoteArg)
+	if err != nil {
+		return err
+	}
+
+	d := parsed[0].RemoteServer
+	instanceName := parsed[0].RemoteObject.List[0].String
+	filePath := parsed[0].RemoteObject.List[1].String
+
+	sftpConn, err := d.GetInstanceFileSFTP(instanceName)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
+
+	fi, err := sftpConn.Stat(filePath)
+	if err != nil {
+		fi = nil
+	}
+
+	if !checkFile(op, localPath, fi) {
+		os.Exit(1) // nolint:revive
+	}
+
+	return nil
 }
