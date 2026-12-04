@@ -77,12 +77,18 @@ EOF
     incus exec oidc-authorization-scriptlet:c1 -- ls -al
     ! incus project create oidc-authorization-scriptlet:p1
 
+    # user1 doesn't get the sensitive config keys of c1
+    incus config set c1 user.secret=foo boot.autostart=false
+    [ "$(incus config get oidc-authorization-scriptlet:c1 boot.autostart)" = "false" ]
+    [ "$(incus config get oidc-authorization-scriptlet:c1 user.secret)" = "" ]
+    ! incus query "oidc-authorization-scriptlet:/1.0/instances?recursion=1" | grep -F user.secret || false
+
     # Let’s fix that
     cat << EOF | incus config set authorization.scriptlet=-
 def authorize(details, object, entitlement):
   if details.Username == 'user1':
     if object == 'instance:default/c1':
-      return entitlement in ['can_view', 'can_update_state', 'can_exec']
+      return entitlement in ['can_view', 'can_view_sensitive', 'can_update_state', 'can_exec']
     elif object == 'server:incus':
       return entitlement in ['can_view', 'can_create_projects']
     elif (object == 'image_alias:default/testimage' or object.startswith('image:default/') or object.startswith('instance:default/')):
@@ -95,6 +101,9 @@ EOF
 
     incus project create oidc-authorization-scriptlet:p1
     [ "$(incus project list oidc-authorization-scriptlet: -f csv | wc -l)" = 2 ]
+
+    # user1 now gets the sensitive config keys of c1
+    [ "$(incus config get oidc-authorization-scriptlet:c1 user.secret)" = "foo" ]
 
     # Let’s now test the two optional scriptlet functions
     cat << EOF | incus config set authorization.scriptlet=-
