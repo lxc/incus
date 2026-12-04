@@ -193,7 +193,66 @@ func (d *disk) CanMigrate() bool {
 		return true
 	}
 
-	return false
+	// Remaining checks only apply to custom volumes on local storage.
+	if d.pool == nil || d.inst == nil {
+		return false
+	}
+
+	// Dependent volumes are transferred alongside the instance.
+	if util.IsTrue(d.config["dependent"]) {
+		return true
+	}
+
+	// Volumes following the instance are transferred alongside it.
+	storageProjectName, err := project.StorageVolumeProject(d.state.DB.Cluster, d.inst.Project().Name, db.StoragePoolVolumeTypeCustom)
+	if err != nil {
+		return false
+	}
+
+	volName, _ := internalInstance.SplitVolumeSource(d.config["source"])
+
+	var dbVolume *db.StorageVolume
+	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbVolume, err = d.getCustomVolume(ctx, tx, storageProjectName, volName)
+		return err
+	})
+	if err != nil {
+		return false
+	}
+
+	return util.IsTrue(dbVolume.Config["migration.follow_instance"])
+}
+
+// getCustomVolume returns the custom volume from the local member, or else from the member hosting the instance.
+func (d *disk) getCustomVolume(ctx context.Context, tx *db.ClusterTx, storageProjectName string, volName string) (*db.StorageVolume, error) {
+	dbVolume, err := tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
+	if err == nil || !response.IsNotFoundError(err) {
+		return dbVolume, err
+	}
+
+	location := ""
+	if d.inst != nil {
+		location = d.inst.Location()
+	}
+
+	if location == "" || location == d.state.ServerName || d.pool.Driver().Info().Remote {
+		return nil, err
+	}
+
+	// The instance is hosted on another member, look for the volume on its member.
+	volType := db.StoragePoolVolumeTypeCustom
+	volumes, err := tx.GetStoragePoolVolumes(ctx, d.pool.ID(), false, db.StorageVolumeFilter{Type: &volType, Project: &storageProjectName, Name: &volName})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, vol := range volumes {
+		if vol.Location == location {
+			return vol, nil
+		}
+	}
+
+	return nil, api.StatusErrorf(http.StatusNotFound, "Storage volume not found")
 }
 
 // sourceIsCephFs returns true if the disks source config setting is a CephFS share.
@@ -270,7 +329,7 @@ func (d *disk) isAvailable() bool {
 
 	// GetStoragePoolVolume returns a volume with an empty Location field for remote drivers.
 	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		_, err = tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
+		_, err = d.getCustomVolume(ctx, tx, storageProjectName, volName)
 		return err
 	})
 	if err != nil {
@@ -764,7 +823,7 @@ func (d *disk) validateConfig(instConf instance.ConfigReader, partialValidation 
 
 			// GetStoragePoolVolume returns a volume with an empty Location field for remote drivers.
 			err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-				dbVolume, err = tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
+				dbVolume, err = d.getCustomVolume(ctx, tx, storageProjectName, volName)
 				return err
 			})
 			if err != nil {
@@ -866,7 +925,7 @@ func (d *disk) validateConfig(instConf instance.ConfigReader, partialValidation 
 				if dbVolume == nil {
 					// GetStoragePoolVolume returns a volume with an empty Location field for remote drivers.
 					err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-						dbVolume, err = tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
+						dbVolume, err = d.getCustomVolume(ctx, tx, storageProjectName, volName)
 						return err
 					})
 					if err != nil {
