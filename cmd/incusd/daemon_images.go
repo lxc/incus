@@ -790,7 +790,7 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 		rootfsName = destName + ".rootfs"
 	}
 
-	storeRevert, err = imageStoreFiles(fp, destName, rootfsName)
+	storeRevert, err = imageStoreFiles(fp, destName, rootfsName, protocol == "oci")
 	if err != nil {
 		return nil, false, err
 	}
