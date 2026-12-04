@@ -60,6 +60,6 @@ profile "{{ .name }}" flags=(attach_disconnected,mediate_deleted) {
   /mnt/wsl/resolv.conf r,
 
   # The binary itself (for nesting)
-  /{,usr/}sbin/dnsmasq                    mr,
+  /{,usr/}{,s}bin/dnsmasq                 mr,
 }
 `))
