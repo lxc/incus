@@ -8,6 +8,12 @@ Alternatively, you can mount the instance's file system onto the local machine.
 For containers, these file operations always work and are handled directly by Incus.
 For virtual machines, the `incus-agent` process must be running inside of the virtual machine for them to work.
 
+```{important}
+File operations are performed as the `root` user inside of the instance, one path at a time.
+Take extra care when acting on files or directories that an unprivileged user of the instance can modify, as that user may replace parts of the path (for example with a symbolic link) while the operation is in progress.
+This applies to recursive operations in particular, and also to custom storage volumes that are shared between instances.
+```
+
 ## List instance files
 
 To list the files in a directory of your instance, enter the following command:
