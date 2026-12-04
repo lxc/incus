@@ -73,6 +73,10 @@ func (c *cmdStorageVolumeFile) command() *cobra.Command {
 	storageVolumeFileEditCmd := cmdStorageVolumeFileEdit{global: c.global, filePull: &storageVolumeFilePullCmd, filePush: &storageVolumeFilePushCmd}
 	cmd.AddCommand(storageVolumeFileEditCmd.command())
 
+	// Test
+	storageVolumeFileTestCmd := cmdStorageVolumeFileTest{global: c.global, storage: c.storage, storageVolume: c.storageVolume, storageVolumeFile: c}
+	cmd.AddCommand(storageVolumeFileTestCmd.command())
+
 	// Workaround for subcommand usage errors. See: https://github.com/spf13/cobra/issues/706
 	cmd.Args = cobra.NoArgs
 	cmd.Run = func(cmd *cobra.Command, _ []string) { _ = cmd.Usage() }
@@ -960,4 +964,86 @@ func (c *cmdStorageVolumeFilePush) run(cmd *cobra.Command, args []string) error 
 	}
 
 	return c.push(parsed[0].String, parsed[1], parsed[2])
+}
+
+// Test.
+type cmdStorageVolumeFileTest struct {
+	global            *cmdGlobal
+	storage           *cmdStorage
+	storageVolume     *cmdStorageVolume
+	storageVolumeFile *cmdStorageVolumeFile
+}
+
+var cmdStorageVolumeFileTestUsage = u.Usage{u.Pool.Remote(), u.MakePath(u.Volume, u.Path)}
+
+func (c *cmdStorageVolumeFileTest) command() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.Use = cli.U("test", cmdStorageVolumeFileTestUsage...)
+	cmd.Short = i18n.G("Test files in custom volumes")
+	cmd.Long = cli.FormatSection(color.DescriptionPrefix, i18n.G(
+		`Test files in custom volumes
+
+Exit with status 0 if the test succeeds, 1 otherwise.
+
+The following tests are supported, with the same meaning as in test(1):
+  -e FILE       FILE exists
+  -d FILE       FILE exists and is a directory
+  -f FILE       FILE exists and is a regular file
+  FILE1 -nt FILE   FILE1 is newer than FILE
+  FILE1 -ot FILE   FILE1 is older than FILE
+
+FILE1 is a local file, FILE is a remote file in a volume.`,
+	))
+	cmd.Example = cli.FormatSection("", i18n.G(
+		`incus storage volume file test -e default vol1/data/foo
+   To check that /data/foo exists in the vol1 custom volume on pool default.
+
+incus storage volume file test foo -nt default vol1/data/foo
+   To check that the local foo file is newer than /data/foo in volume vol1.`,
+	))
+
+	cmd.RunE = c.run
+	cmd.Args = cobra.ArbitraryArgs
+	cmd.DisableFlagParsing = true
+
+	return cmd
+}
+
+func (c *cmdStorageVolumeFileTest) run(cmd *cobra.Command, args []string) error {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		return cmd.Help()
+	}
+
+	op, localPath, remoteArgs, err := parseFileTestArgs(true, args)
+	if err != nil {
+		return err
+	}
+
+	parsed, err := c.global.Parse(u.Usage{u.Pool.Remote(), u.MakePath(u.Volume, u.Path)}, cmd, remoteArgs)
+	if err != nil {
+		return err
+	}
+
+	d := parsed[0].RemoteServer
+	poolName := parsed[0].RemoteObject.String
+	volName := parsed[1].List[0].String
+	fPath := parsed[1].List[1].String
+
+	sftpConn, err := d.GetStoragePoolVolumeFileSFTP(poolName, "custom", volName)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
+
+	fi, err := sftpConn.Stat(fPath)
+	if err != nil {
+		fi = nil
+	}
+
+	if !checkFile(op, localPath, fi) {
+		os.Exit(1) // nolint:revive
+	}
+
+	return nil
 }
