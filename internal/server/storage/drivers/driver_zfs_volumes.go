@@ -534,7 +534,7 @@ func (d *zfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcData 
 		}
 
 		// Re-apply the base mount options.
-		if v.contentType == ContentTypeFS {
+		if v.contentType == ContentTypeFS && !d.isBlockBacked(v) {
 			if zfsDelegate {
 				// Unset the zoned property so the mountpoint property can be updated.
 				err := d.setDatasetProperties(d.dataset(v, false), "zoned=off")
@@ -552,6 +552,32 @@ func (d *zfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcData 
 			err = d.setBlocksizeFromConfig(v)
 			if err != nil {
 				return nil, nil, err
+			}
+		}
+
+		// The received filesystem keeps the source's UUID, which btrfs and xfs refuse to mount twice.
+		if v.contentType == ContentTypeFS && d.isBlockBacked(v) && renegerateFilesystemUUIDNeeded(v.ConfigBlockFilesystem()) {
+			activated, err := d.activateVolume(v)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			volPath, err := d.GetVolumeDiskPath(v)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			d.logger.Debug("Regenerating filesystem UUID", logger.Ctx{"dev": volPath, "fs": v.ConfigBlockFilesystem()})
+			err = regenerateFilesystemUUID(v.ConfigBlockFilesystem(), volPath)
+			if err != nil {
+				return nil, nil, err
+			}
+
+			if activated {
+				_, err = d.deactivateVolume(v)
+				if err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 

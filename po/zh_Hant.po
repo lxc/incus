@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-30 11:52-0500\n"
+"POT-Creation-Date: 2026-12-03 09:26+0000\n"
 "PO-Revision-Date: 2026-08-29 22:40+0000\n"
 "Last-Translator: pesder <j_h_liau@yahoo.com.tw>\n"
 "Language-Team: Chinese (Traditional Han script) <https://hosted.weblate.org/"
@@ -1572,7 +1572,7 @@ msgid ""
 "volumes)"
 msgstr ""
 
-#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:55
+#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
 msgstr ""
@@ -4122,7 +4122,13 @@ msgstr ""
 msgid "Import Secure Boot signatures"
 msgstr ""
 
-#: cmd/incus/import.go:33
+#: cmd/incus/import.go:61
+msgid ""
+"Import as a copy, resetting volatile keys like volatile.uuid and MAC "
+"addresses"
+msgstr ""
+
+#: cmd/incus/import.go:34
 msgid "Import backups of instances including their snapshots."
 msgstr ""
 
@@ -4160,7 +4166,7 @@ msgstr ""
 msgid "Import images into the image store"
 msgstr ""
 
-#: cmd/incus/import.go:32
+#: cmd/incus/import.go:33
 msgid "Import instance backups"
 msgstr ""
 
@@ -4186,7 +4192,7 @@ msgstr ""
 msgid "Importing custom volume: %s"
 msgstr ""
 
-#: cmd/incus/import.go:92
+#: cmd/incus/import.go:97
 #, c-format
 msgid "Importing instance: %s"
 msgstr ""
@@ -5800,7 +5806,7 @@ msgstr ""
 msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr ""
 
-#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:56
+#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
 #: cmd/incus/move.go:63
 msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
@@ -7811,7 +7817,7 @@ msgstr ""
 msgid "Storage pool description"
 msgstr ""
 
-#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:54
+#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
 #: cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr ""
@@ -9605,7 +9611,7 @@ msgid ""
 "    Load the image properties from a YAML file"
 msgstr ""
 
-#: cmd/incus/import.go:36
+#: cmd/incus/import.go:37
 msgid ""
 "incus import backup0.tar.gz\n"
 "    Create a new instance using backup0.tar.gz as the source.\n"
@@ -9622,7 +9628,11 @@ msgid ""
 "device to match the local network.\n"
 "\n"
 "incus import backup0.tar.gz -c boot.autostart=true\n"
-"    Create a new instance, overriding one of its configuration keys."
+"    Create a new instance, overriding one of its configuration keys.\n"
+"\n"
+"incus import backup0.tar.gz u3 --copy\n"
+"    Create a new instance named u3 with a new identity, alongside the "
+"instance the backup was made from."
 msgstr ""
 
 #: cmd/incus/info.go:46
