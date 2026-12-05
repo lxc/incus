@@ -199,14 +199,47 @@ table {{.family}} {{.namespace}} {
 }
 `))
 
-// nftablesInstanceSrcMACFilter drops frames whose source MAC isn't the instance's. It hooks the
-// device's own ingress, which runs before the bridge records where a frame came from, so a
-// spoofed source can't be learned on this port.
+// nftablesInstanceSrcMACFilter drops frames whose source MAC or IP addresses aren't the instance's.
+// It hooks the device's own ingress, which runs before the bridge records where a frame came from, so a
+// spoofed source can't be learned on this port. It is also the only filter seeing the traffic of an
+// Open vSwitch port, so it carries the same source checks as the input chain of nftablesInstanceBridgeFilter.
 var nftablesInstanceSrcMACFilter = template.Must(template.New("nftablesInstanceSrcMACFilter").Parse(`
 chain srcmac{{.chainSeparator}}{{.deviceLabel}} {
 	type filter hook ingress device "{{.hostName}}" priority -100; policy accept;
 
+	# MAC filtering
 	ether saddr != {{.hwAddr}} drop
+	ether type arp arp saddr ether != {{.hwAddr}} drop
+	ether type ip6 icmpv6 type 136 @nh,528,48 != {{.hwAddrHex}} drop
+	ether type ip ip frag-off & 0x2000 != 0 udp dport 67 drop
+	ether type ip udp dport 67 @th,288,48 != {{.hwAddrHex}} drop
+
+	{{ if .filterUnwantedFrames }}
+	ether type != {arp, ip, ip6} drop
+	{{ end }}
+
+	# IPv4 filtering
+	{{ if .ipv4NetsList }}
+	ether type ip ip saddr 0.0.0.0 ip daddr 255.255.255.255 udp dport 67 accept
+	ether type arp arp saddr ip != { {{.ipv4NetsList}} } drop
+	ether type ip ip saddr != { {{.ipv4NetsList}} } drop
+	{{ end }}
+	{{ if .ipv4FilterAll }}
+	ether type arp drop
+	ether type ip drop
+	{{ end }}
+
+	# IPv6 filtering
+	{{ if .ipv6NetsList }}
+	ether type ip6 ip6 saddr fe80::/10 ip6 daddr ff02::1:2 udp dport 547 accept
+	ether type ip6 ip6 saddr fe80::/10 ip6 daddr ff02::2 icmpv6 type 133 accept
+	ether type ip6 icmpv6 type 134 drop
+	ether type ip6 icmpv6 type 136 {{.ipv6NetsPrefixList}} drop
+	ether type ip6 ip6 saddr != { {{.ipv6NetsList}} } drop
+	{{ end }}
+	{{ if .ipv6FilterAll }}
+	ether type ip6 drop
+	{{ end }}
 }
 `))
 
