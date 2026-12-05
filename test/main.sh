@@ -220,6 +220,7 @@ run_standalone_core() {
     run_test test_image_auto_update "image auto-update"
     run_test test_image_expiry "image expiry"
     run_test test_image_import_dir "import image from directory"
+    run_test test_image_import_alias_description "import image with alias descriptions"
     run_test test_image_import_with_reuse "import image with reuse flag"
     run_test test_image_list_all_aliases "image list all aliases"
     run_test test_image_prefer_cached "image prefer cached"

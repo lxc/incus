@@ -223,3 +223,21 @@ test_image_split() {
     incus delete c
     incus image delete splitimage
 }
+
+test_image_import_alias_description() {
+    # shellcheck disable=2039,3043,SC2153
+    local sock="${INCUS_DIR}/unix.socket"
+
+    ensure_import_testimage
+    mkdir desc
+    incus image export testimage desc/
+    incus image delete testimage
+    op="$(curl -s --unix-socket "${sock}" -X POST \
+        -H "X-Incus-aliases: alias=testimage&description=Test+%26+image&alias=desc-b" \
+        --data-binary "@$(ls desc/*)" "incus/1.0/images" | jq -r .operation)"
+    [ "$(curl -s --unix-socket "${sock}" "incus${op}/wait" | jq -r .metadata.status)" = "Success" ]
+    [ "$(incus query /1.0/images/aliases/testimage | jq -r .description)" = "Test & image" ]
+    [ "$(incus query /1.0/images/aliases/desc-b | jq -r .description)" = "" ]
+    incus image alias delete desc-b
+    rm -rf desc
+}
