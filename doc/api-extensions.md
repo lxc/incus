@@ -278,6 +278,9 @@ macvlan parent.
 Adds a new `aliases` field to `POST /1.0/images` allowing for aliases to
 be set at image creation/import time.
 
+This field can't be used when uploading an image file, because the request body is the file itself.
+Use the `X-Incus-aliases` header instead.
+
 ## `container_stateless_copy`
 
 This introduces a new `live` attribute in `POST /1.0/containers/<name>`.
@@ -2667,6 +2670,7 @@ This adds support to take screenshots of the current VGA console of a VM.
 ## `image_import_alias`
 
 Adds a new `X-Incus-aliases` HTTP header to set aliases while uploading an image.
+The header only sets alias names. Descriptions were added later by `image_import_alias_description`.
 
 ## `authorization_scriptlet`
 
@@ -3678,3 +3682,13 @@ This also adds the `restricted.backups.servers` project option, the list of serv
 
 Adds `GET /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state`, which returns the state of a storage volume snapshot.
 For block volumes, `usage.total` is the actual size of the snapshot.
+
+## `image_import_alias_description`
+
+Adds alias descriptions to the `X-Incus-aliases` header used when uploading an image.
+
+The header value is URL encoded, with one `alias` key per alias and one `description` key per description.
+Descriptions are matched to aliases in order: the first `description` goes with the first `alias`, and so on.
+For example, `alias=web&alias=db&description=Web+server&description=Database` creates `web` with the description `Web server` and `db` with the description `Database`.
+
+Aliases without a matching `description` get an empty description.
