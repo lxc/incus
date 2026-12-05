@@ -83,6 +83,19 @@ Incus automatically orders the rules based on the `action` property as follows:
 This means that when you apply multiple ACLs to a NIC, there is no need to specify a combined rule ordering.
 If one of the rules in the ACLs matches, the action for that rule is taken and no other rules are considered.
 
+The default action for unmatched traffic still applies when the ACL contains rules.
+Therefore, dropping or rejecting one kind of traffic does not allow all other traffic.
+For example, the following rules drop ICMPv4 traffic while explicitly allowing all other ingress traffic:
+
+```bash
+incus network acl rule add <ACL_name> ingress action=drop protocol=icmp4
+incus network acl rule add <ACL_name> ingress action=allow
+```
+
+Without the explicit `allow` rule, unmatched traffic is handled by the default action (usually `reject`).
+The order in which these rules appear in the ACL does not matter because Incus orders rules by action as described above.
+See {ref}`network-acls-defaults` for how to change the default action.
+
 (network-acls-rules-properties)=
 ### Rule properties
 
