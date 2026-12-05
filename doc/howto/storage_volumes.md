@@ -175,6 +175,26 @@ To show state information about a specific volume, use the following command:
 
 In both commands, the default {ref}`storage volume type <storage-volume-types>` is `custom`, so you can leave out the `<volume_type>/` when displaying information about a custom storage volume.
 
+## Test files in a storage volume
+
+To test for the existence, type or modification time of a file in a custom storage volume, use the following command:
+
+    incus storage volume file test <test> <pool_name> <volume_name>/<path_to_file>
+
+For the `-nt` and `-ot` tests, which compare a local file with a file in the volume, specify the local file first:
+
+    incus storage volume file test <local_file_path> <test> <pool_name> <volume_name>/<path_to_file>
+
+The command prints no output and exits with status `0` if the test succeeds or status `1` if it fails.
+
+The following tests are supported, with the same meaning as in `test(1)`:
+
+- `-e`: the file exists
+- `-d`: the file exists and is a directory
+- `-f`: the file exists and is a regular file
+- `-nt`: the local file is newer than the file in the volume
+- `-ot`: the local file is older than the file in the volume
+
 ## Resize a storage volume
 
 If you need more storage in a volume, you can increase the size of your storage volume.
