@@ -137,7 +137,7 @@ func UsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context.Co
 	}
 
 	var profiles []cluster.Profile
-	profileDevices := map[string]map[string]cluster.Device{}
+	profileDevices := map[int]map[string]cluster.Device{}
 	profileProjects := map[string]*api.Project{}
 
 	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -203,7 +203,7 @@ func UsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context.Co
 				devices[dev.Name] = dev
 			}
 
-			profileDevices[profile.Name] = devices
+			profileDevices[profile.ID] = devices
 		}
 
 		return nil
@@ -213,19 +213,8 @@ func UsedBy(s *state.State, aclProjectName string, usageFunc func(ctx context.Co
 	}
 
 	for _, profile := range profiles {
-		// Get the profiles's effective network project name.
-		profileNetworkProjectName, _, err := project.NetworkProject(s.DB.Cluster, profile.Project)
-		if err != nil {
-			return err
-		}
-
-		// Skip profiles who's effective network project doesn't match this Network ACL's project.
-		if profileNetworkProjectName != aclProjectName {
-			continue
-		}
-
-		// Iterate through each of the instance's devices, looking for NICs that are using any of the ACLs.
-		for devName, devConfig := range deviceConfig.NewDevices(cluster.DevicesToAPI(profileDevices[profile.Name])) {
+		// Iterate through each of the profile's devices, looking for NICs that are using any of the ACLs.
+		for devName, devConfig := range deviceConfig.NewDevices(cluster.DevicesToAPI(profileDevices[profile.ID])) {
 			matchedACLNames := isInUseByDevice(devConfig, matchACLNames...)
 			if len(matchedACLNames) > 0 {
 				// Skip NICs whose effective network project (accounting for shared networks) doesn't match this Network ACL's project.
