@@ -74,6 +74,30 @@ To push a directory with all contents, enter the following command:
 
     incus file push -r <local_location> <instance_name>/<path_to_directory>
 
+## Test files in the instance
+
+To test for the existence, type or modification time of a file in your instance, use the following command:
+
+    incus file test <test> <instance_name>/<path_to_file>
+
+For the `-nt` and `-ot` tests, which compare a local file with an instance file, specify the local file first:
+
+    incus file test <local_file_path> <test> <instance_name>/<path_to_file>
+
+The command prints no output and exits with status `0` if the test succeeds or status `1` if it fails.
+This makes it useful in scripts, for example to push a local file only when it is newer than the instance copy:
+
+    incus file test nginx.conf -nt my-instance/etc/nginx/nginx.conf &&
+        incus file push nginx.conf my-instance/etc/nginx/nginx.conf
+
+The following tests are supported, with the same meaning as in `test(1)`:
+
+- `-e`: the instance file exists
+- `-d`: the instance file exists and is a directory
+- `-f`: the instance file exists and is a regular file
+- `-nt`: the local file is newer than the instance file
+- `-ot`: the local file is older than the instance file
+
 ## Mount a file system from the instance
 
 You can mount an instance file system into a local path on your client.
