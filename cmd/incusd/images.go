@@ -1067,9 +1067,16 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 			aliases = []string{aliasesHeaders}
 		}
 
-		for _, aliasName := range aliases {
+		// Descriptions pair with aliases by order. Aliases without one get an empty description.
+		descriptions := aliasNames["description"]
+
+		for i, aliasName := range aliases {
 			alias := api.ImageAlias{
 				Name: aliasName,
+			}
+
+			if i < len(descriptions) {
+				alias.Description = descriptions[i]
 			}
 
 			info.Aliases = append(info.Aliases, alias)
@@ -1250,10 +1257,9 @@ func imageCreateInPool(s *state.State, info *api.Image, storagePool string) erro
 //	    type: string
 //	  - in: header
 //	    name: X-Incus-aliases
-//	    description: List of aliases to assign
-//	    type: array
-//	    items:
-//	      type: string
+//	    description: Aliases to create, URL encoded as repeated "alias" keys with optional "description" keys in the same order (a single plain alias name is also accepted)
+//	    type: string
+//	    x-example: alias=web&alias=db&description=Web+server&description=Database
 //	  - in: header
 //	    name: X-Incus-properties
 //	    description: Descriptive properties (URL encoded)
@@ -1268,10 +1274,9 @@ func imageCreateInPool(s *state.State, info *api.Image, storagePool string) erro
 //	    type: string
 //	  - in: header
 //	    name: X-Incus-profiles
-//	    description: List of profiles to use
-//	    type: array
-//	    items:
-//	      type: string
+//	    description: Profiles to apply, URL encoded as repeated "profile" keys (a single plain profile name is also accepted)
+//	    type: string
+//	    x-example: profile=default&profile=gpu
 //	responses:
 //	  "202":
 //	    $ref: "#/responses/Operation"
