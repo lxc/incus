@@ -7526,6 +7526,44 @@ msgid   "Tell the daemon to shutdown all instances and exit\n"
         "  shutdown, especially if a non-standard timeout was configured for them."
 msgstr  ""
 
+#: cmd/incus/storage_volume_file.go:982
+msgid   "Test files in custom volumes"
+msgstr  ""
+
+#: cmd/incus/storage_volume_file.go:983
+msgid   "Test files in custom volumes\n"
+        "\n"
+        "Exit with status 0 if the test succeeds, 1 otherwise.\n"
+        "\n"
+        "The following tests are supported, with the same meaning as in test(1):\n"
+        "  -e FILE       FILE exists\n"
+        "  -d FILE       FILE exists and is a directory\n"
+        "  -f FILE       FILE exists and is a regular file\n"
+        "  FILE1 -nt FILE   FILE1 is newer than FILE\n"
+        "  FILE1 -ot FILE   FILE1 is older than FILE\n"
+        "\n"
+        "FILE1 is a local file, FILE is a remote file in a volume."
+msgstr  ""
+
+#: cmd/incus/file.go:1073
+msgid   "Test files in instances"
+msgstr  ""
+
+#: cmd/incus/file.go:1074
+msgid   "Test files in instances\n"
+        "\n"
+        "Exit with status 0 if the test succeeds, 1 otherwise.\n"
+        "\n"
+        "The following tests are supported, with the same meaning as in test(1):\n"
+        "  -e FILE       FILE exists\n"
+        "  -d FILE       FILE exists and is a directory\n"
+        "  -f FILE       FILE exists and is a regular file\n"
+        "  FILE1 -nt FILE   FILE1 is newer than FILE\n"
+        "  FILE1 -ot FILE   FILE1 is older than FILE\n"
+        "\n"
+        "FILE1 is a local file, FILE is a remote file in an instance."
+msgstr  ""
+
 #: cmd/incus/admin_init_interactive.go:308
 #, c-format
 msgid   "The %s storage pool already exists"
@@ -9013,6 +9051,14 @@ msgid   "incus file push /etc/hosts foo/etc/hosts\n"
         "   To read \"Hello world\" from standard input and write it into /root/test in instance \"foo\"."
 msgstr  ""
 
+#: cmd/incus/file.go:1088
+msgid   "incus file test -e foo/etc/nginx/nginx.conf\n"
+        "   To check that /etc/nginx/nginx.conf exists in instance \"foo\".\n"
+        "\n"
+        "incus file test nginx.conf -nt foo/etc/nginx/nginx.conf\n"
+        "   To check that the local nginx.conf is newer than the one in instance \"foo\"."
+msgstr  ""
+
 #: cmd/incus/image.go:399
 msgid   "incus image edit <image>\n"
         "    Launch a text editor to edit the properties\n"
@@ -9382,6 +9428,14 @@ msgid   "incus storage volume file push /etc/hosts local v1/etc/hosts\n"
         "\n"
         "echo \"Hello world\" | incus storage volume file push - local v1/test\n"
         "   To read \"Hello world\" from standard input and write it into test in volume \"v1\"."
+msgstr  ""
+
+#: cmd/incus/storage_volume_file.go:997
+msgid   "incus storage volume file test -e default vol1/data/foo\n"
+        "   To check that /data/foo exists in the vol1 custom volume on pool default.\n"
+        "\n"
+        "incus storage volume file test foo -nt default vol1/data/foo\n"
+        "   To check that the local foo file is newer than /data/foo in volume vol1."
 msgstr  ""
 
 #: cmd/incus/storage_volume.go:1168
