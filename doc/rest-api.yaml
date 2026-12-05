@@ -11030,12 +11030,11 @@ paths:
                   in: header
                   name: X-Incus-fingerprint
                   type: string
-                - description: List of aliases to assign
+                - description: Aliases to create, URL encoded as repeated "alias" keys with optional "description" keys in the same order (a single plain alias name is also accepted)
                   in: header
-                  items:
-                    type: string
                   name: X-Incus-aliases
-                  type: array
+                  type: string
+                  x-example: alias=web&alias=db&description=Web+server&description=Database
                 - description: Descriptive properties (URL encoded)
                   in: header
                   name: X-Incus-properties
@@ -11048,12 +11047,11 @@ paths:
                   in: header
                   name: X-Incus-filename
                   type: string
-                - description: List of profiles to use
+                - description: Profiles to apply, URL encoded as repeated "profile" keys (a single plain profile name is also accepted)
                   in: header
-                  items:
-                    type: string
                   name: X-Incus-profiles
-                  type: array
+                  type: string
+                  x-example: profile=default&profile=gpu
             produces:
                 - application/json
             responses:
