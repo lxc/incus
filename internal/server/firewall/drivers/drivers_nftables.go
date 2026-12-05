@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os/exec"
 	"slices"
@@ -463,10 +464,10 @@ func (d Nftables) InstanceSetupBridgeFilter(projectName string, instanceName str
 		return fmt.Errorf("Failed adding bridge filter rules for instance device %q (%s): %w", deviceLabel, tplFields["family"], err)
 	}
 
-	// The bridge hooks run after the frame has been recorded against this port, so the source MAC
-	// also has to be filtered at the device's ingress.
+	// The bridge hooks run after the frame has been recorded against this port and don't run at all for
+	// Open vSwitch ports, so the source addresses also have to be filtered at the device's ingress.
 	if tplFields["macFiltering"] != nil {
-		err = d.instanceSetupSrcMACFilter(deviceLabel, hostName, hwAddr)
+		err = d.instanceSetupSrcMACFilter(deviceLabel, tplFields)
 		if err != nil {
 			return err
 		}
@@ -480,16 +481,10 @@ func (d Nftables) InstanceSetupBridgeFilter(projectName string, instanceName str
 	return nil
 }
 
-// instanceSetupSrcMACFilter installs the device ingress chain dropping spoofed source MACs.
-func (d Nftables) instanceSetupSrcMACFilter(deviceLabel string, hostName string, hwAddr string) error {
-	tplFields := map[string]any{
-		"namespace":      nftablesNamespace,
-		"chainSeparator": nftablesChainSeparator,
-		"family":         "netdev",
-		"deviceLabel":    deviceLabel,
-		"hostName":       hostName,
-		"hwAddr":         hwAddr,
-	}
+// instanceSetupSrcMACFilter installs the device ingress chain dropping spoofed source addresses.
+func (d Nftables) instanceSetupSrcMACFilter(deviceLabel string, bridgeFields map[string]any) error {
+	tplFields := maps.Clone(bridgeFields)
+	tplFields["family"] = "netdev"
 
 	// Replace any existing chain in the same transaction so a failure leaves it untouched.
 	existingChains, err := d.findChains([]string{"netdev"}, deviceLabel, "srcmac")
@@ -506,7 +501,7 @@ func (d Nftables) instanceSetupSrcMACFilter(deviceLabel string, hostName string,
 
 	err = d.applyNftConfig(nftablesInstanceSrcMACFilter, tplFields)
 	if err != nil {
-		return fmt.Errorf("Failed adding source MAC filter for instance device %q: %w", deviceLabel, err)
+		return fmt.Errorf("Failed adding source address filter for instance device %q: %w", deviceLabel, err)
 	}
 
 	return nil
