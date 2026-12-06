@@ -267,8 +267,8 @@ func migrationBaseImageAllowed(ctx context.Context, s *state.State, r *http.Requ
 	return true, nil
 }
 
-func createFromMigration(ctx context.Context, s *state.State, r *http.Request, projectName string, profiles []api.Profile, req *api.InstancesPost) response.Response {
-	if s.ServerClustered && r != nil && r.Context().Value(request.CtxProtocol) != "cluster" && s.DB.Cluster.LocalNodeIsEvacuated() {
+func createFromMigration(ctx context.Context, s *state.State, r *http.Request, projectName string, profiles []api.Profile, req *api.InstancesPost, internal bool) response.Response {
+	if s.ServerClustered && !internal && r.Context().Value(request.CtxProtocol) != "cluster" && s.DB.Cluster.LocalNodeIsEvacuated() {
 		return response.Forbidden(errors.New("Cluster member is evacuated"))
 	}
 
@@ -348,7 +348,10 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 	var cleanup revert.Hook
 
 	// Decide if this is an internal cluster move request.
-	clusterMoveSourceName := migrationClusterMoveSource(r, req)
+	clusterMoveSourceName := ""
+	if !internal {
+		clusterMoveSourceName = migrationClusterMoveSource(r, req)
+	}
 
 	// Early check for refresh and cluster same name move to check instance exists.
 	if req.Source.Refresh || (clusterMoveSourceName != "" && clusterMoveSourceName == req.Name) {
@@ -411,7 +414,7 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 
 	// The base image is unpacked ahead of an rsync transfer, so record whether the requestor may view it.
 	allowBaseImage := true
-	if r != nil {
+	if !internal {
 		allowBaseImage, err = migrationBaseImageAllowed(ctx, s, r, inst)
 		if err != nil {
 			return response.SmartError(err)
@@ -434,7 +437,7 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 	}
 
 	// Check if the pool is changing at all.
-	if r != nil && isClusterNotification(r) && inst != nil {
+	if !internal && isClusterNotification(r) && inst != nil {
 		_, currentPool, _ := internalInstance.GetRootDiskDevice(inst.ExpandedDevices().CloneNative())
 		if currentPool["pool"] == storagePool {
 			migrationArgs.StoragePool = ""
@@ -1273,7 +1276,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 
 		if err == nil {
 			// The instance is valid and the request wasn't forwarded, so the instance is local.
-			return createFromMigration(r.Context(), s, r, targetProjectName, nil, &req)
+			return createFromMigration(r.Context(), s, r, targetProjectName, nil, &req, false)
 		}
 	}
 
@@ -1608,7 +1611,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 	case "none":
 		return createFromNone(s, r, targetProjectName, profiles, &req)
 	case "migration":
-		return createFromMigration(r.Context(), s, r, targetProjectName, profiles, &req)
+		return createFromMigration(r.Context(), s, r, targetProjectName, profiles, &req, false)
 	case "copy":
 		return createFromCopy(r.Context(), s, r, targetProjectName, profiles, &req)
 	default:
@@ -1770,8 +1773,8 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 	req.Source.Source = ""
 	req.Source.Project = ""
 
-	// Run the migration
-	return createFromMigration(ctx, s, nil, projectName, profiles, req)
+	// Run the migration (internally, keeping the request for the requestor).
+	return createFromMigration(ctx, s, r, projectName, profiles, req, true)
 }
 
 func instanceCreateFinish(s *state.State, req *api.InstancesPost, args db.InstanceArgs, op *operations.Operation) error {
