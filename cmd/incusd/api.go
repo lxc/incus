@@ -463,6 +463,10 @@ func isClusterInternal(r *http.Request) bool {
 	return r.Header.Get("User-Agent") == clusterRequest.UserAgentClient
 }
 
+func isClusterJoiner(r *http.Request) bool {
+	return r.Header.Get("User-Agent") == clusterRequest.UserAgentJoiner
+}
+
 type uiHttpDir struct {
 	http.FileSystem
 }

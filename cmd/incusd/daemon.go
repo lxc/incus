@@ -653,6 +653,11 @@ func (d *Daemon) Authenticate(w http.ResponseWriter, r *http.Request) (bool, str
 		return false, "", "", errors.New("Cluster internal client isn't using trusted server certificate")
 	}
 
+	// Cluster joiner client coming from the network.
+	if isClusterJoiner(r) {
+		return false, "", "", errors.New("Cluster joiner client isn't using the local socket")
+	}
+
 	// Bad query, no TLS found.
 	if r.TLS == nil {
 		return false, "", "", errors.New("Bad/missing TLS on network query")
