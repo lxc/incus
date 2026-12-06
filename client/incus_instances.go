@@ -1679,6 +1679,14 @@ func (r *ProtocolIncus) rawSFTPConn(apiURL *url.URL) (net.Conn, error) {
 
 	r.addClientHeaders(req)
 
+	// The proxy function also sets headers (requestor details between cluster members).
+	if httpTransport.Proxy != nil {
+		_, err = httpTransport.Proxy(req)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Establish the connection.
 	var conn net.Conn
 
