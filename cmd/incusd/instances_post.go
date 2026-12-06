@@ -1218,6 +1218,32 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
+	// A refresh overwrites an existing instance, which requires edit access to it.
+	if req.Source.Refresh && req.Name != "" {
+		var exists bool
+
+		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+			id, err := tx.GetInstanceID(ctx, targetProjectName, req.Name)
+			if err != nil && !response.IsNotFoundError(err) {
+				return err
+			}
+
+			exists = err == nil && id > 0
+
+			return nil
+		})
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		if exists {
+			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(targetProjectName, req.Name), auth.EntitlementCanEdit)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
+	}
+
 	// Special handling for instance refresh.
 	// For all other situations, we're headed towards the scheduler, but for this case, we can short circuit it.
 	if s.ServerClustered && !clusterNotification && req.Source.Type == "migration" && req.Source.Refresh {
@@ -1276,32 +1302,6 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(sourceProject, sourceName), auth.EntitlementCanManageBackups)
 		if err != nil {
 			return response.SmartError(err)
-		}
-	}
-
-	// A refresh overwrites an existing instance, which requires edit access to it.
-	if req.Source.Refresh && req.Name != "" {
-		var exists bool
-
-		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-			id, err := tx.GetInstanceID(ctx, targetProjectName, req.Name)
-			if err != nil && !response.IsNotFoundError(err) {
-				return err
-			}
-
-			exists = err == nil && id > 0
-
-			return nil
-		})
-		if err != nil {
-			return response.SmartError(err)
-		}
-
-		if exists {
-			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(targetProjectName, req.Name), auth.EntitlementCanEdit)
-			if err != nil {
-				return response.SmartError(err)
-			}
 		}
 	}
 
