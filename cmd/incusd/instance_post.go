@@ -223,6 +223,34 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Check access to the profiles and volumes the request attaches.
+	curProfiles := make([]string, 0, len(inst.Profiles()))
+	for _, profile := range inst.Profiles() {
+		curProfiles = append(curProfiles, profile.Name)
+	}
+
+	curDevices := inst.LocalDevices().CloneNative()
+	attachedProfiles := req.Profiles
+	attachedDevices := req.Devices
+
+	if instProject != projectName {
+		// Everything gets resolved again in the target project.
+		if attachedProfiles == nil {
+			attachedProfiles = curProfiles
+		}
+
+		attachedDevices = inst.LocalDevices().CloneNative()
+		maps.Copy(attachedDevices, req.Devices)
+
+		curProfiles = nil
+		curDevices = nil
+	}
+
+	err = checkAttachedAccess(s, r, instProject, attachedProfiles, curProfiles, attachedDevices, curDevices)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	// Pool and project changes are always migrations.
 	if req.Pool != "" || req.Project != "" {
 		req.Migration = true
