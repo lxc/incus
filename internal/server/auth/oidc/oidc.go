@@ -487,6 +487,7 @@ func (o *Verifier) getProvider(r *http.Request) (rp.RelyingParty, error) {
 		rp.WithCookieHandler(cookieHandler),
 		rp.WithVerifierOpts(rp.WithIssuedAtOffset(5 * time.Second)),
 		rp.WithPKCE(cookieHandler),
+		rp.WithSigningAlgsFromDiscovery(),
 	}
 
 	provider, err := rp.NewRelyingPartyOIDC(context.TODO(), o.issuer, o.clientID, "", fmt.Sprintf("https://%s/oidc/callback", r.Host), o.scopes, options...)
@@ -506,8 +507,10 @@ func (o *Verifier) discover() error {
 
 	keySet := rp.NewRemoteKeySet(http.DefaultClient, discoveryConfig.JwksURI)
 
-	o.accessTokenVerifier = op.NewAccessTokenVerifier(o.issuer, keySet)
-	o.idTokenVerifier = rp.NewIDTokenVerifier(o.issuer, o.clientID, keySet, rp.WithIssuedAtOffset(5*time.Second))
+	algs := discoveryConfig.IDTokenSigningAlgValuesSupported
+
+	o.accessTokenVerifier = op.NewAccessTokenVerifier(o.issuer, keySet, op.WithSupportedAccessTokenSigningAlgorithms(algs...))
+	o.idTokenVerifier = rp.NewIDTokenVerifier(o.issuer, o.clientID, keySet, rp.WithIssuedAtOffset(5*time.Second), rp.WithSupportedSigningAlgorithms(algs...))
 
 	return nil
 }
