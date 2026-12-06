@@ -51,6 +51,16 @@ For example:
     sudo firewall-cmd --zone=trusted --change-interface=incusbr0 --permanent
     sudo firewall-cmd --reload
 
+```{note}
+On systems using NetworkManager, `firewalld` stores the zone in a NetworkManager connection profile for the bridge.
+NetworkManager then applies that profile on every boot and overrides part of the bridge configuration set by Incus, which can leave instances without network connectivity.
+
+To avoid this, have NetworkManager ignore the bridge before running the commands above:
+
+    printf '[keyfile]\nunmanaged-devices=interface-name:incusbr0\n' | sudo tee /etc/NetworkManager/conf.d/99-incus.conf
+    sudo systemctl reload NetworkManager
+```
+
 ```{warning}
 <!-- Include start warning -->
 The commands given above show a simple example configuration.

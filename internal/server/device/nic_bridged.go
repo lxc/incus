@@ -625,6 +625,15 @@ func (d *nicBridged) validateConfig(instConf instance.ConfigReader, partialValid
 			return errors.New("Security ACLs are only supported when using nftables firewall")
 		}
 
+		// The traffic of Open vSwitch ports doesn't go through the bridge firewall hooks.
+		if d.network != nil && d.network.Config()["bridge.driver"] == "openvswitch" {
+			return errors.New("Security ACLs are not supported on Open vSwitch bridges")
+		}
+
+		if d.network == nil && network.InterfaceExists(d.config["parent"]) && !network.IsNativeBridge(d.config["parent"]) {
+			return errors.New("Security ACLs are only supported on native Linux bridges")
+		}
+
 		// The NIC's network may be a non-default project, so lookup project and get network's project name.
 		networkProjectName, _, err := project.NetworkProjectForName(d.state.DB.Cluster, instConf.Project().Name, d.config["network"])
 		if err != nil {
