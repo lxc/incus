@@ -2065,6 +2065,14 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		//  shortdesc: Which image servers (HTTP host) are allowed for us in this project
 		"restricted.images.servers": validate.Optional(validate.IsListOf(validate.IsAny)),
 
+		// gendoc:generate(entity=project, group=restricted, key=restricted.migrations.servers)
+		// Specify a comma-delimited list of servers (`host` or `host:port`, as they appear in the operation URL) that `pull` and `push` mode migrations can connect to.
+		// If this option is not set, a restricted project can't use `pull` or `push` mode migration.
+		// ---
+		//  type: string
+		//  shortdesc: Servers that migrations can connect to
+		"restricted.migrations.servers": validate.Optional(validate.IsListOf(validate.IsAny)),
+
 		// gendoc:generate(entity=project, group=restricted, key=restricted.networks.access)
 		// Specify a comma-delimited list of network names that are allowed for use in this project.
 		// If this option is not set, all networks are accessible.

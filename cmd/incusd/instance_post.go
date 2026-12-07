@@ -561,7 +561,7 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 	// Cross-server instance migration.
 	if req.Target != nil {
 		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return project.AllowMigrationTarget(tx, projectName)
+			return project.AllowMigrationTarget(tx, projectName, req.Target.Operation)
 		})
 		if err != nil {
 			return response.SmartError(err)

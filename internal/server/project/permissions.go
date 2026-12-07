@@ -232,31 +232,63 @@ func AllowInstanceMigrationSource(tx *db.ClusterTx, projectName string, req api.
 	return checkMigrationSource(info.Project, req)
 }
 
-// AllowMigrationTarget refuses push mode migration in restricted projects, as the server would connect
-// to an arbitrary remote URL.
-func AllowMigrationTarget(tx *db.ClusterTx, projectName string) error {
+// AllowMigrationTarget returns an error if a restricted project can't push a migration to operationURL.
+func AllowMigrationTarget(tx *db.ClusterTx, projectName string, operationURL string) error {
 	info, err := fetchProject(tx, projectName, true)
 	if err != nil {
 		return err
 	}
 
-	if info != nil && util.IsTrue(info.Project.Config["restricted"]) {
-		return errors.New("Restricted projects aren't allowed to use push mode migration")
+	if info == nil {
+		return nil
+	}
+
+	return checkMigrationServer(info.Project.Config, "push", operationURL)
+}
+
+// checkMigrationServer returns an error if a restricted project can't have the server connect to operationURL.
+func checkMigrationServer(projectConfig map[string]string, mode string, operationURL string) error {
+	if !util.IsTrue(projectConfig["restricted"]) {
+		return nil
+	}
+
+	if projectConfig["restricted.migrations.servers"] == "" {
+		return api.StatusErrorf(http.StatusForbidden, "Restricted projects aren't allowed to use %s mode migration", mode)
+	}
+
+	// The migration dials the URL with its https:// prefix swapped for wss://, so the host checked must be the one dialed.
+	if !strings.HasPrefix(operationURL, "https://") {
+		return api.StatusErrorf(http.StatusBadRequest, "Migration operation URL must start with https://")
+	}
+
+	u, err := url.Parse(operationURL)
+	if err != nil {
+		return api.StatusErrorf(http.StatusBadRequest, "Invalid migration operation URL: %v", err)
+	}
+
+	if !serverAllowed(projectConfig["restricted.migrations.servers"], u.Host) {
+		return api.StatusErrorf(http.StatusForbidden, "Migration server %q isn't allowed in this project", u.Host)
 	}
 
 	return nil
 }
 
-// checkMigrationSource refuses pull mode migration in restricted projects, as the server would connect
-// to an arbitrary remote URL, and container live migration unless low-level options are allowed, as
-// CRIU would restore the runtime state supplied by the source as root.
+// serverAllowed returns whether host is in the comma-delimited list of servers.
+func serverAllowed(servers string, host string) bool {
+	return slices.ContainsFunc(util.SplitNTrimSpace(servers, ",", -1, true), func(server string) bool { return strings.EqualFold(server, host) })
+}
+
+// checkMigrationSource refuses unlisted pull mode sources and, unless allowed, container live migration as CRIU restores the source's state as root.
 func checkMigrationSource(project api.Project, req api.InstancesPost) error {
 	if !util.IsTrue(project.Config["restricted"]) || req.Source.Type != "migration" {
 		return nil
 	}
 
 	if req.Source.Mode == "pull" {
-		return errors.New("Restricted projects aren't allowed to use pull mode migration")
+		err := checkMigrationServer(project.Config, req.Source.Mode, req.Source.Operation)
+		if err != nil {
+			return err
+		}
 	}
 
 	if req.Source.Live && req.Type != api.InstanceTypeVM && project.Config["restricted.containers.lowlevel"] != "allow" {
@@ -475,10 +507,13 @@ func AllowVolumeCreation(tx *db.ClusterTx, projectName string, poolName string, 
 		return nil
 	}
 
-	// Restricted projects aren't allowed to use pull migration or backup servers outside their allow list.
+	// Restricted projects aren't allowed to use migration or backup servers outside their allow lists.
 	if util.IsTrue(info.Project.Config["restricted"]) {
 		if req.Source.Type == "migration" && req.Source.Mode == "pull" {
-			return errors.New("Restricted projects aren't allowed to use pull mode migration")
+			err := checkMigrationServer(info.Project.Config, req.Source.Mode, req.Source.Operation)
+			if err != nil {
+				return err
+			}
 		}
 
 		if req.Source.Type == "backup" {
@@ -525,9 +560,7 @@ func CheckBackupSourceURL(projectConfig map[string]string, u *url.URL) error {
 		return nil
 	}
 
-	servers := util.SplitNTrimSpace(projectConfig["restricted.backups.servers"], ",", -1, true)
-	allowed := slices.ContainsFunc(servers, func(server string) bool { return strings.EqualFold(server, u.Host) })
-	if !allowed {
+	if !serverAllowed(projectConfig["restricted.backups.servers"], u.Host) {
 		return api.StatusErrorf(http.StatusForbidden, "Backup server %q isn't allowed in this project", u.Host)
 	}
 
@@ -1278,6 +1311,7 @@ var allRestrictions = map[string]string{
 	"restricted.idmap.uid":                 "",
 	"restricted.idmap.gid":                 "",
 	"restricted.images.servers":            "",
+	"restricted.migrations.servers":        "",
 	"restricted.networks.access":           "",
 	"restricted.snapshots":                 "block",
 	"restricted.storage-pools.access":      "",
