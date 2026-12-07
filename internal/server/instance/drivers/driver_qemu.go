@@ -6056,9 +6056,11 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 	}
 
 	// Add `fw_cfg` configuration.
-	conf = append(conf, qemuFWCfg(&qemuFWCfgOpts{
-		pxe: util.IsTrue(d.localConfig["boot.pxe"]),
-	})...)
+	if d.architectureSupportsUEFI(d.architecture) {
+		conf = append(conf, qemuFWCfg(&qemuFWCfgOpts{
+			pxe: util.IsTrue(d.expandedConfig["boot.pxe"]),
+		})...)
+	}
 
 	// Allocate the PCI slots for hotplug devices.
 	bus.reserve()
