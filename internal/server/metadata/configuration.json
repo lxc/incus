@@ -6189,6 +6189,13 @@
 						}
 					},
 					{
+						"restricted.migrations.servers": {
+							"longdesc": "Specify a comma-delimited list of servers (`host` or `host:port`, as they appear in the operation URL) that `pull` and `push` mode migrations can connect to.\nIf this option is not set, a restricted project can't use `pull` or `push` mode migration.",
+							"shortdesc": "Servers that migrations can connect to",
+							"type": "string"
+						}
+					},
+					{
 						"restricted.networks.access": {
 							"longdesc": "Specify a comma-delimited list of network names that are allowed for use in this project.\nIf this option is not set, all networks are accessible.\n\nIn restricted projects with {config:option}`project-features:features.networks` enabled,\nthe listed networks from the default project are shared into the project and their names\ncan't be used for the project's own networks. A shared OVN network can be the `parent` of\nthe project's own OVN networks.\n\nNote that this setting depends on the {config:option}`project-restricted:restricted.devices.nic` setting.",
 							"shortdesc": "Which network names are allowed for use in this project",
