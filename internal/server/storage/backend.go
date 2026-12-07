@@ -2087,7 +2087,8 @@ func (b *backend) RefreshInstance(inst instance.Instance, src instance.Instance,
 // imageFiller returns a function that can be used as a filler function with CreateVolume().
 // The function returned will unpack the specified image archive into the specified mount path
 // provided, and for VM images, a raw root block path is required to unpack the qcow2 image into.
-func (b *backend) imageFiller(fingerprint string, op *operations.Operation) func(vol drivers.Volume, rootBlockPath string, allowUnsafeResize bool, targetIsZero bool, targetFormat string) (int64, error) {
+// The unpacked content is bounded by instVol's size if supplied, otherwise by the filled volume's size.
+func (b *backend) imageFiller(fingerprint string, instVol *drivers.Volume, op *operations.Operation) func(vol drivers.Volume, rootBlockPath string, allowUnsafeResize bool, targetIsZero bool, targetFormat string) (int64, error) {
 	return func(vol drivers.Volume, rootBlockPath string, allowUnsafeResize bool, targetIsZero bool, targetFormat string) (int64, error) {
 		var tracker *ioprogress.ProgressTracker
 		if op != nil { // Not passed when being done as part of pre-migration setup.
@@ -2100,8 +2101,18 @@ func (b *backend) imageFiller(fingerprint string, op *operations.Operation) func
 			}
 		}
 
+		sizeVol := vol
+		if instVol != nil {
+			sizeVol = *instVol
+		}
+
+		maxSize, err := volumeSizeBytes(sizeVol)
+		if err != nil {
+			return -1, err
+		}
+
 		imageFile := internalUtil.VarPath("images", fingerprint)
-		return ImageUnpack(imageFile, vol, rootBlockPath, b.state.OS, allowUnsafeResize, targetIsZero, tracker, targetFormat)
+		return ImageUnpack(imageFile, vol, rootBlockPath, b.state.OS, allowUnsafeResize, targetIsZero, tracker, targetFormat, maxSize)
 	}
 }
 
@@ -2186,7 +2197,7 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 	if !useOptimizedImage {
 		volFiller := drivers.VolumeFiller{
 			Fingerprint: fingerprint,
-			Fill:        b.imageFiller(fingerprint, op),
+			Fill:        b.imageFiller(fingerprint, nil, op),
 		}
 
 		err = b.driver.CreateVolume(vol, &volFiller, op)
@@ -2197,7 +2208,7 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 		// If the driver supports optimized images then ensure the optimized image volume has been created
 		// for the images's fingerprint and that it matches the pool's current volume settings, and if not
 		// recreating using the pool's current volume settings.
-		err = b.EnsureImage(fingerprint, op)
+		err = b.ensureImageVolume(fingerprint, &vol, op)
 		if err != nil {
 			return err
 		}
@@ -2236,7 +2247,7 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 
 			volFiller := drivers.VolumeFiller{
 				Fingerprint: fingerprint,
-				Fill:        b.imageFiller(fingerprint, op),
+				Fill:        b.imageFiller(fingerprint, nil, op),
 			}
 
 			err = b.driver.CreateVolume(vol, &volFiller, op)
@@ -2646,12 +2657,12 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 				// volume with the contents of the image.
 				preFiller = drivers.VolumeFiller{
 					Fingerprint: fingerprint,
-					Fill:        b.imageFiller(fingerprint, op),
+					Fill:        b.imageFiller(fingerprint, nil, op),
 				}
 
 				// Ensure if the image doesn't yet exist on a driver which supports
 				// optimized storage, then it gets created first.
-				err = b.EnsureImage(preFiller.Fingerprint, op)
+				err = b.ensureImageVolume(preFiller.Fingerprint, &vol, op)
 				if err != nil {
 					return err
 				}
@@ -4883,6 +4894,11 @@ func (b *backend) waitImageCloneSourceReady(imgVol drivers.Volume) error {
 // volume settings ("volume.size" and "block.filesystem" if applicable). If not the optimized volume is removed
 // and regenerated to apply the pool's current volume settings.
 func (b *backend) EnsureImage(fingerprint string, op *operations.Operation) error {
+	return b.ensureImageVolume(fingerprint, nil, op)
+}
+
+// ensureImageVolume is EnsureImage, bounding the unpack of a new image volume by instVol's size if supplied.
+func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume, op *operations.Operation) error {
 	l := b.logger.AddContext(logger.Ctx{"fingerprint": fingerprint})
 	l.Debug("EnsureImage started")
 	defer l.Debug("EnsureImage finished")
@@ -4908,7 +4924,7 @@ func (b *backend) EnsureImage(fingerprint string, op *operations.Operation) erro
 
 	// Retry when a concurrent creation on another cluster member was detected and waited out.
 	for range 5 {
-		retry, err := b.ensureImage(l, fingerprint, op)
+		retry, err := b.ensureImage(l, fingerprint, instVol, op)
 		if err != nil {
 			return err
 		}
@@ -4924,7 +4940,7 @@ func (b *backend) EnsureImage(fingerprint string, op *operations.Operation) erro
 // ensureImage performs a single EnsureImage attempt. It returns true when a concurrent image
 // volume creation by another cluster member was detected and waited out, meaning the attempt
 // should be retried.
-func (b *backend) ensureImage(l logger.Logger, fingerprint string, op *operations.Operation) (bool, error) {
+func (b *backend) ensureImage(l logger.Logger, fingerprint string, instVol *drivers.Volume, op *operations.Operation) (bool, error) {
 	var image *api.Image
 
 	err := b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -5083,7 +5099,7 @@ func (b *backend) ensureImage(l logger.Logger, fingerprint string, op *operation
 
 	volFiller := drivers.VolumeFiller{
 		Fingerprint: fingerprint,
-		Fill:        b.imageFiller(fingerprint, op),
+		Fill:        b.imageFiller(fingerprint, instVol, op),
 	}
 
 	reverter := revert.New()

@@ -621,6 +621,16 @@ func ImageVirtualSize(sysOS *sys.OS, imgPath string) (int64, error) {
 	return imgInfo.VirtualSize, nil
 }
 
+// volumeSizeBytes returns the volume's configured size in bytes, 0 if it has none.
+func volumeSizeBytes(vol drivers.Volume) (int64, error) {
+	size := vol.ExpandedConfig("size")
+	if size == "" {
+		return 0, nil
+	}
+
+	return units.ParseByteSizeString(size)
+}
+
 // tarballContentSize returns the total size of the entries in a possibly compressed tarball, giving up past maxSize.
 func tarballContentSize(path string, outputPath string, maxSize int64) (int64, error) {
 	f, err := os.Open(path)
@@ -671,7 +681,9 @@ func tarballContentSize(path string, outputPath string, maxSize int64) (int64, e
 // VM Format A: Separate metadata tarball and root qcow2 file.
 //   - Unpack metadata tarball into mountPath.
 //   - Check rootBlockPath is a file and convert qcow2 file into raw format in rootBlockPath.
-func ImageUnpack(imageFile string, vol drivers.Volume, destBlockFile string, sysOS *sys.OS, allowUnsafeResize bool, targetIsZero bool, tracker *ioprogress.ProgressTracker, targetFormat string) (int64, error) {
+//
+// A positive maxSize bounds the content unpacked from a unified VM image.
+func ImageUnpack(imageFile string, vol drivers.Volume, destBlockFile string, sysOS *sys.OS, allowUnsafeResize bool, targetIsZero bool, tracker *ioprogress.ProgressTracker, targetFormat string, maxSize int64) (int64, error) {
 	l := logger.Log.AddContext(logger.Ctx{"imageFile": imageFile, "volName": vol.Name()})
 	l.Info("Image unpack started")
 	defer l.Info("Image unpack stopped")
@@ -939,19 +951,18 @@ func ImageUnpack(imageFile string, vol drivers.Volume, destBlockFile string, sys
 		defer logger.WarnOnError(func() error { return os.RemoveAll(tempDir) }, "Failed to remove temporary directory")
 
 		// Only the compressed image was held to the project's budget, bound what gets unpacked.
-		if vol.ExpandedConfig("size") != "" {
-			sizeBytes, err := units.ParseByteSizeString(vol.ExpandedConfig("size"))
+		if maxSize > 0 {
+			contentSize, err := tarballContentSize(imageFile, tempDir, maxSize+(4*1024*1024))
+			if errors.Is(err, archive.ErrDecompressedTooLarge) {
+				return -1, fmt.Errorf("Image content exceeds the volume size (%d)", maxSize)
+			}
+
 			if err != nil {
 				return -1, err
 			}
 
-			contentSize, err := tarballContentSize(imageFile, tempDir, sizeBytes+(4*1024*1024))
-			if err != nil {
-				return -1, err
-			}
-
-			if sizeBytes > 0 && contentSize > sizeBytes+(4*1024*1024) {
-				return -1, fmt.Errorf("Image content size (%d) exceeds the volume size (%d)", contentSize, sizeBytes)
+			if contentSize > maxSize+(4*1024*1024) {
+				return -1, fmt.Errorf("Image content size (%d) exceeds the volume size (%d)", contentSize, maxSize)
 			}
 		}
 
