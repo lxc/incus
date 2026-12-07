@@ -5540,6 +5540,13 @@ Specify a comma-delimited list of image servers domains that are allowed for use
 If this option is not set, all image servers are accessible.
 ```
 
+```{config:option} restricted.migrations.servers project-restricted
+:shortdesc: "Servers that migrations can connect to"
+:type: "string"
+Specify a comma-delimited list of servers (`host` or `host:port`, as they appear in the operation URL) that `pull` and `push` mode migrations can connect to.
+If this option is not set, a restricted project can't use `pull` or `push` mode migration.
+```
+
 ```{config:option} restricted.networks.access project-restricted
 :shortdesc: "Which network names are allowed for use in this project"
 :type: "string"
