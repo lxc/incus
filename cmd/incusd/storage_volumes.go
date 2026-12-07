@@ -1929,7 +1929,7 @@ func storageVolumePostClusteringMigrate(s *state.State, r *http.Request, srcPool
 func storagePoolVolumeTypePostMigration(s *state.State, r *http.Request, requestProjectName string, projectName string, poolName string, volumeName string, req api.StorageVolumePost) response.Response {
 	if req.Target != nil {
 		err := s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return project.AllowMigrationTarget(tx, requestProjectName)
+			return project.AllowMigrationTarget(tx, requestProjectName, req.Target.Operation)
 		})
 		if err != nil {
 			return response.SmartError(err)

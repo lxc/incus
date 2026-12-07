@@ -242,7 +242,7 @@ func TestAllowProfileCreation_Restricted(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// Pull mode migration is refused in a restricted project.
+// Pull mode migration is refused in a restricted project, unless the source is in restricted.migrations.servers.
 func TestAllowInstanceMigrationSource_Restricted(t *testing.T) {
 	tx, cleanup := db.NewTestClusterTx(t)
 	defer cleanup()
@@ -266,6 +266,21 @@ func TestAllowInstanceMigrationSource_Restricted(t *testing.T) {
 
 	err = project.AllowInstanceMigrationSource(tx, "p1", req)
 	assert.EqualError(t, err, "Restricted projects aren't allowed to use pull mode migration")
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted.migrations.servers": "1.2.3.4:8443"})
+	require.NoError(t, err)
+
+	req.Source.Operation = "https://5.6.7.8:8443/1.0/operations/op"
+	err = project.AllowInstanceMigrationSource(tx, "p1", req)
+	assert.EqualError(t, err, `Migration server "5.6.7.8:8443" isn't allowed in this project`)
+
+	req.Source.Operation = "evil.example.com://1.2.3.4:8443/1.0/operations/op"
+	err = project.AllowInstanceMigrationSource(tx, "p1", req)
+	assert.EqualError(t, err, "Migration operation URL must start with https://")
+
+	req.Source.Operation = "https://1.2.3.4:8443/1.0/operations/op"
+	err = project.AllowInstanceMigrationSource(tx, "p1", req)
+	assert.NoError(t, err)
 
 	req.Source.Mode = "push"
 	err = project.AllowInstanceMigrationSource(tx, "p1", req)
