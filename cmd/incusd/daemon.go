@@ -964,6 +964,7 @@ func (d *Daemon) createCmd(restAPI *http.ServeMux, apiVersion string, c APIEndpo
 				ctx = context.WithValue(ctx, request.CtxForwardedAddress, r.Header.Get(request.HeaderForwardedAddress))
 				ctx = context.WithValue(ctx, request.CtxForwardedUsername, r.Header.Get(request.HeaderForwardedUsername))
 				ctx = context.WithValue(ctx, request.CtxForwardedProtocol, r.Header.Get(request.HeaderForwardedProtocol))
+				ctx = context.WithValue(ctx, request.CtxForwardedUnixIsRoot, r.Header.Get(request.HeaderForwardedUnixIsRoot) == "true")
 
 				forwardedClaims := r.Header.Get(request.HeaderForwardedClaims)
 				if forwardedClaims != "" {
