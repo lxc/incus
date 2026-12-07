@@ -3698,3 +3698,8 @@ Descriptions are matched to aliases in order: the first `description` goes with 
 For example, `alias=web&alias=db&description=Web+server&description=Database` creates `web` with the description `Web server` and `db` with the description `Database`.
 
 Aliases without a matching `description` get an empty description.
+
+## `projects_restricted_migrations_servers`
+
+Adds the `restricted.migrations.servers` project configuration option, the list of servers that `pull` and `push` mode migrations can connect to from a restricted project.
+Without it, restricted projects keep refusing both modes.
