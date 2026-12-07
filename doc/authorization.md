@@ -142,6 +142,8 @@ configuration options, one per client class:
 - `authorization.client.oidc`: OIDC-authenticated clients
 - `authorization.client.default`: any client class not set above
 
+Requests that cluster members send to each other aren't affected by those options.
+
 Each option accepts one of the following values:
 
 - `allow`: unconditionally grant access
