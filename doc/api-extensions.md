@@ -3678,3 +3678,8 @@ This also adds the `restricted.backups.servers` project option, the list of serv
 
 Adds `GET /1.0/storage-pools/{poolName}/volumes/{type}/{volumeName}/snapshots/{snapshotName}/state`, which returns the state of a storage volume snapshot.
 For block volumes, `usage.total` is the actual size of the snapshot.
+
+## `projects_restricted_migrations_servers`
+
+Adds the `restricted.migrations.servers` project configuration option, the list of servers that `pull` and `push` mode migrations can connect to from a restricted project.
+Without it, restricted projects keep refusing both modes.
