@@ -668,8 +668,8 @@ func (c *cmdImageExport) run(cmd *cobra.Command, args []string) error {
 			}
 		}
 	} else if resp.RootfsSize == 0 && hasTarget {
-		if resp.MetaName != "" {
-			extension := strings.SplitN(resp.MetaName, ".", 2)[1]
+		_, extension, found := strings.Cut(resp.MetaName, ".")
+		if found {
 			err := os.Rename(targetMeta, fmt.Sprintf("%s.%s", targetMeta, extension))
 			if err != nil {
 				_ = os.Remove(targetMeta)
