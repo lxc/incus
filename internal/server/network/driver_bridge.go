@@ -1259,6 +1259,16 @@ func (n *bridge) setup(oldConfig map[string]string) error {
 			n.logger.Warn(fmt.Sprintf("Failed enabling VLAN filtering: %v", err))
 		}
 
+		// Make sure the bridge itself is in its default VLAN (external tools may have cleared it).
+		defaultPVID, err := BridgeVLANDefaultPVID(n.name)
+		if err == nil && defaultPVID != "0" {
+			err = bridge.BridgeVLANAdd(defaultPVID, true, true, true)
+		}
+
+		if err != nil {
+			n.logger.Warn(fmt.Sprintf("Failed adding the bridge to its default VLAN: %v", err))
+		}
+
 		// Apply multicast snooping setting.
 		err = BridgeMulticastSnoopingSetStatus(n.name, util.IsTrueOrEmpty(n.config["bridge.multicast_snooping"]))
 		if err != nil {

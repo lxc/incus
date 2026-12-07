@@ -206,6 +206,7 @@ natively
 NDP
 NetBSD
 netmask
+NetworkManager
 NFS
 NIC
 NIC's
