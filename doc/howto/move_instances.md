@@ -34,6 +34,8 @@ You can add the `--mode` flag to choose a transfer mode, depending on your netwo
 `relay`
 : Instruct the client to connect to both the source and the target server and transfer the data through the client.
 
+In a restricted project, `pull` and `push` mode are only allowed if the server they connect to is listed in {config:option}`project-restricted:restricted.migrations.servers`.
+
 If you need to adapt the configuration for the instance to run on the target server, you can either specify the new configuration directly (using `--config`, `--device`, `--storage` or `--target-project`) or through profiles (using `--no-profiles` or `--profile`). See [`incus move --help`](incus_move.md) for all available flags.
 
 (live-migration)=

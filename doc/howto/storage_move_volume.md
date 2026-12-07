@@ -64,6 +64,8 @@ You can add the `--mode` flag to choose a transfer mode, depending on your netwo
 `relay`
 : Pull the storage volume from the source server to the local client, and then push it to the target server.
 
+In a restricted project, `pull` and `push` mode are only allowed if the server they connect to is listed in {config:option}`project-restricted:restricted.migrations.servers`.
+
 (storage-move-instance)=
 ## Move instance storage volumes to another pool
 
