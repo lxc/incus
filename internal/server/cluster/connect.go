@@ -84,6 +84,11 @@ func Connect(address string, networkCert *localtls.CertInfo, serverCert *localtl
 				req.Header.Add(request.HeaderForwardedProtocol, val)
 			}
 
+			isRoot, ok := ctx.Value(request.CtxUnixIsRoot).(bool)
+			if ok && isRoot {
+				req.Header.Add(request.HeaderForwardedUnixIsRoot, "true")
+			}
+
 			claims, ok := ctx.Value(request.CtxClaims).(map[string]any)
 			if ok && len(claims) > 0 {
 				encoded, err := json.Marshal(claims)
