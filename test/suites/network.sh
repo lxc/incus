@@ -48,6 +48,13 @@ test_network() {
     [ -s "${INCUS_DIR}/networks/inct$$/dnsmasq.pid" ]
     incus network delete inct$$
 
+    # Test that an explicit default MTU isn't raised by a larger external interface
+    ip link add "inct$$ext" mtu 9000 type dummy
+    incus network create inct$$ ipv4.address=none ipv6.address=none bridge.mtu=1500 bridge.external_interfaces="inct$$ext"
+    [ "$(cat /sys/class/net/inct$$/mtu)" = "1500" ]
+    incus network delete inct$$
+    ip link delete "inct$$ext"
+
     # Standard bridge with random subnet and a bunch of options
     incus network create inct$$
     incus network set inct$$ dns.mode dynamic

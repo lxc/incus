@@ -44,6 +44,39 @@ func (o *SB) GetLogicalRouterPortActiveChassisHostname(ctx context.Context, ovnR
 	return chassis.Hostname, nil
 }
 
+// GetLogicalSwitchPortChassis gets the name of the chassis the logical switch port is bound to, empty if unbound.
+func (o *SB) GetLogicalSwitchPortChassis(ctx context.Context, portName OVNSwitchPort) (string, error) {
+	// Look for the port binding.
+	pb := &ovnSB.PortBinding{
+		LogicalPort: string(portName),
+	}
+
+	err := o.client.Get(ctx, pb)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return "", nil
+		}
+
+		return "", err
+	}
+
+	if pb.Chassis == nil {
+		return "", nil
+	}
+
+	// Get the associated chassis.
+	chassis := &ovnSB.Chassis{
+		UUID: *pb.Chassis,
+	}
+
+	err = o.client.Get(ctx, chassis)
+	if err != nil {
+		return "", err
+	}
+
+	return chassis.Name, nil
+}
+
 // DeleteMACBindings deletes the dynamic MAC bindings for the provided IPs on the specified logical port.
 func (o *SB) DeleteMACBindings(ctx context.Context, portName OVNRouterPort, ips ...net.IP) error {
 	if len(ips) == 0 {

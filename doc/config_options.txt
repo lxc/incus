@@ -2663,6 +2663,7 @@ User keys can be used in search.
 :shortdesc: "What driver capabilities the instance needs"
 :type: "string"
 The specified driver capabilities are used to set `libnvidia-container NVIDIA_DRIVER_CAPABILITIES`.
+This is a comma-separated list of `compute`, `compat32`, `display`, `graphics`, `ngx`, `utility` and `video`, or `all`.
 ```
 
 ```{config:option} nvidia.require.cuda instance-nvidia

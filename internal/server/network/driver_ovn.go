@@ -6230,6 +6230,11 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 
 	reverter.Add(func() {
 		if portExists {
+			released, err := n.instanceDevicePortRelease(instancePortName)
+			if err == nil && released {
+				return
+			}
+
 			_ = n.ovnnb.UpdateLogicalSwitchPortEnabled(context.TODO(), instancePortName, false)
 		} else {
 			_ = n.ovnnb.DeleteLogicalSwitchPort(context.TODO(), n.getIntSwitchName(), instancePortName)
@@ -6861,6 +6866,40 @@ func (n *ovn) InstanceDevicePortIPs(instanceUUID string, deviceName string) ([]n
 	return devIPs, nil
 }
 
+// instanceDevicePortRelease gives up a port that is still bound to another chassis and returns whether it did.
+func (n *ovn) instanceDevicePortRelease(instancePortName networkOVN.OVNSwitchPort) (bool, error) {
+	portChassis, err := n.ovnsb.GetLogicalSwitchPortChassis(context.TODO(), instancePortName)
+	if err != nil {
+		return false, fmt.Errorf("Failed getting instance switch port chassis: %w", err)
+	}
+
+	if portChassis == "" {
+		return false, nil
+	}
+
+	vswitch, err := n.state.OVS()
+	if err != nil {
+		return false, fmt.Errorf("Failed to connect to OVS: %w", err)
+	}
+
+	chassisID, err := vswitch.GetChassisID(context.TODO())
+	if err != nil {
+		return false, fmt.Errorf("Failed getting OVS Chassis ID: %w", err)
+	}
+
+	if portChassis == chassisID {
+		return false, nil
+	}
+
+	// Let the member running the instance stop the port later on.
+	err = n.ovnnb.UpdateLogicalSwitchPortLocation(context.TODO(), instancePortName, "")
+	if err != nil {
+		return false, fmt.Errorf("Failed clearing instance switch port location: %w", err)
+	}
+
+	return true, nil
+}
+
 // InstanceDevicePortStop disables an instance device port and removes its routes and NAT rules.
 func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort, opts *OVNInstanceNICStopOpts) error {
 	// Decide whether to use OVS provided OVN port name or internally derived OVN port name.
@@ -6882,6 +6921,16 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 
 	// Don't disable logical switch port if already active on another chassis (i.e during live cluster move).
 	if portLocation != "" && portLocation != n.state.ServerName {
+		return nil
+	}
+
+	// Don't disable a logical switch port still in use on another chassis (i.e failed live cluster move).
+	released, err := n.instanceDevicePortRelease(instancePortName)
+	if err != nil {
+		return err
+	}
+
+	if released {
 		return nil
 	}
 
