@@ -3589,6 +3589,28 @@ test_security_regression_push_migration() {
         false
     fi
 
+    # restricted.migrations.servers allows push mode to the listed servers only.
+    incus project set secreg-push restricted.migrations.servers=127.0.0.2:1
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-push.crt" --key "${INCUS_CONF}/secreg-push.key" -X POST \
+        -d '{"migration":true,"instance_only":true,"target":'"${target}"'}' "https://${INCUS_ADDR}/1.0/instances/secreg-pushi?project=secreg-push")"
+    if ! printf '%s\n' "${out}" | grep -qF "Migration server"; then
+        echo "FAIL: a restricted project could push migrate to an unlisted server" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    incus project set secreg-push restricted.migrations.servers=127.0.0.1:1
+    out="$(curl -k -s --cert "${INCUS_CONF}/secreg-push.crt" --key "${INCUS_CONF}/secreg-push.key" -X POST \
+        -d '{"migration":true,"instance_only":true,"target":'"${target}"'}' "https://${INCUS_ADDR}/1.0/instances/secreg-pushi?project=secreg-push")"
+    if ! printf '%s\n' "${out}" | grep -q '"status_code":100'; then
+        echo "FAIL: push migration to a listed server did not start an operation" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
+
+    curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/$(printf '%s\n' "${out}" | jq -r '.metadata.id')/wait" >/dev/null
+    incus project unset secreg-push restricted.migrations.servers
+
     # Sanity: the same request in an unrestricted project is accepted as an
     # operation (which then fails to reach the closed port), so the refusals above
     # come from the restriction and not from the request shape.
