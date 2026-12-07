@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/lxc/incus/v7/internal/server/certificate"
+	clusterRequest "github.com/lxc/incus/v7/internal/server/cluster/request"
 	"github.com/lxc/incus/v7/internal/server/request"
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
@@ -207,13 +208,16 @@ func (rt *Router) isRestrictedTLS(fingerprint string) bool {
 	return true
 }
 
-// isRootUnixRequest reports whether the request was made by the root user over the local unix socket.
+// isRootUnixRequest reports whether the request was made by the root user over the unix socket of a cluster member.
 func isRootUnixRequest(r *http.Request, details *requestDetails) bool {
-	if details.Protocol != "unix" {
+	key := request.CtxUnixIsRoot
+	if details.Protocol == "cluster" && details.forwardedProtocol == "unix" {
+		key = request.CtxForwardedUnixIsRoot
+	} else if details.Protocol != "unix" {
 		return false
 	}
 
-	val := r.Context().Value(request.CtxUnixIsRoot)
+	val := r.Context().Value(key)
 	if val == nil {
 		return false
 	}
@@ -239,9 +243,23 @@ func (rt *Router) authorizerForRequest(r *http.Request) Authorizer {
 		return st.drivers[DriverDeny]
 	}
 
-	// The root user is always granted full access over the local unix socket.
+	// The root user is always granted full access over the unix socket.
 	if isRootUnixRequest(r, details) {
 		return st.drivers[DriverAllow]
+	}
+
+	// Requests from other cluster members aren't those of a client.
+	if details.isClusterInternal() {
+		return st.drivers[DriverAllow]
+	}
+
+	// Untrusted clients don't get more access through another cluster member, except for that member's own queries.
+	if details.isForwardedUntrusted() {
+		if clusterRequest.UserAgentClientType(r.Header.Get("User-Agent")) == clusterRequest.ClientTypeNotifier {
+			return st.drivers[DriverAllow]
+		}
+
+		return st.drivers[DriverDeny]
 	}
 
 	class := rt.classify(details)
