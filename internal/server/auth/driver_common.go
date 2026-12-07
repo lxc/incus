@@ -33,6 +33,7 @@ func (c *commonAuthorizer) init(driverName string, l logger.Logger) error {
 type requestDetails struct {
 	common.RequestDetails
 
+	forwardedAddress  string
 	forwardedUsername string
 	forwardedProtocol string
 	forwardedClaims   map[string]any
@@ -48,6 +49,16 @@ func (r *requestDetails) isInternalOrUnix() bool {
 	}
 
 	return false
+}
+
+// isClusterInternal reports whether the request comes from another cluster member acting for itself.
+func (r *requestDetails) isClusterInternal() bool {
+	return r.Protocol == "cluster" && (r.forwardedProtocol == "cluster" || (r.forwardedProtocol == "" && r.forwardedAddress == ""))
+}
+
+// isForwardedUntrusted reports whether the request was forwarded by another cluster member for an untrusted client.
+func (r *requestDetails) isForwardedUntrusted() bool {
+	return r.Protocol == "cluster" && r.forwardedProtocol == "" && r.forwardedAddress != ""
 }
 
 func (r *requestDetails) username() string {
@@ -115,6 +126,15 @@ func (c *commonAuthorizer) requestDetails(r *http.Request) (*requestDetails, err
 		return nil, errors.New("Request context protocol has incorrect type")
 	}
 
+	var forwardedAddress string
+	val = r.Context().Value(request.CtxForwardedAddress)
+	if val != nil {
+		forwardedAddress, ok = val.(string)
+		if !ok {
+			return nil, errors.New("Request context forwarded address has incorrect type")
+		}
+	}
+
 	var forwardedUsername string
 	val = r.Context().Value(request.CtxForwardedUsername)
 	if val != nil {
@@ -169,6 +189,7 @@ func (c *commonAuthorizer) requestDetails(r *http.Request) (*requestDetails, err
 			Method:               r.Method,
 		},
 
+		forwardedAddress:  forwardedAddress,
 		forwardedUsername: forwardedUsername,
 		forwardedProtocol: forwardedProtocol,
 		forwardedClaims:   forwardedClaims,

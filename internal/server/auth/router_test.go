@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,6 +58,64 @@ func TestClassify(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			details := &requestDetails{RequestDetails: common.RequestDetails{Protocol: c.protocol, Username: c.username}}
 			assert.Equal(t, c.expected, rt.classify(details))
+		})
+	}
+}
+
+// TestClusterInternal checks that only member requests without a client behind them are treated as internal.
+// Those forwarded for an untrusted client carry an address but no protocol.
+func TestClusterInternal(t *testing.T) {
+	cases := []struct {
+		name              string
+		protocol          string
+		forwardedProtocol string
+		forwardedAddress  string
+		expected          bool
+		untrusted         bool
+	}{
+		{"unix", "unix", "", "", false, false},
+		{"tls", api.AuthenticationMethodTLS, "", "", false, false},
+		{"cluster", "cluster", "", "", true, false},
+		{"cluster-cluster", "cluster", "cluster", "192.0.2.1:1234", true, false},
+		{"cluster-untrusted", "cluster", "", "192.0.2.1:1234", false, true},
+		{"cluster-unix", "cluster", "unix", "@", false, false},
+		{"cluster-tls", "cluster", api.AuthenticationMethodTLS, "192.0.2.1:1234", false, false},
+		{"cluster-oidc", "cluster", api.AuthenticationMethodOIDC, "192.0.2.1:1234", false, false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			details := &requestDetails{RequestDetails: common.RequestDetails{Protocol: c.protocol}, forwardedProtocol: c.forwardedProtocol, forwardedAddress: c.forwardedAddress}
+			assert.Equal(t, c.expected, details.isClusterInternal())
+			assert.Equal(t, c.untrusted, details.isForwardedUntrusted())
+		})
+	}
+}
+
+// TestRootUnixRequest checks that the root user is recognized locally and through another cluster member.
+func TestRootUnixRequest(t *testing.T) {
+	cases := []struct {
+		name              string
+		protocol          string
+		forwardedProtocol string
+		key               request.CtxKey
+		expected          bool
+	}{
+		{"unix-root", "unix", "", request.CtxUnixIsRoot, true},
+		{"unix-forwarded-flag", "unix", "", request.CtxForwardedUnixIsRoot, false},
+		{"cluster-unix-root", "cluster", "unix", request.CtxForwardedUnixIsRoot, true},
+		{"cluster-unix-local-flag", "cluster", "unix", request.CtxUnixIsRoot, false},
+		{"cluster-tls", "cluster", api.AuthenticationMethodTLS, request.CtxForwardedUnixIsRoot, false},
+		{"tls", api.AuthenticationMethodTLS, "", request.CtxUnixIsRoot, false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/1.0", nil)
+			r = r.WithContext(context.WithValue(r.Context(), c.key, true))
+
+			details := &requestDetails{RequestDetails: common.RequestDetails{Protocol: c.protocol}, forwardedProtocol: c.forwardedProtocol}
+			assert.Equal(t, c.expected, isRootUnixRequest(r, details))
 		})
 	}
 }
