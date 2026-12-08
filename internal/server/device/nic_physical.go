@@ -374,7 +374,7 @@ func (d *nicPhysical) Start() (*deviceConfig.RunConfig, error) {
 		saveData["last_state.pci.slot.name"] = pciDev.SlotName
 		saveData["last_state.pci.driver"] = pciDev.Driver
 
-		pciIOMMUGroup, err = pcidev.DeviceIOMMUGroup(saveData["last_state.pci.slot.name"])
+		pciIOMMUGroup, err = pcidev.DeviceIOMMUGroup(pciDev.SlotName)
 		if err != nil {
 			return nil, err
 		}
