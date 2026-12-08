@@ -37,6 +37,9 @@ const (
 
 	// CtxForwardedClaims is the forwarded OIDC claims field in request context.
 	CtxForwardedClaims CtxKey = "forwarded_claims"
+
+	// CtxForwardedUnixIsRoot reports whether the forwarded request was made by the root user over the local unix socket.
+	CtxForwardedUnixIsRoot CtxKey = "forwarded_unix_is_root"
 )
 
 // Headers.
@@ -52,7 +55,10 @@ const (
 
 	// HeaderForwardedClaims is the forwarded OIDC claims field (JSON) in request header.
 	HeaderForwardedClaims = "X-Incus-forwarded-claims"
+
+	// HeaderForwardedUnixIsRoot is the forwarded unix root user field in request header.
+	HeaderForwardedUnixIsRoot = "X-Incus-forwarded-unix-root"
 )
 
 // ForwardedHeaders lists the headers carrying the requestor details between cluster members.
-var ForwardedHeaders = []string{HeaderForwardedAddress, HeaderForwardedUsername, HeaderForwardedProtocol, HeaderForwardedClaims}
+var ForwardedHeaders = []string{HeaderForwardedAddress, HeaderForwardedUsername, HeaderForwardedProtocol, HeaderForwardedClaims, HeaderForwardedUnixIsRoot}

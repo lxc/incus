@@ -15,6 +15,8 @@ import (
 	"time"
 
 	incus "github.com/lxc/incus/v7/client"
+	clusterRequest "github.com/lxc/incus/v7/internal/server/cluster/request"
+	"github.com/lxc/incus/v7/internal/server/request"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
@@ -552,10 +554,10 @@ type forwardedResponse struct {
 
 // ForwardedResponse takes a request directed to a node and forwards it to
 // another node, writing back the response it gegs.
-func ForwardedResponse(client incus.InstanceServer, request *http.Request) Response {
+func ForwardedResponse(client incus.InstanceServer, req *http.Request) Response {
 	return &forwardedResponse{
 		client:  client,
-		request: request,
+		request: req,
 	}
 }
 
@@ -574,6 +576,11 @@ func (r *forwardedResponse) Render(w http.ResponseWriter) error {
 
 	for key := range r.request.Header {
 		forwarded.Header.Set(key, r.request.Header.Get(key))
+	}
+
+	// The cluster user agents are only for the requests of the members themselves.
+	if r.request.Context().Value(request.CtxProtocol) != "cluster" && clusterRequest.UserAgentClientType(forwarded.Header.Get("User-Agent")) != clusterRequest.ClientTypeNormal {
+		forwarded.Header.Del("User-Agent")
 	}
 
 	forwarded.Header.Set("X-Incus-forwarded-host", r.request.Host)
