@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -477,6 +478,21 @@ func isClusterInternal(r *http.Request) bool {
 
 func isClusterJoiner(r *http.Request) bool {
 	return r.Header.Get("User-Agent") == clusterRequest.UserAgentJoiner
+}
+
+// isCrossSiteRequest uses the browser's Fetch metadata to detect requests coming from another site.
+func isCrossSiteRequest(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if slices.Contains([]string{"cross-site", "same-site"}, site) {
+		return true
+	}
+
+	if slices.Contains([]string{http.MethodGet, http.MethodHead, http.MethodOptions}, r.Method) {
+		return false
+	}
+
+	// A browser only gets to change things from the server's own pages.
+	return site != "" && site != "same-origin"
 }
 
 type uiHTTPDir struct {
