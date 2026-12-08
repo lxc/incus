@@ -615,6 +615,7 @@ var APIExtensions = []string{
 	"backup_import_copy",
 	"image_import_alias_description",
 	"projects_restricted_migrations_servers",
+	"projects_restricted_networks_peers",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
