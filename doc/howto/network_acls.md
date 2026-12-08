@@ -51,6 +51,11 @@ Each ACL contains two lists of rules:
 - *Ingress* rules apply to inbound traffic going towards the NIC.
 - *Egress* rules apply to outbound traffic leaving the NIC.
 
+```{important}
+Traffic that doesn't match any rule is rejected, even when the ACL only contains `drop` or `reject` rules or has no rules at all.
+To block specific traffic and allow everything else, change the {ref}`default action <network-acls-defaults>` to `allow`.
+```
+
 To add a rule to an ACL, use the following command, where `<direction>` can be either `ingress` or `egress`:
 
 ```bash
