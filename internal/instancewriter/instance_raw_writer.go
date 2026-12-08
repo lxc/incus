@@ -28,3 +28,9 @@ func (crw *InstanceRawWriter) WriteFileFromReader(src io.Reader, fi os.FileInfo)
 	_, err := io.CopyN(crw.rawWriter, src, fi.Size())
 	return err
 }
+
+// WriteFileFromStream streams a file of unknown size into the target file.
+func (crw *InstanceRawWriter) WriteFileFromStream(src io.Reader, fi os.FileInfo) error {
+	_, err := io.Copy(crw.rawWriter, src)
+	return err
+}
