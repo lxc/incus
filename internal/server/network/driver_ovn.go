@@ -1104,8 +1104,8 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 			continue
 		}
 
-		// Skip if unchanged on a network this member has already created.
-		if config[key] == n.config[key] && n.LocalStatus() == api.NetworkStatusCreated {
+		// Skip if unchanged on a network that isn't being created.
+		if config[key] == n.config[key] && n.LocalStatus() != api.NetworkStatusPending {
 			continue
 		}
 
