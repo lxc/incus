@@ -5567,6 +5567,14 @@ Note that this setting depends on the {config:option}`project-restricted:restric
 Specify a comma-delimited list of network integrations that can be used by networks in this project.
 ```
 
+```{config:option} restricted.networks.peers project-restricted
+:defaultdesc: "`block`"
+:shortdesc: "Which projects' networks can be peered with in this project"
+:type: "string"
+Specify a comma-delimited list of projects whose networks can be peered with networks in this project.
+Peering between networks of this project is always allowed.
+```
+
 ```{config:option} restricted.networks.subnets project-restricted
 :defaultdesc: "`block`"
 :shortdesc: "Which network subnets are allocated for use in this project"

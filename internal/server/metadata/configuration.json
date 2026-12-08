@@ -6210,6 +6210,14 @@
 						}
 					},
 					{
+						"restricted.networks.peers": {
+							"defaultdesc": "`block`",
+							"longdesc": "Specify a comma-delimited list of projects whose networks can be peered with networks in this project.\nPeering between networks of this project is always allowed.",
+							"shortdesc": "Which projects' networks can be peered with in this project",
+							"type": "string"
+						}
+					},
+					{
 						"restricted.networks.subnets": {
 							"defaultdesc": "`block`",
 							"longdesc": "Specify a comma-delimited list of network subnets from the uplink networks that are allocated for use in this project.\nUse the form `\u003cuplink\u003e:\u003csubnet\u003e`.\nHost-side routes on bridged NICs must fall within the subnets listed for their network.",
