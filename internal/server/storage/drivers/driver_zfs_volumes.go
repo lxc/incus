@@ -417,11 +417,13 @@ func (d *zfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcData 
 			}
 
 			if hdr.Name == srcFile {
+				stream := &tarStreamReader{tr: tr, name: srcFile}
+
 				// Extract the backup.
 				if v.ContentType() == ContentTypeBlock || d.isBlockBacked(v) {
-					err = subprocess.RunCommandWithFds(context.TODO(), tr, nil, "zfs", "receive", "-F", "-u", target)
+					err = subprocess.RunCommandWithFds(context.TODO(), stream, nil, "zfs", "receive", "-F", "-u", target)
 				} else {
-					err = subprocess.RunCommandWithFds(context.TODO(), tr, nil, "zfs", "receive", "-x", "mountpoint", "-F", "-u", target)
+					err = subprocess.RunCommandWithFds(context.TODO(), stream, nil, "zfs", "receive", "-x", "mountpoint", "-F", "-u", target)
 				}
 
 				if err != nil {
@@ -3295,37 +3297,10 @@ func (d *zfs) BackupVolume(vol Volume, writer instancewriter.InstanceWriter, bas
 
 		args = append(args, path)
 
-		// Create temporary file to store output of ZFS send.
-		backupsPath := internalUtil.VarPath("backups")
-		tmpFile, err := os.CreateTemp(backupsPath, fmt.Sprintf("%s_zfs", backup.WorkingDirPrefix))
-		if err != nil {
-			return fmt.Errorf("Failed to open temporary file for ZFS backup: %w", err)
-		}
+		// Stream the dataset to the backup.
+		d.logger.Debug("Generating optimized volume file", logger.Ctx{"sourcePath": path, "name": fileName})
 
-		defer logger.WarnOnErrorExcept(tmpFile.Close, []error{os.ErrClosed}, "Failed to close temporary file")
-		defer logger.WarnOnError(func() error { return os.Remove(tmpFile.Name()) }, "Failed to remove temporary file")
-
-		// Write the subvolume to the file.
-		d.logger.Debug("Generating optimized volume file", logger.Ctx{"sourcePath": path, "file": tmpFile.Name(), "name": fileName})
-
-		// Write the subvolume to the file.
-		err = subprocess.RunCommandWithFds(context.TODO(), nil, tmpFile, "zfs", args...)
-		if err != nil {
-			return err
-		}
-
-		// Get info (importantly size) of the generated file for tarball header.
-		tmpFileInfo, err := os.Lstat(tmpFile.Name())
-		if err != nil {
-			return err
-		}
-
-		err = writer.WriteFile(fileName, tmpFile.Name(), tmpFileInfo, false)
-		if err != nil {
-			return err
-		}
-
-		return tmpFile.Close()
+		return backupStreamCommand(writer, fileName, "zfs", args...)
 	}
 
 	// Handle snapshots.
