@@ -56,6 +56,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/device"
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/device/nictype"
+	pcidev "github.com/lxc/incus/v7/internal/server/device/pci"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/drivers/cfg"
 	"github.com/lxc/incus/v7/internal/server/instance/drivers/edk2"
@@ -2620,6 +2621,11 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		devConfs = append(devConfs, runConf)
 	}
 
+	err = checkIOMMUNeighbors(devConfs...)
+	if err != nil {
+		return err
+	}
+
 	// Setup the config drive readonly bind mount. Important that this come after the root disk device start.
 	// in order to allow unmounts triggered by deferred resizes of the root volume.
 	configMntPath := d.configDriveMountPath()
@@ -4160,6 +4166,11 @@ func (d *qemu) deviceStart(dev device.Device, instanceRunning bool) (*deviceConf
 	if runConf != nil {
 		// If instance is running and then live attach device.
 		if instanceRunning {
+			err = checkIOMMUNeighbors(runConf)
+			if err != nil {
+				return nil, err
+			}
+
 			// Attach NIC to running instance.
 			if len(runConf.NetworkInterface) > 0 {
 				err = d.deviceAttachNIC(dev.Name(), runConf)
@@ -16424,4 +16435,43 @@ func (d *qemu) hasVFIOMigration() bool {
 	}
 
 	return false
+}
+
+// checkIOMMUNeighbors checks that the passed device configuration is compatible with VFIO
+// passthrough.
+func checkIOMMUNeighbors(devConfs ...*deviceConfig.RunConfig) error {
+	for _, runConf := range devConfs {
+		items := runConf.PCIDevice
+		if len(items) == 0 {
+			items = runConf.NetworkInterface
+		}
+
+		var slot, group, vhostVDPAPath string
+		for _, item := range items {
+			switch item.Key {
+			case "pciSlotName":
+				slot = item.Value
+			case "pciIOMMUGroup":
+				group = item.Value
+			case "vhostVDPAPath":
+				vhostVDPAPath = item.Value
+			}
+		}
+
+		if slot == "" || vhostVDPAPath != "" {
+			continue
+		}
+
+		id, err := strconv.ParseUint(group, 10, 64)
+		if err != nil {
+			return fmt.Errorf("Invalid IOMMU group for PCI device %q: %w", slot, err)
+		}
+
+		err = pcidev.CheckIOMMUNeighbors(id, slot)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
