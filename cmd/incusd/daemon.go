@@ -1151,8 +1151,7 @@ func (d *Daemon) createCmd(restAPI *http.ServeMux, apiVersion string, c APIEndpo
 			}
 
 			// Protect against CSRF when using UI with browser that supports Fetch metadata.
-			// Deny Sec-Fetch-Site when set to cross-origin or same-site.
-			if slices.Contains([]string{"cross-site", "same-site"}, r.Header.Get("Sec-Fetch-Site")) {
+			if isCrossSiteRequest(r) {
 				return response.ErrorResponse(http.StatusForbidden, "Forbidden Sec-Fetch-Site header value")
 			}
 
