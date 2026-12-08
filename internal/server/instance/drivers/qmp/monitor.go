@@ -65,6 +65,9 @@ var EventRTCChange = "RTC_CHANGE"
 // EventMigration is the event sent on migration status changes.
 var EventMigration = "MIGRATION"
 
+// EventBlockWriteThreshold is the event sent when a write goes past a block node's write threshold.
+var EventBlockWriteThreshold = "BLOCK_WRITE_THRESHOLD"
+
 // ExcludedCommands is used to filter verbose commands from the QMP logs.
 var ExcludedCommands = []string{"ringbuf-read"}
 
