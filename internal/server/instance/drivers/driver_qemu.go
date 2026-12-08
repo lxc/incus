@@ -170,10 +170,24 @@ var (
 
 // qemuLiveMigration is a live migration send, abortable until handedOver is closed, done is closed after its cleanup.
 type qemuLiveMigration struct {
-	cancel     context.CancelFunc
+	cancel     context.CancelCauseFunc
 	handedOver chan struct{}
 	done       chan struct{}
 }
+
+// qemuOverlayLimit tracks the size limit of a temporary overlay.
+type qemuOverlayLimit struct {
+	mu      sync.Mutex
+	reached func()
+	paused  bool
+	removed bool
+}
+
+// qemuOverlayLimits tracks the temporary overlays with a size limit, by instance and file node.
+var (
+	qemuOverlayLimits   = map[string]map[string]*qemuOverlayLimit{}
+	qemuOverlayLimitsMu sync.Mutex
+)
 
 // qemuLiveMigrations tracks instances with a live migration send in progress.
 var (
@@ -567,6 +581,15 @@ func (d *qemu) getMonitorEventHandler() func(event string, data map[string]any) 
 	s := d.state
 
 	return func(event string, data map[string]any) {
+		if event == qmp.EventBlockWriteThreshold {
+			fileNode, ok := data["node-name"].(string)
+			if ok {
+				overlayLimitReached(project.Instance(instProject.Name, instanceName), fileNode)
+			}
+
+			return
+		}
+
 		if event == qmp.EventDeviceDeleted {
 			devID, ok := data["device"].(string)
 			if !ok || (!strings.HasPrefix(devID, "cpu") && !strings.HasPrefix(devID, qemuDeviceIDPrefix)) {
@@ -953,7 +976,7 @@ func (d *qemu) waitStopHook() {
 }
 
 // liveMigrationTrack registers a live migration send so a stopping guest can abort it.
-func (d *qemu) liveMigrationTrack(cancel context.CancelFunc) *qemuLiveMigration {
+func (d *qemu) liveMigrationTrack(cancel context.CancelCauseFunc) *qemuLiveMigration {
 	m := &qemuLiveMigration{cancel: cancel, handedOver: make(chan struct{}), done: make(chan struct{})}
 
 	qemuLiveMigrationsMu.Lock()
@@ -983,6 +1006,138 @@ func (d *qemu) liveMigrationDone(m *qemuLiveMigration) {
 	close(m.done)
 }
 
+// liveMigrationFail cancels a live migration send still owning the guest state, without waiting for its cleanup.
+func (d *qemu) liveMigrationFail(cause error) {
+	qemuLiveMigrationsMu.Lock()
+	m, ok := qemuLiveMigrations[project.Instance(d.Project().Name, d.Name())]
+	qemuLiveMigrationsMu.Unlock()
+
+	if !ok {
+		return
+	}
+
+	select {
+	case <-m.handedOver:
+	default:
+		m.cancel(cause)
+	}
+}
+
+// overlayLimitSet limits the size of a temporary overlay.
+// onLimit runs once the overlay reaches limit, the guest is then paused should it reach hardLimit before it is gone.
+func (d *qemu) overlayLimitSet(monitor *qmp.Monitor, overlayNode string, limit int64, hardLimit int64, onLimit func()) error {
+	fileNode := ephemeralSnapshotFileName(overlayNode)
+	entry := &qemuOverlayLimit{}
+
+	entry.reached = func() {
+		entry.mu.Lock()
+		defer entry.mu.Unlock()
+
+		if entry.removed {
+			return
+		}
+
+		if onLimit != nil {
+			d.logger.Warn("Temporary storage snapshot reached its size limit", logger.Ctx{"overlay": overlayNode, "limit": limit})
+
+			go onLimit()
+			onLimit = nil
+
+			if hardLimit > limit {
+				err := monitor.BlockSetWriteThreshold(fileNode, hardLimit)
+				if err == nil {
+					return
+				}
+			}
+		}
+
+		// Nothing else keeps the overlay from filling up the host.
+		d.logger.Warn("Temporary storage snapshot is out of room, pausing the instance until it is merged", logger.Ctx{"overlay": overlayNode, "limit": hardLimit})
+
+		err := monitor.Pause()
+		if err != nil {
+			d.logger.Error("Failed pausing instance", logger.Ctx{"err": err})
+			return
+		}
+
+		entry.paused = true
+	}
+
+	instKey := project.Instance(d.Project().Name, d.Name())
+
+	qemuOverlayLimitsMu.Lock()
+	if qemuOverlayLimits[instKey] == nil {
+		qemuOverlayLimits[instKey] = map[string]*qemuOverlayLimit{}
+	}
+
+	qemuOverlayLimits[instKey][fileNode] = entry
+	qemuOverlayLimitsMu.Unlock()
+
+	if onLimit == nil {
+		limit = hardLimit
+	}
+
+	return monitor.BlockSetWriteThreshold(fileNode, limit)
+}
+
+// overlayLimitRelease forgets the size limit of a temporary overlay that is gone, resuming a guest it had paused.
+func (d *qemu) overlayLimitRelease(monitor *qmp.Monitor, overlayNode string) {
+	instKey := project.Instance(d.Project().Name, d.Name())
+	fileNode := ephemeralSnapshotFileName(overlayNode)
+
+	qemuOverlayLimitsMu.Lock()
+	entry := qemuOverlayLimits[instKey][fileNode]
+	delete(qemuOverlayLimits[instKey], fileNode)
+	qemuOverlayLimitsMu.Unlock()
+
+	if entry == nil {
+		return
+	}
+
+	entry.mu.Lock()
+	entry.removed = true
+	paused := entry.paused
+	entry.mu.Unlock()
+
+	if !paused {
+		return
+	}
+
+	err := d.resumeGuest(monitor)
+	if err != nil {
+		d.logger.Error("Failed resuming instance", logger.Ctx{"err": err})
+	}
+}
+
+// overlayLimitPaused returns whether the guest is paused because of a temporary overlay that is out of room.
+func (d *qemu) overlayLimitPaused() bool {
+	qemuOverlayLimitsMu.Lock()
+	defer qemuOverlayLimitsMu.Unlock()
+
+	for _, entry := range qemuOverlayLimits[project.Instance(d.Project().Name, d.Name())] {
+		entry.mu.Lock()
+		paused := entry.paused
+		entry.mu.Unlock()
+
+		if paused {
+			return true
+		}
+	}
+
+	return false
+}
+
+// overlayLimitReached handles a temporary overlay growing past its write threshold.
+func overlayLimitReached(instKey string, fileNode string) {
+	qemuOverlayLimitsMu.Lock()
+	entry := qemuOverlayLimits[instKey][fileNode]
+	qemuOverlayLimitsMu.Unlock()
+
+	if entry != nil {
+		entry.reached()
+	}
+}
+
 // liveMigrationAbort cancels a live migration send still owning the guest state and waits for its cleanup.
 func (d *qemu) liveMigrationAbort() {
 	qemuLiveMigrationsMu.Lock()
@@ -1000,7 +1155,7 @@ func (d *qemu) liveMigrationAbort() {
 	}
 
 	d.logger.Warn("Aborting the live migration of a stopping instance")
-	m.cancel()
+	m.cancel(errors.New("Instance stopped during the live migration"))
 
 	select {
 	case <-m.done:
@@ -1034,6 +1189,10 @@ func (d *qemu) runStopHook(target string, reason string) error {
 
 	// Let temporary disk overlays be merged back before QEMU goes away.
 	d.diskOverlaysWait()
+
+	qemuOverlayLimitsMu.Lock()
+	delete(qemuOverlayLimits, project.Instance(d.Project().Name, d.Name()))
+	qemuOverlayLimitsMu.Unlock()
 
 	// If QEMU is still running, stop it (handles reboot).
 	monitor, err := qmp.Connect(d.monitorPath(), qemuSerialChardevName, nil, d.QMPLogFilePath(), qemuDetachDisk(d.state, d.id))
@@ -10193,8 +10352,8 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 	}
 
 	// Let a guest stopping during the transfer abort the migration, its stop hook then waits for the cleanup.
-	migrateCtx, cancelMigrate := context.WithCancel(context.Background())
-	defer cancelMigrate()
+	migrateCtx, cancelMigrate := context.WithCancelCause(context.Background())
+	defer cancelMigrate(nil)
 
 	if args.Live {
 		defer d.waitStopHook()
@@ -10628,7 +10787,7 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 		if err != nil {
 			if !committed {
 				if migrateCtx.Err() != nil {
-					err = errors.New("Instance stopped during the live migration")
+					err = context.Cause(migrateCtx)
 				}
 
 				// The instance stays here, so its volatile config must be persisted again.
@@ -10673,7 +10832,9 @@ func (d *qemu) ephemeralSnapshotDir() (string, error) {
 // prepareEphemeralSnapshot sets up an overlay block device suitable for short lived operations.
 // When backed is true, the overlay is opened with the disk's current top node as its backing
 // node, as needed by copy-before-write overlays.
-func (d *qemu) prepareEphemeralSnapshot(monitor *qmp.Monitor, diskName string, diskSize int64, backed bool, snapshotDir string) (string, string, func(), error) {
+// The overlay is limited to 20% of the disk size and 80% of the free space, onLimit runs once it grows past that.
+// The guest is paused until the overlay is gone should it reach 80% of the free space, right away without onLimit.
+func (d *qemu) prepareEphemeralSnapshot(monitor *qmp.Monitor, diskName string, diskSize int64, backed bool, snapshotDir string, onLimit func()) (string, string, func(), error) {
 	snapshotDiskName := ephemeralSnapshotName(diskName)
 
 	// Create snapshot of the disk.
@@ -10757,9 +10918,10 @@ func (d *qemu) prepareEphemeralSnapshot(monitor *qmp.Monitor, diskName string, d
 		"read-only": false,
 		"cache":     cache,
 		"file": map[string]any{
-			"driver":   "file",
-			"filename": fmt.Sprintf("/dev/fdset/%d", info.ID),
-			"cache":    cache,
+			"driver":    "file",
+			"node-name": ephemeralSnapshotFileName(snapshotDiskName),
+			"filename":  fmt.Sprintf("/dev/fdset/%d", info.ID),
+			"cache":     cache,
 		},
 	}
 
@@ -10782,6 +10944,28 @@ func (d *qemu) prepareEphemeralSnapshot(monitor *qmp.Monitor, diskName string, d
 		if err != nil {
 			d.logger.Error("Failed removing temporary snapshot disk device", logger.Ctx{"err": err})
 		}
+
+		d.overlayLimitRelease(monitor, snapshotDiskName)
+	}
+
+	// Have QEMU report the overlay growing past its limit rather than let it fill the host.
+	st, err := linux.StatVFS(snapshotDir)
+	if err != nil {
+		removeOverlay()
+		return "", "", nil, fmt.Errorf("Failed checking free space for temporary snapshot: %w", err)
+	}
+
+	// The threshold is an offset in the file, zero would disable it.
+	hardLimit := max(int64(st.Bavail)*int64(st.Bsize)/5*4, 1024*1024)
+
+	limit := hardLimit
+	if diskSize > 0 {
+		limit = min(limit, max(diskSize/5, 1024*1024))
+	}
+
+	err = d.overlayLimitSet(monitor, snapshotDiskName, limit, hardLimit, onLimit)
+	if err != nil {
+		d.logger.Warn("Failed limiting the size of the temporary storage snapshot", logger.Ctx{"overlay": snapshotDiskName, "err": err})
 	}
 
 	return snapshotDiskName, blockDevName, removeOverlay, nil
@@ -10790,6 +10974,11 @@ func (d *qemu) prepareEphemeralSnapshot(monitor *qmp.Monitor, diskName string, d
 // resumeGuest resumes a paused guest, leaving a guest that shut down to its stop hook.
 // A guest finishing a migration is left alone too as QEMU refuses to resume it.
 func (d *qemu) resumeGuest(monitor *qmp.Monitor) error {
+	// Running the guest would fill up the host, it gets resumed once the overlay is gone.
+	if d.overlayLimitPaused() {
+		return nil
+	}
+
 	status, err := monitor.Status()
 	if err != nil {
 		return err
@@ -10919,6 +11108,10 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 	}
 
 	err = monitor.RemoveBlockDevice(overlayNode)
+
+	// The guest's writes are back on its disk.
+	d.overlayLimitRelease(monitor, overlayNode)
+
 	if err != nil {
 		d.logger.Error("Failed removing temporary snapshot disk device", logger.Ctx{"err": err})
 		return err
@@ -11046,7 +11239,8 @@ func (d *qemu) RedirectDiskWrites(devNames []string) (func(), error) {
 	actions := make([]qmp.TransactionAction, 0, len(diskNames))
 
 	for i, diskName := range diskNames {
-		overlayNode, baseNode, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, diskName, diskSizes[i], false, snapshotDir)
+		// The volumes can't change before the merge, so the guest only gets paused when out of room.
+		overlayNode, baseNode, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, diskName, diskSizes[i], false, snapshotDir, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -11082,6 +11276,8 @@ func (d *qemu) RedirectDiskWrites(devNames []string) (func(), error) {
 
 // removeEphemeralOverlay tears down a copy-before-write overlay, cancelling its backup job first.
 func (d *qemu) removeEphemeralOverlay(monitor *qmp.Monitor, overlayNode string) error {
+	defer d.overlayLimitRelease(monitor, overlayNode)
+
 	// Cancel the copy-before-write job if it is still running.
 	err := monitor.BlockJobCancelWait(overlayNode)
 	if err != nil {
@@ -11103,7 +11299,12 @@ func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshot
 		return nil, err
 	}
 
-	snapshotDiskName, blockDevName, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, diskName, diskSize, false, snapshotDir)
+	// The guest keeps running from the overlay, so give up on the migration when it runs out of room.
+	failMigration := func() {
+		d.liveMigrationFail(errors.New("Temporary storage snapshot reached its size limit"))
+	}
+
+	snapshotDiskName, blockDevName, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, diskName, diskSize, false, snapshotDir, failMigration)
 	if err != nil {
 		return nil, err
 	}
@@ -15414,7 +15615,8 @@ func (d *qemu) ConnectNBD(diskName string, volSize int64, writable bool) (net.Co
 
 	overlayNode := ""
 
-	disconnect := func() {
+	// Also runs when the overlay runs out of room.
+	disconnect := sync.OnceFunc(func() {
 		d.logger.Debug("User requested NBD server stopped")
 		_ = nbdConn.Close()
 		_ = monitor.NBDServerStop()
@@ -15425,7 +15627,7 @@ func (d *qemu) ConnectNBD(diskName string, volSize int64, writable bool) (net.Co
 				d.logger.Error("Failed removing temporary snapshot overlay", logger.Ctx{"overlay": overlayNode, "err": err})
 			}
 		}
-	}
+	})
 
 	reverter.Add(disconnect)
 
@@ -15462,7 +15664,7 @@ func (d *qemu) ConnectNBD(diskName string, volSize int64, writable bool) (net.Co
 			return nil, nil, err
 		}
 
-		snapNode, baseNode, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, blockExport, volSize, true, snapshotDir)
+		snapNode, baseNode, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, blockExport, volSize, true, snapshotDir, disconnect)
 		if err != nil {
 			return nil, nil, fmt.Errorf("Failed creating temporary snapshot: %w", err)
 		}
@@ -15512,6 +15714,20 @@ func (d *qemu) releaseNBDSession() {
 
 	session.connections--
 	if session.connections > 0 {
+		return
+	}
+
+	delete(nbdSessions, d.id)
+	session.stop()
+}
+
+// stopNBDSession stops the instance's NBD session whatever connections it has left.
+func (d *qemu) stopNBDSession() {
+	nbdSessionsMu.Lock()
+	defer nbdSessionsMu.Unlock()
+
+	session := nbdSessions[d.id]
+	if session == nil {
 		return
 	}
 
@@ -15687,7 +15903,7 @@ func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
 			return nil, nil, err
 		}
 
-		overlayNode, baseNode, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, nodeName, 0, true, snapshotDir)
+		overlayNode, baseNode, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, nodeName, 0, true, snapshotDir, d.stopNBDSession)
 		if err != nil {
 			return nil, nil, fmt.Errorf("Failed creating temporary snapshot for %q: %w", devName, err)
 		}

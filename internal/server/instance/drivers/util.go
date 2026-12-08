@@ -402,6 +402,11 @@ func ephemeralSnapshotName(nodeName string) string {
 	return derivedBlockNodeName(nodeName, "snap")
 }
 
+// ephemeralSnapshotFileName returns the node name of the file behind a temporary snapshot.
+func ephemeralSnapshotFileName(snapshotNode string) string {
+	return snapshotNode + "-file"
+}
+
 // migrationNBDTarget returns the node name of the NBD client used to migrate a disk.
 func migrationNBDTarget(nodeName string) string {
 	return derivedBlockNodeName(nodeName, "nbd")
