@@ -31,6 +31,9 @@ All communications must use perfect forward secrecy, and ciphers must be limited
 Any generated key should be at least 4096 bit RSA, preferably 384 bit ECDSA.
 When using signatures, only SHA-2 signatures should be trusted.
 
+ML-DSA certificates are also supported when Incus is built with Go 1.27 or later.
+Their private key must be stored in the seed-only format, which OpenSSL produces with `-provparam ml-dsa.output_formats=seed-only`.
+
 Since we control both client and server, there is no reason to support
 any backward compatibility to broken protocol or ciphers.
 
