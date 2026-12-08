@@ -249,8 +249,12 @@ func (d *linstor) getResourceGroupSize() (int64, int64, error) {
 		return 0, 0, fmt.Errorf("Could not get Linstor resource group: %w", err)
 	}
 
+	// Use the controller's free space cache rather than have it query all the satellites.
+	cached := true
+
 	storagePools, err := linstor.Client.Nodes.GetStoragePoolView(context.TODO(), &linstorClient.ListOpts{
 		StoragePool: resourceGroup.SelectFilter.StoragePoolList,
+		Cached:      &cached,
 	})
 	if err != nil {
 		return 0, 0, fmt.Errorf("Could not get Linstor storage pools: %w", err)
