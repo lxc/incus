@@ -29,6 +29,8 @@ You can also create peer routing relationships between OVN networks in different
     incus network peer create <network1> <peering_name> <project2/network2> [configuration_options] --project=<project1>
     incus network peer create <network2> <peering_name> <project1/network1> [configuration_options] --project=<project2>
 
+In a restricted project, peering with networks of another project is only allowed if that project is listed in {config:option}`project-restricted:restricted.networks.peers`.
+
 For remote peering through a network integration:
 
     incus network peer create <network1> <peering_name> <integration name> [configuration_options] --type=remote
