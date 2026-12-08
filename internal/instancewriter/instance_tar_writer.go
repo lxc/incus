@@ -4,6 +4,7 @@ package instancewriter
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -231,6 +232,46 @@ func (ctw *InstanceTarWriter) WriteFileFromReader(src io.Reader, fi os.FileInfo)
 
 	_, err = util.SafeCopy(ctw.tarWriter, src)
 	return err
+}
+
+// WriteFileFromStream streams a file of unknown size into the tarball.
+// As a tarball entry needs its size ahead of its content, the file is stored as consecutive entries sharing its name.
+func (ctw *InstanceTarWriter) WriteFileFromStream(src io.Reader, fi os.FileInfo) error {
+	hdr, err := tar.FileInfoHeader(fi, "")
+	if err != nil {
+		return fmt.Errorf("Failed to create tar info header: %w", err)
+	}
+
+	buf := make([]byte, 16*1024*1024)
+	first := true
+
+	for {
+		n, readErr := io.ReadFull(src, buf)
+		if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return readErr
+		}
+
+		// An empty file still gets an entry.
+		if n > 0 || first {
+			hdr.Size = int64(n)
+
+			err = ctw.tarWriter.WriteHeader(hdr)
+			if err != nil {
+				return fmt.Errorf("Failed to write tar header: %w", err)
+			}
+
+			_, err = ctw.tarWriter.Write(buf[:n])
+			if err != nil {
+				return err
+			}
+		}
+
+		if readErr != nil {
+			return nil
+		}
+
+		first = false
+	}
 }
 
 // Close finishes writing the tarball.
