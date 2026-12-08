@@ -380,6 +380,21 @@ func NetworkIntegrationAllowed(reqProjectConfig map[string]string, integrationNa
 	return slices.Contains(allowedRestrictedIntegrations, integrationName)
 }
 
+// NetworkPeerAllowed returns whether a restricted project may peer its networks with those of the target project.
+func NetworkPeerAllowed(reqProjectConfig map[string]string, projectName string, targetProjectName string) bool {
+	if util.IsFalseOrEmpty(reqProjectConfig["restricted"]) {
+		return true
+	}
+
+	// Peering within the project is always allowed.
+	if targetProjectName == projectName {
+		return true
+	}
+
+	allowedRestrictedPeers := util.SplitNTrimSpace(reqProjectConfig["restricted.networks.peers"], ",", -1, true)
+	return slices.Contains(allowedRestrictedPeers, targetProjectName)
+}
+
 // ImageProject returns the effective project to use for images based on the requested project.
 func ImageProject(ctx context.Context, c *db.Cluster, projectName string) (string, error) {
 	var p *api.Project

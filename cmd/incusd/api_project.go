@@ -2095,6 +2095,15 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		//  shortdesc: Which network integrations can be used in this project
 		"restricted.networks.integrations": validate.IsListOf(validate.IsAny),
 
+		// gendoc:generate(entity=project, group=restricted, key=restricted.networks.peers)
+		// Specify a comma-delimited list of projects whose networks can be peered with networks in this project.
+		// Peering between networks of this project is always allowed.
+		// ---
+		//  type: string
+		//  defaultdesc: `block`
+		//  shortdesc: Which projects' networks can be peered with in this project
+		"restricted.networks.peers": validate.Optional(validate.IsListOf(validate.IsAny)),
+
 		// gendoc:generate(entity=project, group=restricted, key=restricted.networks.uplinks)
 		// Specify a comma-delimited list of network names that can be used as uplink for networks in this project.
 		// ---
