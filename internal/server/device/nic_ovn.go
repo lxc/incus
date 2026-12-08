@@ -958,14 +958,16 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 
 			// Find free VF exclusively.
 			network.SRIOVVirtualFunctionMutex.Lock()
-			vfParent, vfRepresentor, vfDev, vfID, err := network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge)
+			var vfParent, vfRepresentor, vfDev string
+			var vfID int
+			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge, "vfio-pci")
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed finding a suitable free virtual function on %q: %w", integrationBridge, err)
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			vfPCIDev, pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfParent, vfDev, vfID, saveData, "vfio-pci")
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, "vfio-pci")
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed setting up VF: %w", err)
@@ -1019,14 +1021,16 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 
 			// Find free VF exclusively.
 			network.SRIOVVirtualFunctionMutex.Lock()
-			vfParent, vfRepresentor, vfDev, vfID, err := network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge)
+			var vfParent, vfRepresentor, vfDev string
+			var vfID int
+			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge, "vfio-pci")
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed finding a suitable free virtual function on %q: %w", integrationBridge, err)
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			vfPCIDev, pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfParent, vfDev, vfID, saveData, "vfio-pci")
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, "vfio-pci")
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
