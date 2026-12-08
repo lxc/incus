@@ -1479,6 +1479,19 @@ func (m *Monitor) ChangeBackingFile(deviceNodeName string, imageNodeName string,
 	return nil
 }
 
+// BlockSetWriteThreshold has QEMU send a single event once a write goes past the given offset of a node.
+func (m *Monitor) BlockSetWriteThreshold(nodeName string, threshold int64) error {
+	var args struct {
+		NodeName  string `json:"node-name"`
+		Threshold int64  `json:"write-threshold"`
+	}
+
+	args.NodeName = nodeName
+	args.Threshold = threshold
+
+	return m.Run("block-set-write-threshold", args, nil)
+}
+
 // BlockDevSnapshot creates a snapshot of a device using the specified snapshot device.
 func (m *Monitor) BlockDevSnapshot(deviceNodeName string, snapshotNodeName string) error {
 	var args struct {
