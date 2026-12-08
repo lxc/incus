@@ -1429,3 +1429,78 @@ func UnpackVolume(d Driver, vol Volume, r io.ReadSeeker, tarArgs []string, unpac
 
 	return nil
 }
+
+// backupStreamCommand adds the output of a command to a backup as a file of unknown size.
+func backupStreamCommand(writer instancewriter.InstanceWriter, fileName string, name string, args ...string) error {
+	pipeReader, pipeWriter := io.Pipe()
+
+	chErr := make(chan error, 1)
+	go func() {
+		err := subprocess.RunCommandWithFds(context.TODO(), nil, pipeWriter, name, args...)
+		_ = pipeWriter.CloseWithError(err)
+		chErr <- err
+	}()
+
+	fi := instancewriter.FileInfo{
+		FileName:    fileName,
+		FileMode:    0o600,
+		FileModTime: time.Now(),
+	}
+
+	// Closing the reader unblocks the command if the backup can't be written.
+	err := writer.WriteFileFromStream(pipeReader, &fi)
+	_ = pipeReader.CloseWithError(err)
+
+	cmdErr := <-chErr
+	if cmdErr != nil {
+		return cmdErr
+	}
+
+	return err
+}
+
+// tarStreamReader reads a file stored as consecutive tarball entries sharing its name.
+type tarStreamReader struct {
+	tr   *tar.Reader
+	name string
+	done bool
+}
+
+// Read reads from the current entry, moving on to the next one for as long as it has the same name.
+func (r *tarStreamReader) Read(p []byte) (int, error) {
+	for {
+		if r.done {
+			return 0, io.EOF
+		}
+
+		n, err := r.tr.Read(p)
+		if n > 0 || (err != nil && !errors.Is(err, io.EOF)) {
+			if errors.Is(err, io.EOF) {
+				err = nil
+			}
+
+			return n, err
+		}
+
+		if err == nil {
+			continue
+		}
+
+		hdr, err := r.tr.Next()
+		if errors.Is(err, io.EOF) {
+			r.done = true
+
+			return 0, io.EOF
+		}
+
+		if err != nil {
+			return 0, err
+		}
+
+		if hdr.Name != r.name {
+			r.done = true
+
+			return 0, io.EOF
+		}
+	}
+}

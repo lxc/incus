@@ -75,3 +75,36 @@ func TestWalkDoesNotEscape(t *testing.T) {
 	assert.False(t, hasSecret)
 	assert.NotContains(t, entries, "backup/link/secret")
 }
+
+// TestWriteFileFromStream checks that a stream is split into entries sharing its name.
+func TestWriteFileFromStream(t *testing.T) {
+	for _, size := range []int{0, 5, 16 * 1024 * 1024, 16*1024*1024 + 5, 40 * 1024 * 1024} {
+		data := bytes.Repeat([]byte{0xa5}, size)
+
+		buf := &bytes.Buffer{}
+		ctw := NewInstanceTarWriter(buf, nil)
+		require.NoError(t, ctw.WriteFileFromStream(bytes.NewReader(data), &FileInfo{FileName: "backup/container.bin", FileMode: 0o600}))
+		require.NoError(t, ctw.Close())
+
+		entries := 0
+		out := &bytes.Buffer{}
+		tr := tar.NewReader(buf)
+		for {
+			hdr, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, "backup/container.bin", hdr.Name)
+
+			_, err = io.Copy(out, tr)
+			require.NoError(t, err)
+
+			entries++
+		}
+
+		assert.Equal(t, max(1, (size+16*1024*1024-1)/(16*1024*1024)), entries)
+		assert.True(t, bytes.Equal(data, out.Bytes()))
+	}
+}

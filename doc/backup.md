@@ -101,8 +101,28 @@ By default, those tarballs include all snapshots.
 You can use an optimized export option, which is usually quicker
 and results in a smaller size of the tarball.
 However, you must then use the same storage driver when restoring the backup tarball.
+See {ref}`backup-optimized-older` if you need to import such a tarball on an older version of Incus.
 
 See {ref}`instances-backup-export` and {ref}`storage-backup-export` for instructions.
+
+(backup-optimized-older)=
+##### Import an optimized tarball on an older server
+
+Optimized tarballs are streamed directly from the storage driver.
+As the size of that data isn't known ahead of time, a large volume or snapshot gets stored as several consecutive entries of the same name (ending in `.bin`) in the tarball.
+
+Versions of Incus up to 7.7 only read the first of those entries and so fail to import such a tarball with an error about a short or incomplete stream.
+To import it on such a server, first rebuild the tarball so that each of those files is back in one piece:
+
+    mkdir repack
+    tar -xf backup.tar.gz -C repack
+    for name in $(tar -tf backup.tar.gz | grep '\.bin$' | sort -u); do
+        tar -xOf backup.tar.gz "${name}" > "repack/${name}"
+    done
+    tar -czf backup-repacked.tar.gz -C repack backup
+
+The resulting tarball can then be imported as usual.
+This needs enough free space for both the unpacked content and the new tarball.
 
 #### Snapshots
 
