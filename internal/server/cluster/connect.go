@@ -65,39 +65,7 @@ func Connect(address string, networkCert *localtls.CertInfo, serverCert *localtl
 	proxy := func(req *http.Request) (*url.URL, error) {
 		// If dealing with a user request, proxy through the requestor.
 		if r != nil {
-			ctx := r.Context()
-
-			// Only a cluster member may relay requestor details; drop any copied from a client request.
-			if ctx.Value(request.CtxProtocol) != "cluster" {
-				for _, header := range request.ForwardedHeaders {
-					req.Header.Del(header)
-				}
-			}
-
-			val, ok := ctx.Value(request.CtxUsername).(string)
-			if ok {
-				req.Header.Add(request.HeaderForwardedUsername, val)
-			}
-
-			val, ok = ctx.Value(request.CtxProtocol).(string)
-			if ok {
-				req.Header.Add(request.HeaderForwardedProtocol, val)
-			}
-
-			isRoot, ok := ctx.Value(request.CtxUnixIsRoot).(bool)
-			if ok && isRoot {
-				req.Header.Add(request.HeaderForwardedUnixIsRoot, "true")
-			}
-
-			claims, ok := ctx.Value(request.CtxClaims).(map[string]any)
-			if ok && len(claims) > 0 {
-				encoded, err := json.Marshal(claims)
-				if err == nil {
-					req.Header.Add(request.HeaderForwardedClaims, string(encoded))
-				}
-			}
-
-			req.Header.Add(request.HeaderForwardedAddress, r.RemoteAddr)
+			setRequestorHeaders(r, req)
 		}
 
 		return nil, nil
@@ -108,6 +76,57 @@ func Connect(address string, networkCert *localtls.CertInfo, serverCert *localtl
 	// Connect to the target server.
 	serverURL := fmt.Sprintf("https://%s", address)
 	return incus.ConnectIncus(serverURL, args)
+}
+
+// setRequestorHeaders sets the requestor details of the request being handled on an outgoing cluster request.
+func setRequestorHeaders(r *http.Request, req *http.Request) {
+	ctx := r.Context()
+
+	// Only trust the details from the request context, not those copied from the request itself.
+	for _, header := range request.ForwardedHeaders {
+		req.Header.Del(header)
+	}
+
+	keyUsername := request.CtxUsername
+	keyProtocol := request.CtxProtocol
+	keyIsRoot := request.CtxUnixIsRoot
+	keyClaims := request.CtxClaims
+	address := r.RemoteAddr
+
+	// A request forwarded by another cluster member is still handled for its original requestor.
+	forwardedAddress, ok := ctx.Value(request.CtxForwardedAddress).(string)
+	if ok && forwardedAddress != "" && ctx.Value(request.CtxProtocol) == "cluster" {
+		keyUsername = request.CtxForwardedUsername
+		keyProtocol = request.CtxForwardedProtocol
+		keyIsRoot = request.CtxForwardedUnixIsRoot
+		keyClaims = request.CtxForwardedClaims
+		address = forwardedAddress
+	}
+
+	val, ok := ctx.Value(keyUsername).(string)
+	if ok && val != "" {
+		req.Header.Set(request.HeaderForwardedUsername, val)
+	}
+
+	val, ok = ctx.Value(keyProtocol).(string)
+	if ok && val != "" {
+		req.Header.Set(request.HeaderForwardedProtocol, val)
+	}
+
+	isRoot, ok := ctx.Value(keyIsRoot).(bool)
+	if ok && isRoot {
+		req.Header.Set(request.HeaderForwardedUnixIsRoot, "true")
+	}
+
+	claims, ok := ctx.Value(keyClaims).(map[string]any)
+	if ok && len(claims) > 0 {
+		encoded, err := json.Marshal(claims)
+		if err == nil {
+			req.Header.Set(request.HeaderForwardedClaims, string(encoded))
+		}
+	}
+
+	req.Header.Set(request.HeaderForwardedAddress, address)
 }
 
 // ConnectIfInstanceIsRemote figures out the address of the cluster member which is running the instance with the
