@@ -24,7 +24,6 @@ import (
 	"github.com/lxc/incus/v7/internal/server/backup"
 	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/internal/server/operations"
-	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/archive"
 	"github.com/lxc/incus/v7/shared/ioprogress"
@@ -287,7 +286,7 @@ func (d *btrfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcDat
 			}
 
 			if hdr.Name == srcFile {
-				subVolRecvPath, err := d.receiveSubVolume(tr, targetPath, nil)
+				subVolRecvPath, err := d.receiveSubVolume(&tarStreamReader{tr: tr, name: srcFile}, targetPath, nil)
 				if err != nil {
 					return "", err
 				}
@@ -1887,35 +1886,10 @@ func (d *btrfs) BackupVolume(vol Volume, writer instancewriter.InstanceWriter, b
 
 		args = append(args, path)
 
-		// Create temporary file to store output of btrfs send.
-		backupsPath := internalUtil.VarPath("backups")
-		tmpFile, err := os.CreateTemp(backupsPath, fmt.Sprintf("%s_btrfs", backup.WorkingDirPrefix))
-		if err != nil {
-			return fmt.Errorf("Failed to open temporary file for BTRFS backup: %w", err)
-		}
+		// Stream the subvolume to the backup.
+		d.logger.Debug("Generating optimized volume file", logger.Ctx{"sourcePath": path, "parent": parent, "name": fileName})
 
-		defer logger.WarnOnErrorExcept(tmpFile.Close, []error{os.ErrClosed}, "Failed to close temporary file")
-		defer logger.WarnOnError(func() error { return os.Remove(tmpFile.Name()) }, "Failed to remove temporary file")
-
-		// Write the subvolume to the file.
-		d.logger.Debug("Generating optimized volume file", logger.Ctx{"sourcePath": path, "parent": parent, "file": tmpFile.Name(), "name": fileName})
-		err = subprocess.RunCommandWithFds(context.TODO(), nil, tmpFile, "btrfs", args...)
-		if err != nil {
-			return err
-		}
-
-		// Get info (importantly size) of the generated file for tarball header.
-		tmpFileInfo, err := os.Lstat(tmpFile.Name())
-		if err != nil {
-			return err
-		}
-
-		err = writer.WriteFile(fileName, tmpFile.Name(), tmpFileInfo, false)
-		if err != nil {
-			return err
-		}
-
-		return tmpFile.Close()
+		return backupStreamCommand(writer, fileName, "btrfs", args...)
 	}
 
 	// addVolume adds a volume and its subvolumes to backup file.
