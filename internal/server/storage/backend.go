@@ -10586,6 +10586,9 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 	// Block volumes are compressed if negotiated with the source.
 	compress := slices.Contains(volTargetArgs.MigrationType.Features, migration.BlockFeatureCompress)
 
+	// Furthest point written by the previous layers of this image.
+	var written int64
+
 	recvBlockVol := func(volName string, conn io.ReadWriteCloser, path string) error {
 		var wrapper *ioprogress.ProgressTracker
 		if volTargetArgs.TrackProgress {
@@ -10601,10 +10604,12 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 			_ = drivers.DisconnectQemuNbd(nbdPath)
 		}()
 
-		// Reset the disk.
-		err = linux.ClearBlock(nbdPath, 0)
-		if err != nil {
-			return err
+		// Only a sparse write needs a reset, a full one stores zeroes as qcow2 zero clusters.
+		if !b.driver.Info().ZeroUnpack {
+			err = linux.ClearBlock(nbdPath, 0)
+			if err != nil {
+				return err
+			}
 		}
 
 		to, err := os.OpenFile(nbdPath, os.O_WRONLY|os.O_TRUNC, 0)
@@ -10631,12 +10636,32 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 			toPipe = linux.NewSparseFileWrapper(to)
 		}
 
-		_, err = util.SafeCopy(toPipe, fromPipe)
+		n, err := util.SafeCopy(toPipe, fromPipe)
 		if err != nil {
 			return fmt.Errorf("Error copying from migration connection to %q: %w", path, err)
 		}
 
-		return to.Close()
+		size, err := to.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+
+		err = to.Close()
+		if err != nil {
+			return err
+		}
+
+		// Reset what the stream didn't cover if it may hold older data, as on refresh or below a smaller layer.
+		if b.driver.Info().ZeroUnpack && n < size && (volTargetArgs.Refresh || n < written) {
+			err = linux.ClearBlock(nbdPath, n)
+			if err != nil {
+				return err
+			}
+		}
+
+		written = max(written, n)
+
+		return nil
 	}
 
 	// Snapshots are sent first by the sender, so create these first.
@@ -10956,6 +10981,9 @@ func (b *backend) qcow2UnpackVolume(vol drivers.Volume, snapshots []string, srcD
 		}
 	}
 
+	// Only the first layer lands on a fresh image, the later ones sit on top of earlier data.
+	cleared := b.driver.Info().ZeroUnpack
+
 	for _, snapName := range snapshots {
 		err = vol.MountWithSnapshotsTask(func(mountPath string, _ map[string]string, op *operations.Operation) error {
 			backupSnapshotPrefix := filepath.Join(basePrefix, drivers.BackupSnapshotPrefix(vol), snapName)
@@ -10964,11 +10992,13 @@ func (b *backend) qcow2UnpackVolume(vol drivers.Volume, snapshots []string, srcD
 				return err
 			}
 
-			err = drivers.UnpackVolume(b.driver, vol, srcData, tarArgs, unpacker, backupSnapshotPrefix, mountPath, diskPath, false)
+			err = drivers.UnpackVolume(b.driver, vol, srcData, tarArgs, unpacker, backupSnapshotPrefix, mountPath, diskPath, cleared)
 			if err != nil {
 				cleanup()
 				return err
 			}
+
+			cleared = false
 
 			cleanup()
 			return nil
@@ -11028,7 +11058,7 @@ func (b *backend) qcow2UnpackVolume(vol drivers.Volume, snapshots []string, srcD
 		return nil, nil, err
 	}
 
-	err = drivers.UnpackVolume(b.driver, vol, srcData, tarArgs, unpacker, filepath.Join(basePrefix, drivers.BackupPrefix(vol)), mountPath, diskPath, false)
+	err = drivers.UnpackVolume(b.driver, vol, srcData, tarArgs, unpacker, filepath.Join(basePrefix, drivers.BackupPrefix(vol)), mountPath, diskPath, cleared)
 	if err != nil {
 		cleanupNBD()
 		return nil, nil, err
