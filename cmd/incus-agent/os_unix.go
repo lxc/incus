@@ -5,11 +5,17 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 var (
@@ -49,4 +55,24 @@ func osStartExecCommand(ctx context.Context, cmd *exec.Cmd, pty io.ReadWriteClos
 	}
 
 	return &cmdProcess{cmd: cmd}, nil
+}
+
+func arrangeEnvPath(envPath string) string {
+	sep := ":"
+	osEnvPath := os.Getenv("PATH")
+	if osEnvPath != "" {
+		envPath = fmt.Sprintf("%s%s%s", envPath, sep, osEnvPath)
+	}
+
+	items := strings.Split(envPath, sep)
+	vars := []string{}
+	for _, item := range items {
+		if item == "" || slices.Contains(vars, item) || !util.PathExists(item) {
+			continue
+		}
+
+		vars = append(vars, item)
+	}
+
+	return strings.Join(vars, sep)
 }

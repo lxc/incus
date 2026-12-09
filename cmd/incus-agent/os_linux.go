@@ -835,6 +835,8 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 		env["PATH"] = fmt.Sprintf("%s:/snap/bin", env["PATH"])
 	}
 
+	env["PATH"] = arrangeEnvPath(env["PATH"])
+
 	// If running as root, set some env variables.
 	if post.User == 0 {
 		// Set default value for HOME.
@@ -850,6 +852,10 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 		}
 	}
 
+	if !util.PathExists(env["HOME"]) {
+		env["HOME"] = osBaseWorkingDirectory
+	}
+
 	// Set default value for LANG.
 	_, ok = env["LANG"]
 	if !ok {
@@ -859,8 +865,8 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 	// Set the default working directory.
 	if post.Cwd == "" {
 		post.Cwd = env["HOME"]
-		if post.Cwd == "" {
-			post.Cwd = "/"
+		if post.Cwd == "" || !util.PathExists(post.Cwd) {
+			post.Cwd = osBaseWorkingDirectory
 		}
 	}
 }
