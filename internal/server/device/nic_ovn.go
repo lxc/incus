@@ -970,11 +970,27 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 				return nil, fmt.Errorf("Failed setting up VF: %w", err)
 			}
 
-			reverter.Add(func() {
+			// Save volatile keys early to properly detect the VF as in use.
+			err = d.volatileSet(saveData)
+			if err != nil {
+				// This can’t yet be put in a reverter since we want the volatile key cleanup to be done
+				// after restoring the VF.
 				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
-			})
+				network.SRIOVVirtualFunctionMutex.Unlock()
+				return nil, err
+			}
 
 			network.SRIOVVirtualFunctionMutex.Unlock()
+
+			reverter.Add(func() {
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				blank := make(map[string]string)
+				for k := range saveData {
+					blank[k] = ""
+				}
+
+				_ = d.volatileSet(blank)
+			})
 
 			// Setup the guest network interface.
 			if d.inst.Type() == instancetype.Container {
@@ -987,6 +1003,10 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			integrationBridgeNICName = vfRepresentor
 			peerName = vfDev
 		case pcidev.AccelerationVDPA:
+			if d.inst.Type() == instancetype.Container {
+				return nil, errors.New("VDPA acceleration is not supported for containers")
+			}
+
 			vswitch, err := d.state.OVS()
 			if err != nil {
 				return nil, fmt.Errorf("Failed to connect to OVS: %w", err)
@@ -1033,24 +1053,39 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 				return nil, err
 			}
 
-			reverter.Add(func() {
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
-			})
-
 			// Create the vDPA management device
 			vDPADevice, err = ip.AddVDPADevice(vfPCIDev.SlotName, saveData)
 			if err != nil {
+				// This can’t yet be put in a reverter since we want the volatile key cleanup to be done
+				// after restoring the VF.
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				network.SRIOVVirtualFunctionMutex.Unlock()
+				return nil, err
+			}
+
+			// Save volatile keys early to properly detect the VF as in use.
+			err = d.volatileSet(saveData)
+			if err != nil {
+				_ = ip.DeleteVDPADevice(vDPADevice.Name)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
 			}
 
 			network.SRIOVVirtualFunctionMutex.Unlock()
 
-			// Setup the guest network interface.
-			if d.inst.Type() == instancetype.Container {
-				return nil, errors.New("VDPA acceleration is not supported for containers")
-			}
+			reverter.Add(func() {
+				_ = ip.DeleteVDPADevice(vDPADevice.Name)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				blank := make(map[string]string)
+				for k := range saveData {
+					blank[k] = ""
+				}
 
+				_ = d.volatileSet(blank)
+			})
+
+			// Setup the guest network interface.
 			integrationBridgeNICName = vfRepresentor
 			peerName = vfDev
 		default:
@@ -1549,7 +1584,6 @@ func (d *nicOVN) postStop() error {
 		}
 
 		// Restoring host-side interface.
-		network.SRIOVVirtualFunctionMutex.Lock()
 		err = networkSRIOVRestoreVF(d.deviceCommon, false, v)
 		if err != nil {
 			network.SRIOVVirtualFunctionMutex.Unlock()

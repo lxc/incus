@@ -974,11 +974,6 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 		}
 	}
 
-	err = d.volatileSet(saveData)
-	if err != nil {
-		return nil, err
-	}
-
 	// Perform instance NIC configuration.
 	runConf := deviceConfig.RunConfig{}
 
@@ -996,6 +991,12 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 			return nil, err
 		}
 	}
+
+	err = d.volatileSet(saveData)
+	if err != nil {
+		return nil, err
+	}
+
 	runConf.NetworkInterface = []deviceConfig.RunConfigItem{
 		{Key: "type", Value: "phys"},
 		{Key: "name", Value: d.config["name"]},

@@ -76,6 +76,13 @@ func SRIOVGetHostDevicesInUse(s *state.State) (map[string]struct{}, error) {
 				if hostName != "" {
 					reservedDevices[hostName] = struct{}{}
 				}
+
+				// Mark the parent/VF ID pair if they are specified.
+				vfParent := dbInst.Config[fmt.Sprintf("volatile.%s.last_state.vf.parent", name)]
+				vfID := dbInst.Config[fmt.Sprintf("volatile.%s.last_state.vf.id", name)]
+				if vfParent != "" && vfID != "" {
+					reservedDevices[vfParent+"/"+vfID] = struct{}{}
+				}
 			}
 
 			return nil
@@ -183,6 +190,12 @@ func sriovGetFreeVFInterface(reservedDevices map[string]struct{}, parentDev stri
 			// reference counter to be 0.
 			refs, err := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/device/virtfn%d/enable", parentDev, vfID))
 			if err != nil || !bytes.Equal(refs, []byte{'0', '\n'}) {
+				continue
+			}
+
+			// We can't use this VF interface as it is reserved by another device.
+			_, exists := reservedDevices[fmt.Sprintf("%s/%d", parentDev, vfID)]
+			if exists {
 				continue
 			}
 		} else {
