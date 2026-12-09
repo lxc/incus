@@ -8310,6 +8310,11 @@ definitions:
                     $ref: '#/definitions/SystemNetworkInterface'
                 type: array
                 x-go-name: Interfaces
+            loopbacks:
+                items:
+                    $ref: '#/definitions/SystemNetworkLoopback'
+                type: array
+                x-go-name: Loopbacks
             proxy:
                 $ref: '#/definitions/SystemNetworkProxy'
             time:
@@ -8607,6 +8612,40 @@ definitions:
         title: SystemNetworkLink defines a struct with information on which link to set up or down.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
+    SystemNetworkLoopback:
+        description: |-
+            SystemNetworkLoopback contains information about a loopback interface, a dummy interface whose
+            addresses are local to the system on every interface.
+        properties:
+            addresses:
+                items:
+                    type: string
+                type: array
+                x-go-name: Addresses
+            dns:
+                $ref: '#/definitions/SystemNetworkLoopbackDNS'
+            name:
+                type: string
+                x-go-name: Name
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    SystemNetworkLoopbackDNS:
+        description: |-
+            SystemNetworkLoopbackDNS contains the DNS configuration of a loopback interface. It applies to
+            the whole system, as a loopback interface is always up.
+        properties:
+            nameservers:
+                items:
+                    type: string
+                type: array
+                x-go-name: Nameservers
+            search_domains:
+                items:
+                    type: string
+                type: array
+                x-go-name: SearchDomains
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemNetworkProxy:
         properties:
             rules:
@@ -8884,6 +8923,9 @@ definitions:
             energy_performance_preference:
                 type: string
                 x-go-name: EnergyPerformancePreference
+            frequency_boosting:
+                type: string
+                x-go-name: FrequencyBoosting
             scaling_governor:
                 type: string
                 x-go-name: ScalingGovernor
@@ -8918,6 +8960,9 @@ definitions:
             energy_performance_preference:
                 type: string
                 x-go-name: EnergyPerformancePreference
+            frequency_boosting:
+                type: string
+                x-go-name: FrequencyBoosting
             scaling_available_governors:
                 items:
                     type: string
@@ -9023,6 +9068,23 @@ definitions:
         title: SystemSecuritySecureBootCertificate defines a struct that holds information about Secure Boot keys present on the host.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
+    SystemSecuritySecureBootEnrollment:
+        properties:
+            file:
+                type: string
+                x-go-name: File
+            fingerprint:
+                type: string
+                x-go-name: Fingerprint
+            signature_guid:
+                type: string
+                x-go-name: SignatureGUID
+            type:
+                type: string
+                x-go-name: Type
+        title: SystemSecuritySecureBootEnrollment defines a struct that holds a Secure Boot certificate which must be enrolled from the firmware setup.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemSecurityState:
         properties:
             drive_recovery_keys:
@@ -9051,6 +9113,8 @@ definitions:
             secure_boot_enabled:
                 type: boolean
                 x-go-name: SecureBootEnabled
+            secure_boot_pending_enrollment:
+                $ref: '#/definitions/SystemSecuritySecureBootEnrollment'
             system_state_is_trusted:
                 type: boolean
                 x-go-name: SystemStateIsTrusted
@@ -9474,6 +9538,9 @@ definitions:
                     $ref: '#/definitions/SystemUpdateMaintenanceWindow'
                 type: array
                 x-go-name: MaintenanceWindows
+            skip_startup_check:
+                type: boolean
+                x-go-name: SkipStartupCheck
         title: SystemUpdateConfig defines a struct to hold configuration details for the update checks.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
