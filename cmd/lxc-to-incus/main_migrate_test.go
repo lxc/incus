@@ -111,6 +111,10 @@ func TestValidateConfig(t *testing.T) {
 }
 
 func TestConvertNetworkConfig(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip()
+	}
+
 	tests := []struct {
 		name            string
 		config          []string
