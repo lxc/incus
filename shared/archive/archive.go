@@ -11,7 +11,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
@@ -181,6 +184,39 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// unsquashfsXattrsInclude matches the xattrs that can be set without CAP_SYS_ADMIN (same as internal/rsync).
+const unsquashfsXattrsInclude = `^(user\.|security\.capability$)`
+
+var unsquashfsVersionRegex = regexp.MustCompile(`unsquashfs version (\d+)\.(\d+)`)
+
+// unsquashfsVersionHasXattrsInclude reports whether the version output is 4.6 or later (added -xattrs-include).
+func unsquashfsVersionHasXattrsInclude(output string) bool {
+	match := unsquashfsVersionRegex.FindStringSubmatch(output)
+	if match == nil {
+		return false
+	}
+
+	major, err := strconv.Atoi(match[1])
+	if err != nil {
+		return false
+	}
+
+	minor, err := strconv.Atoi(match[2])
+	if err != nil {
+		return false
+	}
+
+	return major > 4 || (major == 4 && minor >= 6)
+}
+
+// unsquashfsHasXattrsInclude reports whether the local unsquashfs supports -xattrs-include.
+var unsquashfsHasXattrsInclude = sync.OnceValue(func() bool {
+	// "unsquashfs -version" exits non-zero, so only look at the output.
+	output, _ := exec.Command("unsquashfs", "-version").CombinedOutput()
+
+	return unsquashfsVersionHasXattrsInclude(string(output))
+})
+
 // Unpack extracts image from archive.
 func Unpack(file string, path string, blockBackend bool, maxMemory int64, tracker *ioprogress.ProgressTracker) error {
 	extractArgs, extension, unpacker, err := DetectCompression(file)
@@ -246,7 +282,6 @@ func Unpack(file string, path string, blockBackend bool, maxMemory int64, tracke
 		// so ProgressTracker is not possible.
 		command = "unsquashfs"
 		args = append(args, "-f", "-d", path, "-n")
-		args = append(args, "-user-xattrs")
 
 		if maxMemory != 0 {
 			// If maximum memory consumption is less than 256MiB, restrict unsquashfs and limit to a single thread.
@@ -260,6 +295,10 @@ func Unpack(file string, path string, blockBackend bool, maxMemory int64, tracke
 		if linux.IsNFS(path) {
 			logger.Warn("Unpack: destination path is NFS, disabling non-user xatttr unpacking", logger.Ctx{"file": file, "command": command, "extension": extension, "path": path, "args": args})
 
+			args = append(args, "-user-xattrs")
+		} else if unsquashfsHasXattrsInclude() {
+			args = append(args, "-xattrs-include", unsquashfsXattrsInclude)
+		} else {
 			args = append(args, "-user-xattrs")
 		}
 
