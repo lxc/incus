@@ -6,10 +6,33 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"time"
 
 	"github.com/lxc/incus/v7/internal/server/auth"
 	"github.com/lxc/incus/v7/internal/server/response"
+	"github.com/lxc/incus/v7/shared/logger"
 )
+
+// osProxyTransport is shared by all requests to IncusOS so that its connections are reused.
+var osProxyTransport = &http.Transport{
+	DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+
+		return d.DialContext(ctx, "unix", "/run/incus-os/unix.socket")
+	},
+	// Below the idle timeout of IncusOS, so idle connections are closed by us first.
+	IdleConnTimeout: 5 * time.Second,
+}
+
+// osProxyErrorHandler reports a failed request to IncusOS, unless the client went away.
+func osProxyErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
+
+	logger.Warn("Failed proxying request to IncusOS", logger.Ctx{"url": r.URL.String(), "err": err})
+	w.WriteHeader(http.StatusBadGateway)
+}
 
 var apiOS = APIEndpoint{
 	Path:   "{name...}",
@@ -37,15 +60,12 @@ func apiOSProxy(d *Daemon, r *http.Request) response.Response {
 
 	// Prepare the proxy.
 	proxy := &httputil.ReverseProxy{
-		Transport: &http.Transport{
-			DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
-				return net.Dial("unix", "/run/incus-os/unix.socket")
-			},
-		},
+		Transport: osProxyTransport,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "http"
 			r.Out.URL.Host = "incus-os"
 		},
+		ErrorHandler: osProxyErrorHandler,
 	}
 
 	// Allow IncusOS to adjust the returned paths to the prefix used by the proxy.
@@ -53,6 +73,10 @@ func apiOSProxy(d *Daemon, r *http.Request) response.Response {
 
 	// Handle the request.
 	return response.ManualResponse(func(w http.ResponseWriter) error {
+		// Drop the default JSON content type so that the one from IncusOS is used.
+		// The proxy adds the upstream headers, so it would otherwise be sent twice.
+		w.Header().Del("Content-Type")
+
 		http.StripPrefix("/os", proxy).ServeHTTP(w, r)
 
 		return nil
