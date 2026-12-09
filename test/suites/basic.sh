@@ -212,6 +212,17 @@ test_basic_usage() {
     incus publish bar --alias=foo-image-compressed --compression="gzip --rsyncable" prop=val1
     incus image delete foo-image-compressed
 
+    # Test pzstd compressed images can be used and exported
+    if command -v pzstd >/dev/null; then
+        incus publish bar --alias=foo-image-compressed --compression=pzstd
+        incus init foo-image-compressed bar-pzstd
+        incus delete bar-pzstd
+        incus image export foo-image-compressed "${INCUS_DIR}/foo-image-pzstd"
+        [ -f "${INCUS_DIR}/foo-image-pzstd.tar.zst" ]
+        rm "${INCUS_DIR}/foo-image-pzstd.tar.zst"
+        incus image delete foo-image-compressed
+    fi
+
     ! incus publish bar --compression="ps" || false
     ! incus export bar --compression="ps" || false
 

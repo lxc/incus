@@ -2,6 +2,7 @@ package archive
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -43,6 +44,14 @@ func DetectCompressionFile(f io.Reader) ([]string, string, []string, error) {
 		return nil, "", nil, err
 	}
 
+	// pzstd writes a skippable frame ahead of the zstd data, look past it.
+	zstdMagic := []byte{0x28, 0xb5, 0x2f, 0xfd}
+	isZstd := n >= 4 && bytes.Equal(header[0:4], zstdMagic)
+	if !isZstd && n >= 12 && header[0]&0xf0 == 0x50 && bytes.Equal(header[1:4], []byte{0x2a, 0x4d, 0x18}) {
+		size := binary.LittleEndian.Uint32(header[4:8])
+		isZstd = size <= uint32(n-12) && bytes.Equal(header[8+size:12+size], zstdMagic)
+	}
+
 	switch {
 	// Compressed tar handling.
 	case n >= 2 && bytes.Equal(header[0:2], []byte{'B', 'Z'}):
@@ -61,7 +70,7 @@ func DetectCompressionFile(f io.Reader) ([]string, string, []string, error) {
 		return []string{"-I", "lzma " + xzMemoryLimit, "-xf"}, ".tar.lzma", []string{"lzma", xzMemoryLimit, "-d"}, nil
 	case n >= 3 && bytes.Equal(header[0:3], []byte{0x5d, 0x00, 0x00}):
 		return []string{"-I", "lzma " + xzMemoryLimit, "-xf"}, ".tar.lzma", []string{"lzma", xzMemoryLimit, "-d"}, nil
-	case n >= 4 && bytes.Equal(header[0:4], []byte{0x28, 0xb5, 0x2f, 0xfd}):
+	case isZstd:
 		return []string{"--zstd", "-xf"}, ".tar.zst", []string{"zstd", "-d"}, nil
 	case n >= 4 && bytes.Equal(header[0:4], []byte{0x04, 0x22, 0x4d, 0x18}):
 		return []string{"-Ilz4", "-xf"}, ".tar.lz4", []string{"lz4", "-d"}, nil
