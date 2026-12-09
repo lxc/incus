@@ -16,9 +16,15 @@ func NewTestOS(t *testing.T) (*OS, func()) {
 	dir, err := os.MkdirTemp("", "incus-sys-os-test-")
 	require.NoError(t, err)
 	require.NoError(t, SetupTestCerts(dir))
-
+	incusDir := os.Getenv("INCUS_DIR")
+	require.NoError(t, os.Setenv("INCUS_DIR", dir))
 	cleanup := func() {
 		require.NoError(t, os.RemoveAll(dir))
+		if incusDir == "" {
+			require.NoError(t, os.Unsetenv("INCUS_DIR"))
+		} else {
+			require.NoError(t, os.Setenv("INCUS_DIR", incusDir))
+		}
 	}
 
 	testOS := &OS{
