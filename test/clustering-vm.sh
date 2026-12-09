@@ -442,6 +442,7 @@ if section_enabled moves; then
     log "Live migrate the local storage VM"
     incus storage volume create "${REMOTE}:shared" vol5 --type=block size=64MiB
     incus config device add "${REMOTE}:v1" vol5 disk pool=shared source=vol5 dependent=true
+    wait_disks "${REMOTE}:v1" scsi-0QEMU_QEMU_HARDDISK_incus_vol5
     incus move "${REMOTE}:v1" "${REMOTE}:v1" --target "$(member 2)"
     check_vm v1 "$(member 2)"
     check_following_volume "$(member 2)"
@@ -455,10 +456,20 @@ if section_enabled moves; then
     incus storage volume list "${REMOTE}:local" --format csv --columns nL | grep -Fx "vol5,$(member 1)"
 
     log "Live move the local dependent disk of the local storage VM to shared storage"
+    # Data zeroed after a snapshot has to stay zero once both land as qcow2 layers.
+    disk="/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol5"
+    wait_disks "${REMOTE}:v1" scsi-0QEMU_QEMU_HARDDISK_incus_vol5
+    incus exec "${REMOTE}:v1" -- sh -c "echo kept | dd of=${disk} bs=1M seek=1 conv=sync oflag=direct status=none"
+    incus exec "${REMOTE}:v1" -- sh -c "echo zeroed | dd of=${disk} bs=1M seek=2 conv=sync oflag=direct status=none"
+    incus snapshot create "${REMOTE}:v1" layers
+    incus exec "${REMOTE}:v1" -- dd if=/dev/zero of="${disk}" bs=1M seek=2 count=1 oflag=direct status=none
     incus move "${REMOTE}:v1" "${REMOTE}:v1" --target "$(member 2)" -d vol5,pool=shared
     check_vm v1 "$(member 2)"
     check_following_volume "$(member 2)"
     [ "$(incus config device get "${REMOTE}:v1" vol5 pool)" = "shared" ]
+    incus exec "${REMOTE}:v1" -- dd if="${disk}" bs=1M skip=1 count=1 iflag=direct status=none | head -n 1 | grep -Fx kept
+    [ -z "$(incus exec "${REMOTE}:v1" -- sh -c "dd if=${disk} bs=1M skip=2 count=1 iflag=direct status=none | tr -d '\0'")" ]
+    incus snapshot delete "${REMOTE}:v1" layers
     wait_locked "$(member 1)" custom_default_vol5.block
     incus move "${REMOTE}:v1" "${REMOTE}:v1" --target "$(member 1)"
     check_vm v1 "$(member 1)"
