@@ -111,16 +111,22 @@ func (c *cmdExec) run(cmd *cobra.Command, args []string) error {
 	command := parsed[2].StringList
 
 	// Aliases use @LOGIN@ for a login shell, which depends on the guest OS.
-	if os.Getenv("INCUS_ALIASES") == "1" && slices.Equal(command, []string{"@LOGIN@"}) {
-		inst, _, err := d.GetInstance(instanceName)
-		if err != nil {
-			return err
-		}
+	if os.Getenv("INCUS_ALIASES") == "1" {
+		if slices.Equal(command, []string{"@LOGIN@"}) {
+			inst, _, err := d.GetInstance(instanceName)
+			if err != nil {
+				return err
+			}
 
-		if strings.EqualFold(inst.ExpandedConfig["image.os"], "windows") {
-			command = []string{"cmd.exe"}
-		} else {
-			command = []string{"su", "-l"}
+			if strings.EqualFold(inst.ExpandedConfig["image.os"], "windows") {
+				command = []string{"cmd.exe"}
+			} else {
+				command = []string{"su", "-l"}
+			}
+		}
+		l := len(command)
+		if l > 2 && command[l-1] == "@LOGIN@" && command[l-2] == "--" {
+			command = command[0 : l-2]
 		}
 	}
 
