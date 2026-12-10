@@ -204,7 +204,9 @@ update-schema:
 # doc: Update API schema
 update-api:
 ifeq "$(INCUS_OFFLINE)" ""
+ifeq ($(shell command -v swagger 2>/dev/null),)
 	(cd / ; $(GO) install -v -x github.com/go-swagger/go-swagger/cmd/swagger@master)
+endif
 endif
 	swagger generate spec -o doc/rest-api.yaml -w ./cmd/incusd -m
 
@@ -291,12 +293,16 @@ doc-woke: woke-install
 # doc: Run the test suite
 check: default
 ifeq "$(INCUS_OFFLINE)" ""
-	(cd / ; $(GO) install -v -x github.com/rogpeppe/godeps@latest)
-	(cd / ; $(GO) install -v -x github.com/tsenart/deadcode@latest)
-	(cd / ; $(GO) install -v -x golang.org/x/lint/golint@latest)
+	(cd / ; command -v godeps >/dev/null || $(GO) install -v -x github.com/rogpeppe/godeps@latest)
+	(cd / ; command -v deadcode >/dev/null || $(GO) install -v -x github.com/tsenart/deadcode@latest)
+	(cd / ; command -v golint >/dev/null || $(GO) install -v -x golang.org/x/lint/golint@latest)
 endif
 	CGO_LDFLAGS_ALLOW="$(CGO_LDFLAGS_ALLOW)" $(GO) test -v -tags "$(TAG_SQLITE3)" $(DEBUG) ./...
-	cd test && ./main.sh
+	@if [ "$$(id -u)" = "0" ]; then \
+		cd test && ./main.sh; \
+	else \
+		echo "Skipping test/main.sh (requires root)"; \
+	fi
 
 .PHONY: static-analysis
 # doc: Run static analysis
