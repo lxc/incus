@@ -80,6 +80,10 @@ func TestExpandAliases(t *testing.T) {
 			expected: []string{"incus", "exec", "c1", "--", "@LOGIN@"},
 		},
 		{
+			input:    []string{"incus", "shell", "c1", "--", "ls", "/"},
+			expected: []string{"incus", "exec", "c1", "--", "ls", "/", "--", "@LOGIN@"},
+		},
+		{
 			input:     []string{"incus", "fizz", "c1"},
 			expectErr: true,
 		},
