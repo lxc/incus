@@ -138,6 +138,7 @@ Incant
 incrementing
 Incus
 Incus'
+IncusOS
 InfiniBand
 InfluxDB
 init
