@@ -111,10 +111,6 @@ func TestValidateConfig(t *testing.T) {
 }
 
 func TestConvertNetworkConfig(t *testing.T) {
-	if os.Getuid() != 0 {
-		t.Skip()
-	}
-
 	tests := []struct {
 		name            string
 		config          []string
@@ -208,18 +204,10 @@ func TestConvertNetworkConfig(t *testing.T) {
 	lxcPath, err := os.MkdirTemp("", "lxc-to-incus-test-")
 	require.NoError(t, err)
 	defer func() { _ = os.RemoveAll(lxcPath) }()
-
 	for i, tt := range tests {
 		log.Printf("Running test #%d: %s", i, tt.name)
 
 		c, err := liblxc.NewContainer("c1", lxcPath)
-		require.NoError(t, err)
-
-		err = c.Create(liblxc.TemplateOptions{Template: "busybox"})
-		require.NoError(t, err)
-
-		// In case the system uses a lxc.conf file
-		err = c.ClearConfigItem("lxc.net.0")
 		require.NoError(t, err)
 
 		for _, conf := range tt.config {
@@ -237,13 +225,6 @@ func TestConvertNetworkConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.expectedDevices, devices)
 		}
-
-		err = c.Destroy()
-		if err != nil && strings.Contains(err.Error(), string(liblxc.ErrNotDefined)) {
-			continue
-		}
-
-		require.NoError(t, err)
 	}
 }
 
