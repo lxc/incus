@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +30,8 @@ var (
 
 type cmdAgent struct {
 	global *cmdGlobal
+
+	flagApplyTemplates bool
 }
 
 func (c *cmdAgent) command() *cobra.Command {
@@ -41,6 +46,7 @@ func (c *cmdAgent) command() *cobra.Command {
   into the virtual machine.
 `
 	cmd.RunE = c.run
+	cmd.Flags().BoolVar(&c.flagApplyTemplates, "apply-templates", false, "Apply the instance templates and exit")
 
 	return cmd
 }
@@ -59,74 +65,19 @@ func (c *cmdAgent) run(cmd *cobra.Command, args []string) error {
 	logger.Info("Starting")
 	defer logger.Info("Stopped")
 
-	// Apply the templated files.
-	files, err := templatesApply("files/")
+	err = c.applyTemplates()
 	if err != nil {
 		return err
 	}
 
-	// Sync the hostname.
-	if util.PathExists("/proc/sys/kernel/hostname") && slices.Contains(files, "/etc/hostname") {
-		// Open the two files.
-		src, err := os.Open("/etc/hostname")
-		if err != nil {
+	// Leave nothing for the daemon to apply again once it starts.
+	if c.flagApplyTemplates {
+		err = os.Remove("files/metadata.yaml")
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 
-		dst, err := os.Create("/proc/sys/kernel/hostname")
-		if err != nil {
-			return err
-		}
-
-		// Copy the data.
-		_, err = util.SafeCopy(dst, src)
-		if err != nil {
-			return err
-		}
-
-		// Close the files.
-		_ = src.Close()
-		err = dst.Close()
-		if err != nil {
-			return err
-		}
-	} else if util.PathExists("/etc/rc.conf.d/hostname") && slices.Contains(files, "/etc/rc.conf.d/hostname") {
-		// Set the hostname.
-		_, err := subprocess.RunCommand("service", "hostname", "restart")
-		if err != nil {
-			return err
-		}
-	}
-
-	// Run cloud-init.
-	if util.PathExists("/etc/cloud") && slices.Contains(files, "/var/lib/cloud/seed/nocloud-net/meta-data") {
-		logger.Info("Seeding cloud-init")
-
-		cloudInitPath := "/run/cloud-init"
-		if util.PathExists(cloudInitPath) {
-			logger.Info(fmt.Sprintf("Removing %q", cloudInitPath))
-			err = os.RemoveAll(cloudInitPath)
-			if err != nil {
-				return err
-			}
-		}
-
-		// Tell the host the templates were applied as we won't get to report a normal start.
-		for range 10 {
-			if util.PathExists(osVioSerialPath) {
-				break
-			}
-
-			time.Sleep(500 * time.Millisecond)
-		}
-
-		_ = c.writeStatus("TEMPLATED")
-
-		logger.Info("Rebooting")
-		_, _ = subprocess.RunCommand("reboot")
-
-		// Wait up to 5min for the reboot to actually happen, if it doesn't, then move on to allowing connections.
-		time.Sleep(300 * time.Second)
+		return nil
 	}
 
 	osReconfigureNetworkInterfaces()
@@ -269,6 +220,109 @@ func (c *cmdAgent) startStatusNotifier(ctx context.Context, chConnected <-chan s
 	})
 
 	return cancel
+}
+
+// applyTemplates applies the instance templates, syncs the hostname and seeds cloud-init.
+func (c *cmdAgent) applyTemplates() error {
+	// Apply the templated files.
+	files, err := templatesApply("files/")
+	if err != nil {
+		return err
+	}
+
+	// Sync the hostname.
+	if util.PathExists("/proc/sys/kernel/hostname") && slices.Contains(files, "/etc/hostname") {
+		// Open the two files.
+		src, err := os.Open("/etc/hostname")
+		if err != nil {
+			return err
+		}
+
+		dst, err := os.Create("/proc/sys/kernel/hostname")
+		if err != nil {
+			return err
+		}
+
+		// Copy the data.
+		_, err = util.SafeCopy(dst, src)
+		if err != nil {
+			return err
+		}
+
+		// Close the files.
+		_ = src.Close()
+		err = dst.Close()
+		if err != nil {
+			return err
+		}
+	} else if util.PathExists("/etc/rc.conf.d/hostname") && slices.Contains(files, "/etc/rc.conf.d/hostname") {
+		// Set the hostname.
+		_, err := subprocess.RunCommand("service", "hostname", "restart")
+		if err != nil {
+			return err
+		}
+	}
+
+	// Run cloud-init.
+	cloudInitSeeded := util.PathExists("/etc/cloud") && slices.Contains(files, "/var/lib/cloud/seed/nocloud-net/meta-data")
+	if cloudInitSeeded && cloudInitOrdered("/") {
+		logger.Info("Seeded cloud-init ahead of its local stage, no reboot needed")
+	} else if cloudInitSeeded {
+		logger.Info("Seeding cloud-init")
+
+		cloudInitPath := "/run/cloud-init"
+		if util.PathExists(cloudInitPath) {
+			logger.Info(fmt.Sprintf("Removing %q", cloudInitPath))
+			err = os.RemoveAll(cloudInitPath)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Tell the host the templates were applied as we won't get to report a normal start.
+		for range 10 {
+			if util.PathExists(osVioSerialPath) {
+				break
+			}
+
+			time.Sleep(500 * time.Millisecond)
+		}
+
+		_ = c.writeStatus("TEMPLATED")
+
+		logger.Info("Rebooting")
+		_, _ = subprocess.RunCommand("reboot")
+
+		// Wait up to 5min for the reboot to actually happen, if it doesn't, then move on to allowing connections.
+		time.Sleep(300 * time.Second)
+	}
+
+	return nil
+}
+
+// cloudInitOrdered returns whether cloud-init will pick up the seed on this boot without a reboot.
+func cloudInitOrdered(root string) bool {
+	// The image asserts that the agent runs ahead of cloud-init's local stage.
+	if !util.PathExists(filepath.Join(root, "usr/lib/incus/agent-cloud-init-ordered")) {
+		return false
+	}
+
+	// cloud-init already picked a datasource on this boot.
+	if util.PathExists(filepath.Join(root, "run/cloud-init/instance-data.json")) {
+		return false
+	}
+
+	// The systemd generator disabled cloud-init for this boot.
+	if util.PathExists(filepath.Join(root, "run/cloud-init/disabled")) {
+		return false
+	}
+
+	// Some generator versions only leave the enabled marker, so under systemd require it too.
+	if util.PathExists(filepath.Join(root, "run/systemd/system")) && !util.PathExists(filepath.Join(root, "run/cloud-init/enabled")) {
+		return false
+	}
+
+	return true
 }
 
 // writeStatus writes a status code to the vserial ring buffer used to detect agent status on host.
