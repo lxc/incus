@@ -122,7 +122,7 @@ func TestRecursivePullPlantedSymlink(t *testing.T) {
 
 	// Pull the root's content into the target, as "incus file pull -r" does.
 	rootInfo := fakeFileInfo{name: "/", mode: os.ModeDir | 0o755}
-	err = sftpRecursivePullFile(client, rootInfo, "/", "/", target, true, false, false, false)
+	err = sftpRecursivePullFile(client, &pullHandlerLocal{}, rootInfo, "/", "/", target, true, false, false, false)
 	require.NoError(t, err)
 
 	// A vulnerable client follows the planted symlink and overwrites the file outside the target.

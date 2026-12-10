@@ -179,3 +179,53 @@ func (p *pushable) statFile(path string) (os.FileInfo, string, error) {
 
 	return srcLstat, absPath, nil
 }
+
+type pullHandler interface {
+	chmod(string, os.FileMode) error
+	isLocal() bool
+	lstat(string) (os.FileInfo, error)
+	mkdir(string, os.FileMode) error
+	mkdirAll(string, os.FileMode) error
+	open(string, os.FileMode) (*os.File, error)
+	remove(string) error
+	stat(string) (os.FileInfo, error)
+	symlink(string, string) error
+}
+
+type pullHandlerLocal struct{}
+
+func (h *pullHandlerLocal) chmod(path string, perm os.FileMode) error {
+	return os.Chmod(path, perm)
+}
+
+func (h *pullHandlerLocal) isLocal() bool {
+	return true
+}
+
+func (h *pullHandlerLocal) lstat(path string) (os.FileInfo, error) {
+	return os.Lstat(path)
+}
+
+func (h *pullHandlerLocal) mkdir(path string, perm os.FileMode) error {
+	return os.Mkdir(path, perm)
+}
+
+func (h *pullHandlerLocal) mkdirAll(path string, perm os.FileMode) error {
+	return os.MkdirAll(path, perm)
+}
+
+func (h *pullHandlerLocal) open(path string, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+}
+
+func (h *pullHandlerLocal) remove(path string) error {
+	return os.Remove(path)
+}
+
+func (h *pullHandlerLocal) stat(path string) (os.FileInfo, error) {
+	return os.Stat(path)
+}
+
+func (h *pullHandlerLocal) symlink(oldPath string, newPath string) error {
+	return os.Symlink(oldPath, newPath)
+}
