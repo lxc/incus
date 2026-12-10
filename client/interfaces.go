@@ -651,6 +651,9 @@ type InstanceBackupArgs struct {
 
 	// Device overrides.
 	Devices []string
+
+	// Reset the instance volatile keys (volatile.uuid, MAC addresses, ...) like an instance copy.
+	Copy bool
 }
 
 // The InstanceCopyArgs struct is used to pass additional options during instance copy.

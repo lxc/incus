@@ -423,7 +423,15 @@ test_backup_import_with_project() {
     incus delete --force c2
 
     incus import "${INCUS_DIR}/c2.tar.gz"
-    incus import "${INCUS_DIR}/c2.tar.gz" c3 -c user.foo= -c user.bar=baz -d root,user.foo= -d root,user.bar=baz
+
+    # A second import needs a new identity.
+    ! incus import "${INCUS_DIR}/c2.tar.gz" c3 || false
+    ! incus import "${INCUS_DIR}/c2.tar.gz" c3 --copy -c volatile.uuid= || false
+    incus import "${INCUS_DIR}/c2.tar.gz" c3 --copy -c user.foo= -c user.bar=baz -d root,user.foo= -d root,user.bar=baz
+    [ "$(incus config get c3 volatile.uuid)" != "$(incus config get c2 volatile.uuid)" ]
+    [ "$(incus config get c3 volatile.cloud-init.instance-id)" != "$(incus config get c2 volatile.cloud-init.instance-id)" ]
+    [ "$(incus config get c3 volatile.apply_template)" = "copy" ]
+    [ "$(incus query "/1.0/instances/c3/snapshots/snap0?project=${project}" | jq -r '.config["volatile.uuid"]')" = "$(incus config get c3 volatile.uuid)" ]
     incus info c2 | grep snap0
     incus info c3 | grep snap0
 
@@ -452,8 +460,8 @@ test_backup_import_with_project() {
 
     if [ "$#" -ne 0 ]; then
         # Import into different project (before deleting earlier import).
-        incus import "${INCUS_DIR}/c2.tar.gz" --project "$project-b"
-        incus import "${INCUS_DIR}/c2.tar.gz" --project "$project-b" c3
+        incus import "${INCUS_DIR}/c2.tar.gz" --project "$project-b" --copy
+        incus import "${INCUS_DIR}/c2.tar.gz" --project "$project-b" c3 --copy
         incus info c2 --project "$project-b" | grep snap0
         incus info c3 --project "$project-b" | grep snap0
         incus start c2 --project "$project-b"
@@ -476,7 +484,7 @@ test_backup_import_with_project() {
 
     if [ "$incus_backend" = "btrfs" ] || [ "$incus_backend" = "zfs" ]; then
         incus import "${INCUS_DIR}/c2-optimized.tar.gz"
-        incus import "${INCUS_DIR}/c2-optimized.tar.gz" c3
+        incus import "${INCUS_DIR}/c2-optimized.tar.gz" c3 --copy
         incus info c2 | grep snap0
         incus info c3 | grep snap0
         incus start c2

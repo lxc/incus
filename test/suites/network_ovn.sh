@@ -217,7 +217,9 @@ test_network_ovn_basic() {
     # A second record of the same instance, as made by near-live migration, leaves its port alone.
     U3_PORT="$(ovn-nbctl --bare --column=name list logical_switch_port | grep -F "$(incus config get u3 volatile.uuid)-eth0")"
     incus export u3 "${TEST_DIR}/u3.tar.gz"
-    incus import "${TEST_DIR}/u3.tar.gz" u3-copy
+    incus import "${TEST_DIR}/u3.tar.gz" u3-copy --copy
+    # Imports refuse a used volatile.uuid, so share it the way the near-live temp copy does.
+    incus admin sql global "UPDATE instances_config SET value = '$(incus config get u3 volatile.uuid)' WHERE key = 'volatile.uuid' AND instance_id = (SELECT id FROM instances WHERE name = 'u3-copy')"
     rm "${TEST_DIR}/u3.tar.gz"
     ovn-nbctl get logical_switch_port "${U3_PORT}" enabled | grep -xF true
     incus delete u3-copy
