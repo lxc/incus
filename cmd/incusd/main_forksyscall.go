@@ -677,8 +677,29 @@ static void sched_setscheduler_emulate(void)
 	if (!incus_cap_is_set(caps, CAP_SYS_NICE, CAP_EFFECTIVE))
 		_exit(EXIT_FAILURE);
 
-	if (switch_pidns && !change_namespaces(pidfd, ns_fd, CLONE_NEWPID))
-		_exit(EXIT_FAILURE);
+	if (switch_pidns) {
+		pid_t pid_child;
+
+		if (!change_namespaces(pidfd, ns_fd, CLONE_NEWPID))
+			_exit(EXIT_FAILURE);
+
+		// Only a child gets to run in the PID namespace we attached to.
+		pid_child = fork();
+		if (pid_child < 0)
+			_exit(EXIT_FAILURE);
+
+		if (pid_child == 0) {
+			if (sched_setscheduler(pid_target, policy, &param))
+				_exit(EXIT_FAILURE);
+
+			_exit(EXIT_SUCCESS);
+		}
+
+		if (wait_for_pid(pid_child) != 0)
+			_exit(EXIT_FAILURE);
+
+		return;
+	}
 
 	if (sched_setscheduler(pid_target, policy, &param))
 		_exit(EXIT_FAILURE);
