@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kballard/go-shellquote"
+
 	"github.com/lxc/incus/v6/internal/server/project"
 	"github.com/lxc/incus/v6/shared/logger"
 	"github.com/lxc/incus/v6/shared/revert"
@@ -1325,11 +1327,17 @@ func (d Xtables) iptablesClear(ipVersion uint, comments []string, fromTables ...
 				}
 
 				// Remove the entry.
-				fields := strings.Fields(line)
+				var fields []string
+
+				fields, err = shellquote.Split(line)
+				if err != nil || len(fields) == 0 {
+					return fmt.Errorf("Failed to parse IPv%d rule %q", ipVersion, line)
+				}
+
 				fields[0] = "-D"
 
 				args = append(baseArgs, fields...)
-				_, err = subprocess.TryRunCommand("sh", "-c", fmt.Sprintf("%s %s", cmd, strings.Join(args, " ")))
+				_, err = subprocess.TryRunCommand(cmd, args...)
 				if err != nil {
 					return err
 				}
