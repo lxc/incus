@@ -716,7 +716,17 @@ func (d *qemu) getMonitorEventHandler() func(event string, data map[string]any) 
 					break
 				}
 
-				if !d.needsFullRestart() {
+				// The agent may have applied the templates right before this reset, before its status was processed.
+				templated := monitor.AgentTemplated()
+				if templated && d.localConfig["volatile.apply_template"] != "" {
+					// The full restart below must not render the templates again.
+					err = d.VolatileSet(map[string]string{"volatile.apply_template": ""})
+					if err != nil {
+						d.logger.Error("Failed recording template application", logger.Ctx{"err": err})
+					}
+				}
+
+				if !templated && !d.needsFullRestart() {
 					// If a quick restart is possible, let QEMU handle it.
 					d.state.Events.SendLifecycle(d.project.Name, lifecycle.InstanceRestarted.Event(d, nil))
 

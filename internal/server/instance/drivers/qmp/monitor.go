@@ -77,7 +77,9 @@ type Monitor struct {
 	qmp  *qemuMachineProtocol
 
 	agentStarted   bool
+	agentStatus    string
 	agentStartedMu sync.Mutex
+	bufferMu       sync.Mutex
 	disconnected   bool
 	chDisconnect   chan struct{}
 	eventHandler   func(name string, data map[string]any)
@@ -105,48 +107,64 @@ type TransactionAction struct {
 	Data map[string]any `json:"data"`
 }
 
-// start handles the background goroutines for event handling and monitoring the ringbuffer.
-func (m *Monitor) start() error {
-	// Ringbuffer monitoring function.
-	checkBuffer := func() {
-		// Prepare the response.
-		var resp struct {
-			Return string `json:"return"`
-		}
+// checkBuffer reads the agent status ringbuffer and processes its last entry.
+func (m *Monitor) checkBuffer() {
+	// Reads consume the buffer, so serialize them to keep the last status from being lost to a concurrent read.
+	m.bufferMu.Lock()
+	defer m.bufferMu.Unlock()
 
-		// Read the ringbuffer.
-		args := map[string]any{
-			"device": m.serialCharDev,
-			"size":   RingbufSize,
-			"format": "utf8",
-		}
+	// Prepare the response.
+	var resp struct {
+		Return string `json:"return"`
+	}
 
-		err := m.Run("ringbuf-read", args, &resp)
-		if err != nil {
-			return
-		}
+	// Read the ringbuffer.
+	args := map[string]any{
+		"device": m.serialCharDev,
+		"size":   RingbufSize,
+		"format": "utf8",
+	}
 
-		// Extract the last entry.
-		entries := strings.Split(resp.Return, "\n")
-		if len(entries) > 1 {
-			status := strings.TrimSuffix(entries[len(entries)-2], "\r")
-			var instanceState *api.InstanceState
-			if len(entries) > 2 {
-				var s api.InstanceState
-				err := json.Unmarshal([]byte(status), &s)
+	err := m.Run("ringbuf-read", args, &resp)
+	if err != nil {
+		return
+	}
 
-				if err == nil && s.Pid == 1 {
-					instanceState = &s
-				}
+	status, instanceState, ok := parseAgentStatus(resp.Return)
+	if ok {
+		m.SetInstanceState(instanceState)
+		m.processAgentStatus(status)
+	}
+}
 
-				status = strings.TrimSuffix(entries[len(entries)-3], "\r")
+// parseAgentStatus returns the last status in the agent ringbuffer data, along with any VM state written after it.
+func parseAgentStatus(data string) (string, *api.InstanceState, bool) {
+	entries := strings.Split(data, "\n")
+	if len(entries) < 2 {
+		return "", nil, false
+	}
+
+	status := strings.TrimSuffix(entries[len(entries)-2], "\r")
+	var instanceState *api.InstanceState
+	if len(entries) > 2 {
+		var s api.InstanceState
+		err := json.Unmarshal([]byte(status), &s)
+
+		// The state is written after the status, so only then is the status one entry earlier.
+		if err == nil {
+			if s.Pid == 1 {
+				instanceState = &s
 			}
 
-			m.SetInstanceState(instanceState)
-			m.processAgentStatus(status)
+			status = strings.TrimSuffix(entries[len(entries)-3], "\r")
 		}
 	}
 
+	return status, instanceState, true
+}
+
+// start handles the background goroutines for event handling and monitoring the ringbuffer.
+func (m *Monitor) start() error {
 	// Start event monitoring go routine.
 	chEvents, err := m.qmp.getEvents(context.Background())
 	if err != nil {
@@ -158,7 +176,7 @@ func (m *Monitor) start() error {
 		defer logger.Debug("QMP monitor stopped", logger.Ctx{"path": m.path})
 
 		// Initial read from the ringbuffer.
-		go checkBuffer()
+		go m.checkBuffer()
 
 		for {
 			// Wait for an event, disconnection or timeout.
@@ -222,10 +240,10 @@ func (m *Monitor) start() error {
 				}
 
 				// Check if the ringbuffer was updated (non-blocking).
-				go checkBuffer()
+				go m.checkBuffer()
 			case <-time.After(10 * time.Second):
 				// Check if the ringbuffer was updated (non-blocking).
-				go checkBuffer()
+				go m.checkBuffer()
 
 				continue
 			}
@@ -241,6 +259,7 @@ func (m *Monitor) processAgentStatus(status string) {
 	defer m.agentStartedMu.Unlock()
 
 	handler := m.getEventHandler()
+	m.agentStatus = status
 
 	switch status {
 	case "STARTED":
@@ -260,6 +279,16 @@ func (m *Monitor) processAgentStatus(status string) {
 			go handler(EventAgentTemplated, nil)
 		}
 	}
+}
+
+// AgentTemplated reads the ringbuffer and returns whether the agent last reported applying the templates ahead of a reboot.
+func (m *Monitor) AgentTemplated() bool {
+	m.checkBuffer()
+
+	m.agentStartedMu.Lock()
+	defer m.agentStartedMu.Unlock()
+
+	return m.agentStatus == "TEMPLATED"
 }
 
 // ping is used to validate if the QMP socket is still active.

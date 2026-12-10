@@ -303,3 +303,24 @@ func mockMonitorServer(t *testing.T, eg *errgroup.Group, qmp *qemuMachineProtoco
 		_ = l.Close()
 	})
 }
+
+func TestParseAgentStatus(t *testing.T) {
+	tests := []struct {
+		data   string
+		status string
+		state  bool
+	}{
+		{"", "", false},
+		{"STARTED\n", "STARTED", false},
+		{"STARTED\nTEMPLATED\n", "TEMPLATED", false},
+		{"STARTED\n{\"pid\":1}\n", "STARTED", true},
+		{"STOPPED\r\n", "STOPPED", false},
+	}
+
+	for _, test := range tests {
+		status, state, _ := parseAgentStatus(test.data)
+		if status != test.status || (state != nil) != test.state {
+			t.Errorf("parseAgentStatus(%q) = %q, %v, expected %q, %v", test.data, status, state != nil, test.status, test.state)
+		}
+	}
+}
