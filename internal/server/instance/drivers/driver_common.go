@@ -883,13 +883,53 @@ func (d *common) checkSnapshotChange(instName string) error {
 	return nil
 }
 
-// snapshot handles the common part of the snapshotting process.
-func (d *common) snapshotCommon(inst instance.Instance, name string, expiry time.Time, stateful bool) error {
-	err := d.checkSnapshotChange(inst.Name())
+// snapshotLockName returns the name of the lock held while an instance snapshot is being created.
+func snapshotLockName(projectName string, instName string) string {
+	return fmt.Sprintf("instance_snapshot_%s", project.Instance(projectName, instName))
+}
+
+// SnapshotWait waits for an ongoing snapshot of the instance to complete.
+// Only callers holding the migrate operation lock keep new snapshots from starting.
+func SnapshotWait(ctx context.Context, projectName string, instName string) error {
+	unlock, err := locking.Lock(ctx, snapshotLockName(projectName, instName))
 	if err != nil {
-		return err
+		return fmt.Errorf("Failed waiting for an ongoing snapshot of instance %q: %w", instName, err)
 	}
 
+	unlock()
+
+	return nil
+}
+
+// migrateSnapshotWait waits for an ongoing snapshot, staying well within the handshake timeout of the target.
+func (d *common) migrateSnapshotWait() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	return SnapshotWait(ctx, d.project.Name, d.name)
+}
+
+// snapshotLock takes the snapshot lock of the instance, failing if it's being moved.
+func (d *common) snapshotLock() (locking.UnlockFunc, error) {
+	// Taken ahead of the move check so that a move starting after it waits for us.
+	unlock, err := locking.Lock(context.TODO(), snapshotLockName(d.project.Name, d.name))
+	if err != nil {
+		return nil, err
+	}
+
+	err = d.checkSnapshotChange(d.name)
+	if err != nil {
+		unlock()
+
+		return nil, err
+	}
+
+	return unlock, nil
+}
+
+// snapshot handles the common part of the snapshotting process.
+// Callers must hold the snapshot lock.
+func (d *common) snapshotCommon(inst instance.Instance, name string, expiry time.Time, stateful bool) error {
 	reverter := revert.New()
 	defer reverter.Fail()
 

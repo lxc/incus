@@ -4355,6 +4355,14 @@ func (d *lxc) snapshot(name string, expiry time.Time, stateful bool) error {
 		return errors.New("Stateful snapshots require that the instance has migration.stateful be set to true")
 	}
 
+	// Hold off moves until the snapshot is complete, state included.
+	unlock, err := d.snapshotLock()
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
 	// Deal with state.
 	if stateful {
 		// Quick checks.
@@ -4362,7 +4370,7 @@ func (d *lxc) snapshot(name string, expiry time.Time, stateful bool) error {
 			return errors.New("Unable to create a stateful snapshot. The instance isn't running")
 		}
 
-		_, err := exec.LookPath("criu")
+		_, err = exec.LookPath("criu")
 		if err != nil {
 			return errors.New("Unable to create a stateful snapshot. CRIU isn't installed")
 		}
@@ -6352,6 +6360,13 @@ func (d *lxc) MigrateSend(args instance.MigrateSendArgs) error {
 
 	op, err := operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionMigrate, nil, false, true)
 	if err != nil {
+		return err
+	}
+
+	// Let an ongoing snapshot finish first.
+	err = d.migrateSnapshotWait()
+	if err != nil {
+		op.Done(err)
 		return err
 	}
 

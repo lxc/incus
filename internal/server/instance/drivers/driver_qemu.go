@@ -8268,8 +8268,15 @@ func (d *qemu) IsPrivileged() bool {
 
 // snapshot creates a snapshot of the instance.
 func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
-	var err error
 	var monitor *qmp.Monitor
+
+	// Hold off moves until the snapshot is complete, state included.
+	unlock, err := d.snapshotLock()
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
 
 	// Deal with state.
 	if stateful {
@@ -10175,6 +10182,13 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 
 	op, err := operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionMigrate, nil, false, true)
 	if err != nil {
+		return err
+	}
+
+	// Let an ongoing snapshot finish first.
+	err = d.migrateSnapshotWait()
+	if err != nil {
+		op.Done(err)
 		return err
 	}
 
