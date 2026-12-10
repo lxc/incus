@@ -612,6 +612,7 @@ var APIExtensions = []string{
 	"kernel_boot",
 	"storage_volume_backup_import",
 	"storage_volume_snapshot_state",
+	"projects_restricted_migrations_servers",
 }
 
 // APIExtensionsCount returns the number of available API extensions.

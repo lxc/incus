@@ -770,7 +770,7 @@ func snapshotPost(s *state.State, r *http.Request, snapInst instance.Instance) r
 
 		if req.Target != nil {
 			err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-				return project.AllowMigrationTarget(tx, snapInst.Project().Name)
+				return project.AllowMigrationTarget(tx, snapInst.Project().Name, req.Target.Operation)
 			})
 			if err != nil {
 				return response.SmartError(err)
