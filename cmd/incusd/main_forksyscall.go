@@ -384,6 +384,7 @@ static void setxattr_emulate(void)
 	int whiteout;
 	void *data;
 	size_t size;
+	struct stat st;
 
 	pid = atoi(advance_arg(true));
 	pidfd = atoi(advance_arg(true));
@@ -412,9 +413,15 @@ static void setxattr_emulate(void)
 		_exit(EXIT_FAILURE);
 	}
 
-	target_fd = open(target, O_RDONLY | O_CLOEXEC);
+	// Never wait on the target (FIFO or device).
+	target_fd = open(target, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
 	if (target_fd < 0) {
 		fprintf(stderr, "%d", errno);
+		_exit(EXIT_FAILURE);
+	}
+
+	if (fstat(target_fd, &st) || (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))) {
+		fprintf(stderr, "%d", EPERM);
 		_exit(EXIT_FAILURE);
 	}
 
