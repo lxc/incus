@@ -587,7 +587,7 @@ func (c *cmdStorageVolumeFileEdit) run(cmd *cobra.Command, args []string) error 
 
 	// Extract current value
 	defer logger.WarnOnError(func() error { return os.Remove(fname) }, "Failed to remove temporary file")
-	err = c.filePull.pull(parsed[0], parsed[1], fname)
+	err = c.filePull.pull(&pullHandlerLocal{}, parsed[0], parsed[1], fname)
 	if err != nil {
 		return err
 	}
@@ -652,7 +652,7 @@ incus storage volume file pull local v1/etc/hosts -
 }
 
 // pull runs the post-parsing command logic.
-func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Parsed, target string) error {
+func (c *cmdStorageVolumeFilePull) pull(handler pullHandler, parsedPool *u.Parsed, parsedPath *u.Parsed, target string) error {
 	d := parsedPool.RemoteServer
 	poolName := parsedPool.RemoteObject.String
 	volName := parsedPath.List[0].String
@@ -660,7 +660,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 
 	targetIsDir := strings.HasSuffix(target, "/")
 	targetExists := true
-	targetInfo, err := os.Stat(target)
+	targetInfo, err := handler.stat(target)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -683,12 +683,12 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 	if targetExists {
 		targetIsDir = targetInfo.IsDir()
 	} else if targetIsDir {
-		err := os.MkdirAll(target, DirMode)
+		err := handler.mkdirAll(target, DirMode)
 		if err != nil {
 			return err
 		}
 	} else if c.storageVolumeFile.flagMkdir {
-		err := os.MkdirAll(filepath.Dir(target), DirMode)
+		err := handler.mkdirAll(filepath.Dir(target), DirMode)
 		if err != nil {
 			return err
 		}
@@ -709,7 +709,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 
 	// Recursively copy directories.
 	if srcInfo.IsDir() {
-		return sftpRecursivePullFile(sftpConn, srcInfo, fPath, normalizedPath, target, c.global.flagQuiet, c.puller.flagArchive, c.puller.flagDereference, util.PathExists(target))
+		return sftpRecursivePullFile(sftpConn, handler, srcInfo, fPath, normalizedPath, target, c.global.flagQuiet, c.puller.flagArchive, c.puller.flagDereference, util.PathExists(target))
 	}
 
 	var targetPath string
@@ -724,7 +724,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 	var f *os.File
 	var linkName string
 
-	if isStdout(targetPath) {
+	if handler.isLocal() && isStdout(targetPath) {
 		f = os.Stdout
 	} else if targetIsLink {
 		linkName, err = sftpConn.ReadLink(normalizedPath)
@@ -733,7 +733,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 		}
 	} else {
 		// New files get the source permissions (masked by the umask), existing ones keep theirs.
-		f, err = os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, srcInfo.Mode().Perm())
+		f, err = handler.open(targetPath, srcInfo.Mode().Perm())
 		if err != nil {
 			return err
 		}
@@ -764,7 +764,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 	}
 
 	if targetIsLink {
-		err = os.Symlink(linkName, targetPath)
+		err = handler.symlink(linkName, targetPath)
 		if err != nil {
 			progress.Done("")
 			return err
@@ -784,8 +784,8 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 		}
 	}
 
-	if c.puller.flagArchive && !isStdout(targetPath) {
-		sftpSetLocalAttrs(targetPath, srcInfo)
+	if c.puller.flagArchive && (!handler.isLocal() || !isStdout(targetPath)) {
+		sftpSetLocalAttrs(handler, targetPath, srcInfo)
 	}
 
 	progress.Done("")
@@ -798,7 +798,7 @@ func (c *cmdStorageVolumeFilePull) run(cmd *cobra.Command, args []string) error 
 		return err
 	}
 
-	return c.pull(parsed[0], parsed[1], parsed[2].String)
+	return c.pull(&pullHandlerLocal{}, parsed[0], parsed[1], parsed[2].String)
 }
 
 // Push.
