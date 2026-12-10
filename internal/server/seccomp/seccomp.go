@@ -1784,15 +1784,15 @@ func (srv *Server) HandleSchedSetschedulerSyscall(c Instance, siov *Iovec) int {
 		args.switchPidns = 1
 	}
 
+	// int policy
+	args.policy = C.int(siov.req.data.args[1])
+
 	// error out if policy < 0
 	if args.policy < 0 {
 		ctx["syscall_continue"] = "true"
 		C.seccomp_notify_update_response(siov.resp, 0, C.uint32_t(seccompUserNotifFlagContinue))
 		return 0
 	}
-
-	// int policy
-	args.policy = C.int(siov.req.data.args[1])
 
 	schedParamArgs := C.struct_sched_param{}
 	_, err = C.pread(C.int(siov.memFd), unsafe.Pointer(&schedParamArgs), C.INCUS_SCHED_PARAM_SIZE, C.off_t(siov.req.data.args[2]))
