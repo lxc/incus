@@ -121,6 +121,15 @@ It can be used in your own aliases as well, for example `incus alias add login "
 
 If you run `incus shell myinstance`, this command alias will expand into `incus exec myinstance -- @LOGIN@`, which runs `su -l` in a Linux instance.
 
+You can also pass a command of your own after the `--` separator.
+In that case the trailing `@LOGIN@` is dropped and your command runs instead:
+
+```
+incus shell myinstance -- machinectl shell root@
+```
+
+This runs `machinectl shell root@` in the instance as the login command with given session ID.
+
 The `--` construct is a command-line artifact that instructs the Incus command-line client to stop processing further parameters.
 Everything after it is passed to the instance unchanged, even when it looks like a flag such as `-l`.
 
