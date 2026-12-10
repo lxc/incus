@@ -32,7 +32,7 @@ runcmd:
 EOF
     [ "$(incus config get v1 volatile.apply_template)" = "create" ]
 
-    # The agent seeds cloud-init on first boot and reboots once, then comes up.
+    # The agent seeds cloud-init on first boot, rebooting only if cloud-init already started.
     echo "==> Boot the VM"
     incus start v1
     for _ in $(seq 300); do
@@ -40,8 +40,6 @@ EOF
         sleep 1
     done
     incus exec v1 -- true
-    [ "$(incus config get v1 volatile.apply_template)" = "" ]
-    [ "$(incus config get v1 volatile.vm.needs_reset)" = "" ]
 
     # Check that cloud-init consumed the seed.
     incus exec v1 -- test -e /var/lib/cloud/seed/nocloud-net/user-data
@@ -55,6 +53,15 @@ EOF
     bootID="$(incus exec v1 -- cat /proc/sys/kernel/random/boot_id)"
     sleep 30
     [ "$(incus exec v1 -- cat /proc/sys/kernel/random/boot_id)" = "${bootID}" ]
+    [ "$(incus config get v1 volatile.apply_template)" = "" ]
+
+    # Without the reboot, needs_reset stays set until the next restart.
+    boots="$(incus exec v1 -- journalctl --list-boots -q | wc -l)"
+    if [ "$(incus config get v1 volatile.vm.needs_reset)" = "true" ]; then
+        [ "${boots}" = "1" ]
+    else
+        [ "${boots}" = "2" ]
+    fi
 
     # A restart must not seed cloud-init again.
     echo "==> Restart the VM"
@@ -65,6 +72,7 @@ EOF
     done
     incus exec v1 -- true
     [ "$(incus config get v1 volatile.apply_template)" = "" ]
+    [ "$(incus config get v1 volatile.vm.needs_reset)" = "" ]
     bootID="$(incus exec v1 -- cat /proc/sys/kernel/random/boot_id)"
     sleep 30
     [ "$(incus exec v1 -- cat /proc/sys/kernel/random/boot_id)" = "${bootID}" ]
