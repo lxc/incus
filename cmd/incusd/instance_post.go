@@ -20,6 +20,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/db/operationtype"
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/instance"
+	instanceDrivers "github.com/lxc/incus/v7/internal/server/instance/drivers"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v7/internal/server/operations"
@@ -568,6 +569,12 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
+	// Let an ongoing snapshot finish before the target starts waiting on us.
+	err = instanceDrivers.SnapshotWait(r.Context(), projectName, name)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	ws, err := newMigrationSource(inst, req.Live, req.InstanceOnly, req.AllowInconsistent, "", "", req.Devices, nil, req.Target)
 	if err != nil {
 		return response.InternalError(err)
@@ -903,6 +910,13 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			if err != nil {
 				return err
 			}
+
+			// Let an ongoing snapshot finish first.
+			err = instanceDrivers.SnapshotWait(ctx, inst.Project().Name, inst.Name())
+			if err != nil {
+				moveOp.Done(nil)
+				return err
+			}
 		}
 
 		// Create the target instance.
@@ -1037,6 +1051,12 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			if err != nil {
 				return err
 			}
+		}
+
+		// Let an ongoing snapshot finish before the target starts waiting on us.
+		err = instanceDrivers.SnapshotWait(ctx, inst.Project().Name, inst.Name())
+		if err != nil {
+			return err
 		}
 
 		// Get the current instance snapshot list.
