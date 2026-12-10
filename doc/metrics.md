@@ -11,8 +11,9 @@ See {ref}`provided-metrics` for lists of available metrics.
 In a cluster environment, Incus returns only the values for instances running on the server that is being accessed.
 Therefore, you must scrape each cluster member separately.
 
-The instance metrics are updated when calling the `/1.0/metrics` endpoint.
+The metrics are updated when calling the `/1.0/metrics` endpoint.
 To handle multiple scrapers, they are cached for 8 seconds.
+The storage pool usage metrics are cached for 30 seconds.
 Fetching metrics is a relatively expensive operation for Incus to perform, so if the impact is too high, consider scraping at a higher than default interval.
 
 ## Query the raw data
