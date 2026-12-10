@@ -514,7 +514,7 @@ func (c *cmdStorageVolumeFileEdit) run(cmd *cobra.Command, args []string) error 
 
 	// If stdin isn't a terminal, read text from it
 	if !termios.IsTerminal(getStdinFd()) {
-		return c.filePush.push(os.Stdin.Name(), parsed[0], parsed[1])
+		return c.filePush.push(&pushFileLocal{os.Stdin.Name()}, parsed[0], parsed[1])
 	}
 
 	// Create temp file
@@ -541,7 +541,7 @@ func (c *cmdStorageVolumeFileEdit) run(cmd *cobra.Command, args []string) error 
 	}
 
 	// Push the result
-	err = c.filePush.push(fname, parsed[0], parsed[1])
+	err = c.filePush.push(&pushFileLocal{fname}, parsed[0], parsed[1])
 	if err != nil {
 		return err
 	}
@@ -791,7 +791,7 @@ echo "Hello world" | incus storage volume file push - local v1/test
 }
 
 // push runs the post-parsing command logic.
-func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, parsedTarget *u.Parsed) error {
+func (c *cmdStorageVolumeFilePush) push(srcFile pushFile, parsedPool *u.Parsed, parsedTarget *u.Parsed) error {
 	d := parsedPool.RemoteServer
 	poolName := parsedPool.RemoteObject.String
 	volName := parsedTarget.List[0].String
@@ -824,8 +824,8 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 	}
 
 	srcMode := fs.FileMode(0)
-	if !isStdin(srcFile) {
-		srcStat, err := os.Stat(srcFile)
+	if !srcFile.isStdin() {
+		srcStat, err := srcFile.stat()
 		if err != nil {
 			return err
 		}
@@ -855,7 +855,7 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 		Mode: mode,
 	}
 
-	if isStdin(srcFile) {
+	if srcFile.isStdin() {
 		if targetIsDir {
 			return errors.New(i18n.G("A target file name must be specified when pushing from stdin; the target is a directory"))
 		}
@@ -864,23 +864,24 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 		usePercentage = false
 	} else {
 		var wPath string
-		srcInfo, wPath, err = c.pusher.statFile(srcFile)
+		srcInfo, wPath, err = srcFile.statProperFile(c.pusher)
 		if err != nil {
 			return err
 		}
 
-		// Recursively copy directories.
+		// Recursively copy directories. Cross-volume copy cannot enter this branch.
 		if srcInfo.IsDir() {
-			return sftpRecursivePushFile(sftpConn, wPath, srcFile, target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, targetExists)
+			return sftpRecursivePushFile(sftpConn, wPath, srcFile.filename(), target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, targetExists)
 		}
 
 		if srcInfo.Mode()&os.ModeSymlink != 0 {
-			linkTarget, err = os.Readlink(srcFile)
+			// Cross-volume copy cannot enter this branch.
+			linkTarget, err = os.Readlink(srcFile.filename())
 			if err != nil {
 				return err
 			}
 		} else {
-			f, err = os.Open(srcFile)
+			f, err = srcFile.open()
 			if err != nil {
 				return fmt.Errorf(i18n.G("Failed to open source file %q: %v"), f, err)
 			}
@@ -893,7 +894,7 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 	// Determine the target path.
 	var targetPath string
 	if targetIsDir {
-		targetPath = path.Join(target, filepath.Base(srcFile))
+		targetPath = path.Join(target, filepath.Base(srcFile.filename()))
 	} else {
 		targetPath = target
 	}
@@ -959,5 +960,5 @@ func (c *cmdStorageVolumeFilePush) run(cmd *cobra.Command, args []string) error 
 		return err
 	}
 
-	return c.push(parsed[0].String, parsed[1], parsed[2])
+	return c.push(&pushFileLocal{parsed[0].String}, parsed[1], parsed[2])
 }

@@ -380,7 +380,7 @@ func (c *cmdFileEdit) run(cmd *cobra.Command, args []string) error {
 
 	// If stdin isn't a terminal, read text from it
 	if !termios.IsTerminal(getStdinFd()) {
-		return c.filePush.push([]string{os.Stdin.Name()}, parsed[0])
+		return c.filePush.push([]pushFile{&pushFileLocal{os.Stdin.Name()}}, parsed[0])
 	}
 
 	// Create temp file
@@ -407,7 +407,7 @@ func (c *cmdFileEdit) run(cmd *cobra.Command, args []string) error {
 	}
 
 	// Push the result
-	err = c.filePush.push([]string{fname}, parsed[0])
+	err = c.filePush.push([]pushFile{&pushFileLocal{fname}}, parsed[0])
 	if err != nil {
 		return err
 	}
@@ -694,7 +694,7 @@ echo "Hello world" | incus file push - foo/root/test
 }
 
 // push runs the post-parsing command logic.
-func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
+func (c *cmdFilePush) push(srcFiles []pushFile, parsedTarget *u.Parsed) error {
 	d := parsedTarget.RemoteServer
 	instanceName := parsedTarget.RemoteObject.List[0].String
 	target, targetIsDir := normalizePath(parsedTarget.RemoteObject.List[1].String)
@@ -728,8 +728,8 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 	}
 
 	srcMode := fs.FileMode(0)
-	if len(srcFiles) == 1 && !isStdin(srcFiles[0]) {
-		srcStat, err := os.Stat(srcFiles[0])
+	if len(srcFiles) == 1 && !srcFiles[0].isStdin() {
+		srcStat, err := srcFiles[0].stat()
 		if err != nil {
 			return err
 		}
@@ -764,7 +764,7 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 				Mode: mode,
 			}
 
-			if isStdin(srcPath) {
+			if srcPath.isStdin() {
 				if !canProcessStdin {
 					return errors.New(i18n.G("stdin can only be used once, with no other source arguments"))
 				}
@@ -778,23 +778,24 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 				f = os.Stdin
 			} else {
 				var wPath string
-				srcInfo, wPath, err = c.pusher.statFile(srcPath)
+				srcInfo, wPath, err = srcPath.statProperFile(c.pusher)
 				if err != nil {
 					return err
 				}
 
-				// Recursively copy directories.
+				// Recursively copy directories. Cross-instance copy cannot enter this branch.
 				if srcInfo.IsDir() {
-					return sftpRecursivePushFile(sftpConn, wPath, srcPath, target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, len(srcFiles) > 1 || targetExists)
+					return sftpRecursivePushFile(sftpConn, wPath, srcPath.filename(), target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, len(srcFiles) > 1 || targetExists)
 				}
 
 				if srcInfo.Mode()&os.ModeSymlink != 0 {
-					linkTarget, err = os.Readlink(srcPath)
+					// Cross-instance copy cannot enter this branch.
+					linkTarget, err = os.Readlink(srcPath.filename())
 					if err != nil {
 						return err
 					}
 				} else {
-					f, err = os.Open(srcPath)
+					f, err = srcPath.open()
 					if err != nil {
 						return fmt.Errorf(i18n.G("Failed to open source file %q: %v"), f, err)
 					}
@@ -807,7 +808,7 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 			// Determine the target path.
 			var targetPath string
 			if targetIsDir {
-				targetPath = path.Join(target, filepath.Base(srcPath))
+				targetPath = path.Join(target, filepath.Base(srcPath.filename()))
 			} else {
 				targetPath = target
 			}
@@ -886,7 +887,12 @@ func (c *cmdFilePush) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	return c.push(parsed[0].StringList, parsed[1])
+	paths := make([]pushFile, len(parsed[0].StringList))
+	for i, p := range parsed[0].StringList {
+		paths[i] = &pushFileLocal{p}
+	}
+
+	return c.push(paths, parsed[1])
 }
 
 // List.

@@ -229,3 +229,41 @@ func (h *pullHandlerLocal) stat(path string) (os.FileInfo, error) {
 func (h *pullHandlerLocal) symlink(oldPath string, newPath string) error {
 	return os.Symlink(oldPath, newPath)
 }
+
+type pushFile interface {
+	filename() string
+	isStdin() bool
+	open() (*os.File, error)
+	stat() (os.FileInfo, error)
+	statProperFile(*pushable) (os.FileInfo, string, error)
+	String() string
+}
+
+type pushFileLocal struct {
+	path string
+}
+
+func (f *pushFileLocal) filename() string {
+	return f.path
+}
+
+func (f *pushFileLocal) isStdin() bool {
+	return isStdin(f.path)
+}
+
+func (f *pushFileLocal) open() (*os.File, error) {
+	return os.Open(f.path)
+}
+
+func (f *pushFileLocal) stat() (os.FileInfo, error) {
+	return os.Stat(f.path)
+}
+
+func (f *pushFileLocal) statProperFile(pusher *pushable) (os.FileInfo, string, error) {
+	return pusher.statFile(f.path)
+}
+
+// String returns a string representation of the path.
+func (f *pushFileLocal) String() string {
+	return f.path
+}
