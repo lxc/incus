@@ -18,6 +18,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/metrics"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/subprocess"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 var (
@@ -262,8 +263,12 @@ func osGetOSState() *api.InstanceStateOSInfo {
 }
 
 func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
-	env["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	_, ok := env["PATH"]
+	if !ok {
+		env["PATH"] = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	}
 
+	env["PATH"] = arrangeEnvPath(env["PATH"])
 	// If running as root, set some env variables.
 	if post.User == 0 {
 		// Set default value for HOME. Fix /root.
@@ -279,8 +284,12 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 		}
 	}
 
+	if !util.PathExists(env["HOME"]) {
+		env["HOME"] = osBaseWorkingDirectory
+	}
+
 	// Set default value for LANG.
-	_, ok := env["LANG"]
+	_, ok = env["LANG"]
 	if !ok {
 		env["LANG"] = "C.UTF-8"
 	}
@@ -288,7 +297,7 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 	// Set the default working directory.
 	if post.Cwd == "" {
 		post.Cwd = env["HOME"]
-		if post.Cwd == "" {
+		if post.Cwd == "" || !util.PathExists(post.Cwd) {
 			post.Cwd = osBaseWorkingDirectory
 		}
 	}
