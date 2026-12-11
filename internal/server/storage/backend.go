@@ -4409,7 +4409,7 @@ func (b *backend) DeleteInstanceSnapshot(inst instance.Instance, cleanupDependen
 
 		volName, _ := internalInstance.SplitVolumeSource(dev.Config["source"])
 		err = diskPool.DeleteCustomVolumeSnapshot(storageProjectName, fmt.Sprintf("%s/%s", volName, snapName), op)
-		if err != nil {
+		if err != nil && !response.IsNotFoundError(err) {
 			return fmt.Errorf("Failed to delete snapshot for volume %q: %w", volName, err)
 		}
 
