@@ -223,36 +223,29 @@ func (d *disk) CanMigrate() bool {
 	return util.IsTrue(dbVolume.Config["migration.follow_instance"])
 }
 
-// getCustomVolume returns the custom volume from the local member, or else from the member hosting the instance.
+// getCustomVolume returns the custom volume from the member hosting the instance, or else from the local member.
 func (d *disk) getCustomVolume(ctx context.Context, tx *db.ClusterTx, storageProjectName string, volName string) (*db.StorageVolume, error) {
-	dbVolume, err := tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
-	if err == nil || !response.IsNotFoundError(err) {
-		return dbVolume, err
-	}
-
 	location := ""
 	if d.inst != nil {
 		location = d.inst.Location()
 	}
 
-	if location == "" || location == d.state.ServerName || d.pool.Driver().Info().Remote {
-		return nil, err
-	}
+	// The instance is hosted on another member, look for the volume there first.
+	if location != "" && location != d.state.ServerName && !d.pool.Driver().Info().Remote {
+		volType := db.StoragePoolVolumeTypeCustom
+		volumes, err := tx.GetStoragePoolVolumes(ctx, d.pool.ID(), false, db.StorageVolumeFilter{Type: &volType, Project: &storageProjectName, Name: &volName})
+		if err != nil {
+			return nil, err
+		}
 
-	// The instance is hosted on another member, look for the volume on its member.
-	volType := db.StoragePoolVolumeTypeCustom
-	volumes, err := tx.GetStoragePoolVolumes(ctx, d.pool.ID(), false, db.StorageVolumeFilter{Type: &volType, Project: &storageProjectName, Name: &volName})
-	if err != nil {
-		return nil, err
-	}
-
-	for _, vol := range volumes {
-		if vol.Location == location {
-			return vol, nil
+		for _, vol := range volumes {
+			if vol.Location == location {
+				return vol, nil
+			}
 		}
 	}
 
-	return nil, api.StatusErrorf(http.StatusNotFound, "Storage volume not found")
+	return tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
 }
 
 // sourceIsCephFs returns true if the disks source config setting is a CephFS share.
