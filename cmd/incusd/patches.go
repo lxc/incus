@@ -115,6 +115,7 @@ var patches = []patch{
 	{name: "instance_idmap_base_non_isolated", stage: patchPostDaemonStorage, run: patchInstanceIdmapBaseNonIsolated},
 	{name: "storage_lvmcluster_exclusive_instance_locks", stage: patchPostDaemonStorage, run: patchStorageLvmclusterExclusiveInstanceLocks},
 	{name: "clustering_server_cert_name", stage: patchPostDaemonStorage, run: patchClusteringServerCertName},
+	{name: "network_ovn_uplink_neighbor_chassis", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNUplinkNeighborChassis)},
 }
 
 type patchRun func(name string, d *Daemon) error
@@ -2413,6 +2414,86 @@ func patchStorageLvmclusterExclusiveInstanceLocks(_ string, d *Daemon) error {
 	// Retry on the next start for the instances that failed.
 	if failed {
 		return errRetryNextTime
+	}
+
+	return nil
+}
+
+// patchNetworkOVNUplinkNeighborChassis restricts the uplink neighbor responses of existing OVN networks to the active gateway chassis.
+func patchNetworkOVNUplinkNeighborChassis(_ string, d *Daemon) error {
+	s := d.State()
+
+	// Only apply patch on leader.
+	var err error
+	var localConfig *node.Config
+	isLeader := false
+
+	err = d.db.Node.Transaction(s.ShutdownCtx, func(ctx context.Context, tx *db.NodeTx) error {
+		localConfig, err = node.ConfigLoad(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	leaderAddress, err := s.Cluster.LeaderAddress()
+	if err != nil {
+		// If we're not clustered, we're the leader.
+		if !errors.Is(err, membership.ErrNodeIsNotClustered) {
+			return err
+		}
+
+		isLeader = true
+	} else if localConfig.ClusterAddress() == leaderAddress {
+		isLeader = true
+	}
+
+	if !isLeader {
+		return nil
+	}
+
+	// Get all networks.
+	var networks map[string]map[int64]api.Network
+
+	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		networks, err = tx.GetCreatedNetworks(ctx)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	for projectName, projectNetworks := range networks {
+		for networkID, netInfo := range projectNetworks {
+			if netInfo.Type != "ovn" {
+				continue
+			}
+
+			// Check that OVN is available.
+			ovnnb, _, err := s.OVN()
+			if err != nil {
+				logger.Errorf("Failed to connect to OVN: %v", err)
+				return errRetryNextTime
+			}
+
+			networkPrefix := acl.OVNNetworkPrefix(networkID)
+			extSwitchName := ovn.OVNSwitch(fmt.Sprintf("%s-ls-ext", networkPrefix))
+
+			_, err = ovnnb.GetLogicalSwitch(context.TODO(), extSwitchName)
+			if err != nil {
+				if errors.Is(err, ovn.ErrNotFound) {
+					continue // Skip networks without an uplink.
+				}
+
+				return fmt.Errorf("Failed getting external switch for network %q in project %q: %w", netInfo.Name, projectName, err)
+			}
+
+			err = acl.OVNApplyUplinkBaselineRules(ovnnb, extSwitchName, ovn.OVNSwitchPort(fmt.Sprintf("%s-lsp-provider", extSwitchName)), ovn.OVNRouterPort(fmt.Sprintf("%s-lr-lrp-ext", networkPrefix)))
+			if err != nil {
+				return fmt.Errorf("Failed applying uplink rules for network %q in project %q: %w", netInfo.Name, projectName, err)
+			}
+		}
 	}
 
 	return nil
