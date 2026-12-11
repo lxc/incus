@@ -598,13 +598,15 @@ func (r *ProtocolIncus) CreateImage(image api.ImagesPost, args *ImageCreateArgs)
 	}
 
 	if len(image.Aliases) > 0 {
-		imgProfiles := url.Values{}
+		imgAliases := url.Values{}
 
 		for _, v := range image.Aliases {
-			imgProfiles.Add("alias", v.Name)
+			// Always send a description, even an empty one, so the server can pair it with its alias by order.
+			imgAliases.Add("alias", v.Name)
+			imgAliases.Add("description", v.Description)
 		}
 
-		req.Header.Set("X-Incus-aliases", imgProfiles.Encode())
+		req.Header.Set("X-Incus-aliases", imgAliases.Encode())
 	}
 
 	// Set the user agent
@@ -691,6 +693,7 @@ func (r *ProtocolIncus) tryCopyImage(req api.ImagesPost, urls []string) (RemoteO
 			for _, entry := range req.Aliases {
 				alias := api.ImageAliasesPost{}
 				alias.Name = entry.Name
+				alias.Description = entry.Description
 				alias.Target = fingerprint
 
 				err := r.CreateImageAlias(alias)

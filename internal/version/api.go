@@ -613,6 +613,7 @@ var APIExtensions = []string{
 	"storage_volume_backup_import",
 	"storage_volume_snapshot_state",
 	"backup_import_copy",
+	"image_import_alias_description",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
