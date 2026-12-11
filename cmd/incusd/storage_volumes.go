@@ -3261,6 +3261,52 @@ func validateBackupSource(source *api.BackupSource) error {
 	return nil
 }
 
+// probeVolumeBackupSource fetches only the first bytes of sourceURL and checks
+// that they look like a volume backup. The caller reuses the same httpClient,
+// so the project's backup-server policy still applies to the redirects.
+func probeVolumeBackupSource(ctx context.Context, httpClient *http.Client, sourceURL string) error {
+	// DetectCompressionFile looks for "ustar" at offset 257, so 263 bytes is
+	// the minimum it needs to recognise an uncompressed tar archive.
+	const probeSize = 263
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("User-Agent", version.UserAgent)
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", probeSize-1))
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return redactURLError(err)
+	}
+
+	defer logger.WarnOnError(resp.Body.Close, "Failed to close backup probe")
+
+	// 206 means the server honoured the range request. 200 means it ignored it
+	// and started streaming the whole file; we still only read probeSize bytes
+	// and drop the connection.
+	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("Unable to fetch %q: %s", redactURL(resp.Request.URL), resp.Status)
+	}
+
+	header := make([]byte, probeSize)
+	_, err = io.ReadFull(resp.Body, header)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return redactURLError(err)
+	}
+
+	_, _, _, err = archive.DetectCompressionFile(bytes.NewReader(header))
+	if err != nil {
+		return api.StatusErrorf(http.StatusBadRequest,
+			"The backup source %q is not a volume backup (tar, squashfs, qcow2 or vmdk): %v",
+			redactURL(resp.Request.URL), err)
+	}
+
+	return nil
+}
+
 func doVolumeCreateFromBackupSource(s *state.State, r *http.Request, requestProjectName string, projectName string, poolName string, req *api.StorageVolumesPost) response.Response {
 	sourceURL := req.Source.Backup.URL
 	volName := req.Name
@@ -3320,6 +3366,13 @@ func doVolumeCreateFromBackupSource(s *state.State, r *http.Request, requestProj
 			req.Header = via[len(via)-1].Header
 
 			return project.CheckBackupSourceURL(projectConfig, req.URL)
+		}
+
+		// Fetch the first few bytes first, so a URL that does not point at a
+		// volume backup fails before the whole file is downloaded.
+		err = probeVolumeBackupSource(ctx, httpClient, sourceURL)
+		if err != nil {
+			return err
 		}
 
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
