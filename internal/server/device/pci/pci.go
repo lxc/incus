@@ -207,5 +207,62 @@ func DeviceIOMMUGroup(slotName string) (uint64, error) {
 		return 0, fmt.Errorf("Failed to parse %q: %w", iommuGroupStr, err)
 	}
 
+	err = CheckIOMMUNeighbors(iommuGroup, slotName)
+	if err != nil {
+		return 0, err
+	}
+
 	return iommuGroup, nil
+}
+
+// IOMMUGroupDevices returns the PCI devices sharing a given IOMMU group.
+func IOMMUGroupDevices(iommuGroup uint64) ([]string, error) {
+	devEntries, err := os.ReadDir(fmt.Sprintf("/sys/kernel/iommu_groups/%d/devices", iommuGroup))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+
+		return nil, err
+	}
+
+	devices := make([]string, len(devEntries))
+	for i, devEntry := range devEntries {
+		devices[i] = devEntry.Name()
+	}
+
+	return devices, nil
+}
+
+// CheckIOMMUNeighbors checks that the neighbors of a PCI device in an IOMMU group are all unbound.
+func CheckIOMMUNeighbors(iommuGroup uint64, address string) error {
+	neighborAddresses, err := IOMMUGroupDevices(iommuGroup)
+	if err != nil {
+		return err
+	}
+
+	var boundNeighbors []string
+	for _, neighborAddress := range neighborAddresses {
+		if neighborAddress != address {
+			neighborDev, err := ParseUeventFile(filepath.Join("/sys/bus/pci/devices", neighborAddress, "uevent"))
+			if err != nil {
+				return fmt.Errorf("Failed to get neighbor PCI device info for %q: %w", neighborAddress, err)
+			}
+
+			if neighborDev.Driver != "" {
+				boundNeighbors = append(boundNeighbors, neighborAddress+" (bound to "+neighborDev.Driver+")")
+			}
+		}
+	}
+
+	if len(boundNeighbors) > 0 {
+		format := "Found the following devices bound to the same IOMMU group: %s; unbind them first"
+		if len(boundNeighbors) == 1 {
+			format = "Found the following device bound to the same IOMMU group: %s; unbind it first"
+		}
+
+		return fmt.Errorf(format, strings.Join(boundNeighbors, ", "))
+	}
+
+	return nil
 }

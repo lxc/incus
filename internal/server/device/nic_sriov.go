@@ -313,9 +313,10 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	saveData := make(map[string]string)
 
-	// If VM, then try and load the relevant module first.
-	driver := "vfio-pci"
-	if d.inst.Type() == instancetype.VM {
+	driver := ""
+	// If VM and not vDPA, then try and load the relevant module first.
+	if d.inst.Type() == instancetype.VM && d.config["acceleration"] != "vdpa" {
+		driver = "vfio-pci"
 		if d.config["variant"] == "mlx5" {
 			driver = "mlx5_vfio_pci"
 		}
@@ -352,14 +353,14 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	// Find free VF exclusively.
 	network.SRIOVVirtualFunctionMutex.Lock()
-	vfDev, vfID, err := network.SRIOVFindFreeVirtualFunction(d.state, parent)
+	vfDev, vfID, vfPCIDev, err := network.SRIOVFindFreeVirtualFunction(d.state, parent, driver)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
 	}
 
 	// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-	vfPCIDev, pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, parent, vfDev, vfID, saveData, driver)
+	pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, parent, vfDev, vfID, saveData, driver)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
