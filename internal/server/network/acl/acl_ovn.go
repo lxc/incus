@@ -946,6 +946,21 @@ func ovnRuleSubjectToOVNACLMatch(s *state.State, direction string, aclNameIDs ma
 	return strings.Join(fieldParts, " || "), allRule, networkSpecific, networkPeersNeeded, nil
 }
 
+// OVNApplyUplinkBaselineRules keeps chassis other than the active gateway from answering neighbor requests coming from the uplink.
+func OVNApplyUplinkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, providerPortName ovn.OVNSwitchPort, routerPortName ovn.OVNRouterPort) error {
+	err := client.UpdateLogicalSwitchACLRules(context.TODO(), switchName, ovn.OVNACLRule{
+		Direction: "from-lport",
+		Action:    "drop",
+		Priority:  ovnACLPrioritySwitchAllow,
+		Match:     fmt.Sprintf(`inport == "%s" && (arp.op == 1 || nd_ns) && !is_chassis_resident("cr-%s")`, providerPortName, routerPortName),
+	})
+	if err != nil {
+		return fmt.Errorf("Failed applying baseline ACL rules to logical switch %q: %w", switchName, err)
+	}
+
+	return nil
+}
+
 // OVNApplyNetworkBaselineRules applies preset baseline logical switch rules to a allow access to network services.
 func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, routerPortName ovn.OVNSwitchPort, intRouterIPs []*net.IPNet, dnsIPs []net.IP) error {
 	rules := []ovn.OVNACLRule{
