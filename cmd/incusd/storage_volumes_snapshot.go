@@ -1739,6 +1739,24 @@ func pruneExpiredCustomVolumeSnapshots(ctx context.Context, s *state.State, expi
 			continue
 		}
 
+		// Dependent volume snapshots are removed along with their instance snapshot.
+		parentName, _, _ := api.GetParentAndSnapshotName(v.Name)
+		var parentDBVolume *db.StorageVolume
+		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+			parentDBVolume, err = tx.GetStoragePoolVolume(ctx, pool.ID(), v.ProjectName, db.StoragePoolVolumeTypeCustom, parentName, true)
+			return err
+		})
+		if err != nil {
+			customVolSnapshotsPruneRunning.Delete(v.ID)
+			l.Error("Error loading parent volume for volume snapshot", logger.Ctx{"err": err})
+			continue
+		}
+
+		if util.IsTrue(parentDBVolume.Config["dependent"]) {
+			customVolSnapshotsPruneRunning.Delete(v.ID)
+			continue
+		}
+
 		err = pool.DeleteCustomVolumeSnapshot(v.ProjectName, v.Name, nil)
 		customVolSnapshotsPruneRunning.Delete(v.ID)
 		if err != nil {
