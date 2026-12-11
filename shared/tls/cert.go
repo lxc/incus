@@ -185,7 +185,13 @@ func (c *CertInfo) PrivateKey() []byte {
 		return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: data})
 	}
 
-	return nil
+	// Other key types (Ed25519, ML-DSA) only have a PKCS#8 encoding.
+	data, err := x509.MarshalPKCS8PrivateKey(c.KeyPair().PrivateKey)
+	if err != nil {
+		return nil
+	}
+
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: data})
 }
 
 // Fingerprint returns the fingerprint of the public key.

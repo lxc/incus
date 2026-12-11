@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/internal/linux"
 	internalUtil "github.com/lxc/incus/v7/internal/util"
@@ -153,6 +155,23 @@ func serverInitialConfiguration(client incus.InstanceServer) error {
 	return nil
 }
 
+// userHomePath returns the user's home directory if it's usable as a disk path restriction.
+func userHomePath(home string, uid uint32) string {
+	home = filepath.Clean(home)
+	if !filepath.IsAbs(home) || home == "/" || strings.Contains(home, ",") {
+		return ""
+	}
+
+	var st unix.Stat_t
+
+	err := unix.Stat(home, &st)
+	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != uid {
+		return ""
+	}
+
+	return home
+}
+
 func serverSetupUser(uid uint32) error {
 	projectName := fmt.Sprintf("user-%d", uid)
 	networkName := fmt.Sprintf("incusbr-%d", uid)
@@ -218,27 +237,34 @@ func serverSetupUser(uid uint32) error {
 	_, _, _ = client.GetServer()
 
 	if !slices.Contains(projectNames, projectName) {
+		projectConfig := map[string]string{
+			"features.images":               "true",
+			"features.networks":             "false",
+			"features.networks.zones":       "true",
+			"features.profiles":             "true",
+			"features.storage.volumes":      "true",
+			"features.storage.buckets":      "true",
+			"restricted":                    "true",
+			"restricted.containers.nesting": "allow",
+			"restricted.devices.gpu":        "allow",
+			"restricted.idmap.uid":          pw[2],
+			"restricted.idmap.gid":          pw[3],
+			"restricted.networks.access":    networkName,
+		}
+
+		// Only allow host paths within the user's own home directory.
+		homePath := userHomePath(pw[5], uid)
+		if homePath != "" {
+			projectConfig["restricted.devices.disk"] = "allow"
+			projectConfig["restricted.devices.disk.paths"] = homePath
+		}
+
 		// Create the project.
 		err := client.CreateProject(api.ProjectsPost{
 			Name: projectName,
 			ProjectPut: api.ProjectPut{
 				Description: fmt.Sprintf("User restricted project for %q (%s)", pw[0], pw[2]),
-				Config: map[string]string{
-					"features.images":               "true",
-					"features.networks":             "false",
-					"features.networks.zones":       "true",
-					"features.profiles":             "true",
-					"features.storage.volumes":      "true",
-					"features.storage.buckets":      "true",
-					"restricted":                    "true",
-					"restricted.containers.nesting": "allow",
-					"restricted.devices.disk":       "allow",
-					"restricted.devices.disk.paths": pw[5],
-					"restricted.devices.gpu":        "allow",
-					"restricted.idmap.uid":          pw[2],
-					"restricted.idmap.gid":          pw[3],
-					"restricted.networks.access":    networkName,
-				},
+				Config:      projectConfig,
 			},
 		})
 		if err != nil {
