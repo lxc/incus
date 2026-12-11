@@ -198,12 +198,6 @@ func (d *disk) CanMigrate() bool {
 		return false
 	}
 
-	// Dependent volumes are transferred alongside the instance.
-	if util.IsTrue(d.config["dependent"]) {
-		return true
-	}
-
-	// Volumes following the instance are transferred alongside it.
 	storageProjectName, err := project.StorageVolumeProject(d.state.DB.Cluster, d.inst.Project().Name, db.StoragePoolVolumeTypeCustom)
 	if err != nil {
 		return false
@@ -220,7 +214,18 @@ func (d *disk) CanMigrate() bool {
 		return false
 	}
 
-	return util.IsTrue(dbVolume.Config["migration.follow_instance"])
+	// Only dependent volumes and those following the instance are transferred alongside it.
+	if util.IsFalseOrEmpty(d.config["dependent"]) && util.IsFalseOrEmpty(dbVolume.Config["migration.follow_instance"]) {
+		return false
+	}
+
+	// Filesystem volumes can't be live migrated.
+	isStateful := d.inst.Type() == instancetype.VM && util.IsTrue(d.inst.ExpandedConfig()["migration.stateful"])
+	if isStateful && dbVolume.ContentType == db.StoragePoolVolumeContentTypeNameFS {
+		return false
+	}
+
+	return true
 }
 
 // getCustomVolume returns the custom volume from the member hosting the instance, or else from the local member.
