@@ -1945,7 +1945,7 @@ func networkLeasesGet(d *Daemon, r *http.Request) response.Response {
 	return response.SyncResponse(true, leases)
 }
 
-func networkStartup(stateFunc func() *state.State) error {
+func networkStartup(stateFunc func() *state.State, ready <-chan struct{}) error {
 	var err error
 
 	s := stateFunc()
@@ -2192,6 +2192,15 @@ func networkStartup(stateFunc func() *state.State) error {
 					// At least one remaining network was initialized, check if any instances
 					// can now start.
 					if tryInstancesStart {
+						// Instances can't be loaded until the daemon state is ready.
+						select {
+						case <-s.ShutdownCtx.Done():
+							return
+						case <-ready:
+						}
+
+						s = stateFunc()
+
 						instances, err := instance.LoadNodeAll(s, instancetype.Any)
 						if err != nil {
 							logger.Warn("Failed loading instances to start", logger.Ctx{"err": err})
