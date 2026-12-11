@@ -19,6 +19,8 @@ type fileCopiable struct {
 	flagNoDereference bool
 	flagFollow        bool
 	flagDereference   bool
+
+	forceMultiple bool
 }
 
 // preCheck performs flag validation.
@@ -182,12 +184,14 @@ func (p *pushable) statFile(path string) (os.FileInfo, string, error) {
 
 type pullHandler interface {
 	chmod(string, os.FileMode) error
+	err() error
 	isLocal() bool
 	lstat(string) (os.FileInfo, error)
 	mkdir(string, os.FileMode) error
 	mkdirAll(string, os.FileMode) error
-	open(string, os.FileMode) (*os.File, error)
+	open(string, os.FileInfo) (*os.File, error)
 	remove(string) error
+	setLocation(string)
 	stat(string) (os.FileInfo, error)
 	symlink(string, string) error
 }
@@ -196,6 +200,10 @@ type pullHandlerLocal struct{}
 
 func (h *pullHandlerLocal) chmod(path string, perm os.FileMode) error {
 	return os.Chmod(path, perm)
+}
+
+func (h *pullHandlerLocal) err() error {
+	return nil
 }
 
 func (h *pullHandlerLocal) isLocal() bool {
@@ -214,13 +222,15 @@ func (h *pullHandlerLocal) mkdirAll(path string, perm os.FileMode) error {
 	return os.MkdirAll(path, perm)
 }
 
-func (h *pullHandlerLocal) open(path string, perm os.FileMode) (*os.File, error) {
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+func (h *pullHandlerLocal) open(path string, fi os.FileInfo) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fi.Mode().Perm())
 }
 
 func (h *pullHandlerLocal) remove(path string) error {
 	return os.Remove(path)
 }
+
+func (h *pullHandlerLocal) setLocation(string) {}
 
 func (h *pullHandlerLocal) stat(path string) (os.FileInfo, error) {
 	return os.Stat(path)
@@ -228,6 +238,119 @@ func (h *pullHandlerLocal) stat(path string) (os.FileInfo, error) {
 
 func (h *pullHandlerLocal) symlink(oldPath string, newPath string) error {
 	return os.Symlink(oldPath, newPath)
+}
+
+type pullHandlerSFTP struct {
+	conn     *sftp.Client
+	push     func(pushFile, string) error
+	e        chan error
+	location string
+}
+
+func newPullHandlerSFTP(conn *sftp.Client, push func(pushFile, string) error) *pullHandlerSFTP {
+	handler := &pullHandlerSFTP{conn: conn, push: push, e: make(chan error)}
+	go func() { handler.e <- nil }()
+	return handler
+}
+
+func (h *pullHandlerSFTP) chmod(path string, perm os.FileMode) error {
+	err := h.conn.Chmod(path, perm)
+	if err != nil {
+		return fmt.Errorf(i18n.G("Failed setting mode %s on %s in %s: %w"), perm, path, h.location, err)
+	}
+
+	return nil
+}
+
+func (h *pullHandlerSFTP) err() error {
+	err := <-h.e
+	go func() { h.e <- nil }()
+	return err
+}
+
+func (h *pullHandlerSFTP) isLocal() bool {
+	return false
+}
+
+func (h *pullHandlerSFTP) lstat(path string) (os.FileInfo, error) {
+	fi, err := h.conn.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf(i18n.G("Failed getting information on %s in %s: %w"), path, h.location, err)
+	}
+
+	return fi, nil
+}
+
+func (h *pullHandlerSFTP) mkdir(path string, perm os.FileMode) error {
+	err := h.conn.Mkdir(path)
+	if err != nil {
+		return fmt.Errorf(i18n.G("Failed creating directory %s in %s: %w"), path, h.location, err)
+	}
+
+	return h.chmod(path, perm)
+}
+
+func (h *pullHandlerSFTP) mkdirAll(path string, perm os.FileMode) error {
+	err := sftpRecursiveMkdir(h.conn, path, &perm, 0, 0)
+	if err != nil {
+		return fmt.Errorf(i18n.G("Failed creating directory %s in %s: %w"), path, h.location, err)
+	}
+
+	return nil
+}
+
+func (h *pullHandlerSFTP) open(path string, fi os.FileInfo) (*os.File, error) {
+	err := <-h.e
+	if err != nil {
+		return nil, err
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+
+	go func() {
+		f := &pushFileSFTP{path, r, fi, h.location}
+		err := h.push(f, path)
+		if err != nil {
+			err = fmt.Errorf(i18n.G("Failed pushing %s to %s: %w"), f, path, err)
+		}
+
+		h.e <- err
+	}()
+	return w, nil
+}
+
+func (h *pullHandlerSFTP) remove(path string) error {
+	err := h.conn.Remove(path)
+	if err != nil {
+		return fmt.Errorf(i18n.G("Failed removing %s in %s: %w"), path, h.location, err)
+	}
+
+	return nil
+}
+
+func (h *pullHandlerSFTP) setLocation(location string) {
+	h.location = location
+}
+
+func (h *pullHandlerSFTP) stat(path string) (os.FileInfo, error) {
+	fi, err := h.conn.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf(i18n.G("Failed getting information on %s in %s: %w"), path, h.location, err)
+	}
+
+	return fi, nil
+}
+
+func (h *pullHandlerSFTP) symlink(oldPath string, newPath string) error {
+	err := h.conn.Symlink(oldPath, newPath)
+	if err != nil {
+		return fmt.Errorf(i18n.G("Failed linking %s to %s in %s: %w"), oldPath, newPath, h.location, err)
+	}
+
+	return nil
 }
 
 type pushFile interface {
@@ -266,4 +389,36 @@ func (f *pushFileLocal) statProperFile(pusher *pushable) (os.FileInfo, string, e
 // String returns a string representation of the path.
 func (f *pushFileLocal) String() string {
 	return f.path
+}
+
+type pushFileSFTP struct {
+	path     string
+	f        *os.File
+	fi       os.FileInfo
+	location string
+}
+
+func (f *pushFileSFTP) filename() string {
+	return f.path
+}
+
+func (f *pushFileSFTP) isStdin() bool {
+	return false
+}
+
+func (f *pushFileSFTP) open() (*os.File, error) {
+	return f.f, nil
+}
+
+func (f *pushFileSFTP) stat() (os.FileInfo, error) {
+	return f.fi, nil
+}
+
+func (f *pushFileSFTP) statProperFile(*pushable) (os.FileInfo, string, error) {
+	return f.fi, f.path, nil
+}
+
+// String returns a string representation of the path.
+func (f *pushFileSFTP) String() string {
+	return f.fi.Name() + " in " + f.location
 }

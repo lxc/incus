@@ -675,7 +675,7 @@ func (c *cmdStorageVolumeFilePull) pull(handler pullHandler, parsedPool *u.Parse
 		}
 	} else {
 		// New files get the source permissions (masked by the umask), existing ones keep theirs.
-		f, err = handler.open(targetPath, srcInfo.Mode().Perm())
+		f, err = handler.open(targetPath, srcInfo)
 		if err != nil {
 			return err
 		}

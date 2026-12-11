@@ -111,7 +111,16 @@ func sftpSetRemoteTimes(sftpConn *sftp.Client, targetPath string, fInfo os.FileI
 // sftpPushArgs fills in the unset ownership and mode of args from the source, similar to cp.
 // Without archive, only newly created files get the source permission bits, masked by the umask.
 func sftpPushArgs(args *incus.InstanceFileArgs, fInfo os.FileInfo, archive bool, exists bool) {
-	mode, uid, gid := internalIO.GetOwnerMode(fInfo)
+	var mode os.FileMode
+	var uid, gid int
+	sftpInfo, ok := fInfo.Sys().(*sftp.FileStat)
+	if ok {
+		mode = fInfo.Mode()
+		uid = int(sftpInfo.UID)
+		gid = int(sftpInfo.GID)
+	} else {
+		mode, uid, gid = internalIO.GetOwnerMode(fInfo)
+	}
 
 	if !archive {
 		if !exists && args.Mode == -1 {
@@ -316,7 +325,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, handler pullHandler, fInfo os
 		defer logger.WarnOnErrorExcept(src.Close, []error{os.ErrClosed}, "Failed to close source file")
 
 		// New files get the source permissions (masked by the umask), existing ones keep theirs.
-		dst, err := handler.open(target, fInfo.Mode().Perm())
+		dst, err := handler.open(target, fInfo)
 		if err != nil {
 			return err
 		}
