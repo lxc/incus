@@ -28,12 +28,15 @@ test_dependent_volumes() {
     incus storage volume snapshot rm "${storage_pool}" "${storage_volume}" snap0
 
     # Create a blank snapshot on the volume if the instance already has a snapshot
-    incus snapshot create c1 snap-test
+    incus snapshot create c1 snap-test --expiry 1d
     incus storage volume attach "${storage_pool}" "${storage_volume}" c1 vol1 /mnt/disk
     incus config device set c1 vol1 dependent=true
     [ "$(incus storage volume snapshot ls "${storage_pool}" "${storage_volume}" --format json | jq 'length == 1')" = "true" ]
     snap_name=$(incus storage volume snapshot ls "${storage_pool}" "${storage_volume}" --format json | jq -r '.[0].name')
     [ "${snap_name}" = "${storage_volume}/snap-test" ]
+
+    # The instance snapshot expiry isn't copied onto the volume snapshot
+    incus query "/1.0/storage-pools/${storage_pool}/volumes/custom/${storage_volume}/snapshots/snap-test" | jq -r .expires_at | grep -q '^0001-01-01'
 
     # Creating snapshots on an instance creates snapshots on dependent volumes
     incus snapshot create c1 snap-test2
@@ -55,6 +58,20 @@ test_dependent_volumes() {
     snap_name=$(incus storage volume snapshot ls "${storage_pool}" "${storage_volume}" --format json | jq -r '.[1].name')
     [ "${snap_name}" = "${storage_volume}/snap-test3" ]
     incus snapshot rename c1 snap-test3 snap-test2
+
+    vol_id="(SELECT id FROM storage_volumes WHERE name='${storage_volume}' AND type=2)"
+
+    # Expired dependent volume snapshots are left for their instance snapshot to remove
+    incus admin sql global "UPDATE storage_volumes_snapshots SET expiry_date='$(date --rfc-3339=seconds -u -d "1 hour ago")' WHERE name='snap-test2' AND storage_volume_id=${vol_id}" | grep -qxF "Rows affected: 1"
+    sleep 75
+    incus storage volume snapshot show "${storage_pool}" "${storage_volume}" snap-test2
+
+    # A missing dependent volume snapshot doesn't block deleting the instance snapshot
+    incus admin sql global "UPDATE storage_volumes_config SET value='false' WHERE key='dependent' AND storage_volume_id=${vol_id}" | grep -qxF "Rows affected: 1"
+    incus storage volume snapshot delete "${storage_pool}" "${storage_volume}" snap-test2
+    incus admin sql global "UPDATE storage_volumes_config SET value='true' WHERE key='dependent' AND storage_volume_id=${vol_id}" | grep -qxF "Rows affected: 1"
+    incus snapshot delete c1 snap-test2
+    incus snapshot create c1 snap-test2
 
     # Deleting an instance snapshot deletes the volume snapshot
     incus snapshot delete c1 snap-test2
