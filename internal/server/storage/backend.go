@@ -10159,7 +10159,11 @@ func (b *backend) qcow2Resize(inst instance.Instance, vol drivers.Volume, size s
 			return err
 		}
 
-		if sizeBytes <= int64(imgInfo.VirtualSize) {
+		if sizeBytes == int64(imgInfo.VirtualSize) {
+			return nil
+		}
+
+		if sizeBytes < int64(imgInfo.VirtualSize) {
 			return fmt.Errorf("Qcow2 volume cannot be shrunk")
 		}
 
