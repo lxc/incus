@@ -10745,13 +10745,21 @@ func (d *qemu) prepareEphemeralSnapshot(monitor *qmp.Monitor, diskName string, d
 
 	_ = snapFile.Close() // Don't prevent clean unmount when instance is stopped.
 
+	// The overlay file is already unlinked, so there is no point in flushing it to disk.
+	cache := map[string]any{
+		"direct":   false,
+		"no-flush": true,
+	}
+
 	blockDev := map[string]any{
 		"driver":    "qcow2",
 		"node-name": snapshotDiskName,
 		"read-only": false,
+		"cache":     cache,
 		"file": map[string]any{
 			"driver":   "file",
 			"filename": fmt.Sprintf("/dev/fdset/%d", info.ID),
+			"cache":    cache,
 		},
 	}
 
