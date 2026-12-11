@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-30 18:10-0500\n"
+"POT-Creation-Date: 2026-12-11 18:31-0500\n"
 "PO-Revision-Date: 2026-04-21 03:05+0000\n"
 "Last-Translator: Hiroaki Nakamura <hnakamur@gmail.com>\n"
 "Language-Team: Japanese <https://hosted.weblate.org/projects/incus/cli/ja/>\n"
@@ -1834,11 +1834,11 @@ msgstr "クラスタリングが有効になりました"
 msgid "Columns"
 msgstr "カラムレイアウト"
 
-#: cmd/incus/main.go:156
+#: cmd/incus/main.go:161
 msgid "Command line client for Incus"
 msgstr "incus のコマンドラインクライアント"
 
-#: cmd/incus/main.go:157
+#: cmd/incus/main.go:162
 msgid ""
 "Command line client for Incus\n"
 "\n"
@@ -1877,7 +1877,7 @@ msgstr ""
 "使用する圧縮アルゴリズムを指定します (圧縮しない場合は none、ISO ストレージボ"
 "リュームの場合は無視されます)"
 
-#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:55
+#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
 #, fuzzy
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
@@ -2769,7 +2769,7 @@ msgstr "Thin provisioning なしで続けますか?"
 msgid "Don't require user confirmation for using --force"
 msgstr "--force を使う際にユーザーの確認を必要としない"
 
-#: cmd/incus/main.go:180
+#: cmd/incus/main.go:185
 msgid "Don't show progress information"
 msgstr "進捗情報を表示しません"
 
@@ -3089,7 +3089,7 @@ msgstr "プロパティの設定解除エラー: %v"
 msgid "Error updating template file: %s"
 msgstr "テンプレートファイル更新のエラー: %s"
 
-#: cmd/incus/main.go:445
+#: cmd/incus/main.go:450
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "エイリアスの展開の実行中にエラー発生しました: %s\n"
@@ -3927,7 +3927,7 @@ msgstr "インスタンスを強制停止します"
 msgid "Force the removal of running instances"
 msgstr "稼働中のインスタンスを強制的に削除します"
 
-#: cmd/incus/main.go:176
+#: cmd/incus/main.go:181
 msgid "Force using the local unix socket"
 msgstr "強制的にローカルのUNIXソケットを使います"
 
@@ -4521,7 +4521,7 @@ msgstr ""
 msgid "If an instance is running, stop it and then rebuild it"
 msgstr "インスタンスが実行中の場合、停止してからリビルドしてください"
 
-#: cmd/incus/main.go:182
+#: cmd/incus/main.go:187
 msgid ""
 "If the command is valid, explain its parsed arguments instead of running it"
 msgstr ""
@@ -4539,7 +4539,7 @@ msgstr ""
 "存在するスナップショット名の場合は既存のスナップショットを削除したあとに新し"
 "いスナップショットを作成します"
 
-#: cmd/incus/main.go:611
+#: cmd/incus/main.go:616
 #, fuzzy
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
@@ -4611,7 +4611,13 @@ msgstr "起動直後にインスタンスのコンソールに接続します"
 msgid "Import Secure Boot signatures"
 msgstr "リモートサーバを削除します"
 
-#: cmd/incus/import.go:33
+#: cmd/incus/import.go:61
+msgid ""
+"Import as a copy, resetting volatile keys like volatile.uuid and MAC "
+"addresses"
+msgstr ""
+
+#: cmd/incus/import.go:34
 msgid "Import backups of instances including their snapshots."
 msgstr ""
 "インスタンスのバックアップをスナップショットを含んだ状態でインポートします。"
@@ -4657,7 +4663,7 @@ msgstr ""
 msgid "Import images into the image store"
 msgstr "イメージをイメージストアにインポートします"
 
-#: cmd/incus/import.go:32
+#: cmd/incus/import.go:33
 msgid "Import instance backups"
 msgstr "インスタンスのバックアップをインポートします"
 
@@ -4685,7 +4691,7 @@ msgstr "インスタンスのインポート中: %s"
 msgid "Importing custom volume: %s"
 msgstr "カスタムボリュームのインポート中: %s"
 
-#: cmd/incus/import.go:92
+#: cmd/incus/import.go:97
 #, c-format
 msgid "Importing instance: %s"
 msgstr "インスタンスのインポート中: %s"
@@ -6589,7 +6595,7 @@ msgstr "新しいエイリアスを定義する"
 msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr "イメージに新しいエイリアスを追加します"
 
-#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:56
+#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
 #: cmd/incus/move.go:63
 #, fuzzy
 msgid ""
@@ -6828,7 +6834,7 @@ msgstr "バックグラウンド操作 %s を削除しました"
 msgid "Optimized Storage"
 msgstr "最適化されたストレージ"
 
-#: cmd/incus/main.go:177
+#: cmd/incus/main.go:182
 msgid "Override the source project"
 msgstr "プロジェクトを指定します"
 
@@ -6925,7 +6931,7 @@ msgstr "送信パケット"
 msgid "Partitions:"
 msgstr "パーティション:"
 
-#: cmd/incus/main.go:577 cmd/incus/remote.go:232 cmd/incus/remote.go:948
+#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
 #: cmd/incus/remote.go:1139
 #, c-format
 msgid "Password for %s: "
@@ -7084,7 +7090,7 @@ msgstr ""
 msgid "Pretty rendering (short for --format=pretty)"
 msgstr "Pretty レンダリング（--format=pretty の短縮系）"
 
-#: cmd/incus/main.go:175
+#: cmd/incus/main.go:180
 msgid "Print help"
 msgstr "ヘルプを表示します"
 
@@ -7097,7 +7103,7 @@ msgstr "クライアント証明書がサーバに格納されました:"
 msgid "Print the raw response"
 msgstr "レスポンスをそのまま表示します"
 
-#: cmd/incus/main.go:174
+#: cmd/incus/main.go:179
 msgid "Print version number"
 msgstr "バージョン番号を表示します"
 
@@ -8296,11 +8302,11 @@ msgstr ""
 msgid "Show a summary of used IP ranges per subnet"
 msgstr ""
 
-#: cmd/incus/main.go:178
+#: cmd/incus/main.go:183
 msgid "Show all debug messages"
 msgstr "デバッグメッセージをすべて表示します"
 
-#: cmd/incus/main.go:179
+#: cmd/incus/main.go:184
 msgid "Show all information messages"
 msgstr "詳細な情報を出力します"
 
@@ -8354,7 +8360,7 @@ msgstr "インスタンスもしくはサーバの情報を表示します"
 msgid "Show instance snapshot configuration"
 msgstr "インスタンスもしくはサーバの設定を表示します"
 
-#: cmd/incus/main.go:384 cmd/incus/main.go:385
+#: cmd/incus/main.go:389 cmd/incus/main.go:390
 msgid "Show less common commands"
 msgstr "全てのコマンドを表示します (主なコマンドだけではなく)"
 
@@ -8762,7 +8768,7 @@ msgstr "ストレージプール %s はメンバ %s 上でペンディング状�
 msgid "Storage pool description"
 msgstr "ストレージプール %s を作成しました"
 
-#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:54
+#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
 #: cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr "ストレージプール名"
@@ -9297,7 +9303,7 @@ msgstr "作成するタイプ（file, symlink, directory）"
 msgid "There is no config key to set on an instance snapshot."
 msgstr "インスタンスのスナップショットに設定する設定キーはありません。"
 
-#: cmd/incus/main.go:436
+#: cmd/incus/main.go:441
 #, fuzzy
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
@@ -9379,7 +9385,7 @@ msgstr ""
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "コンソールから切り離すには <ctrl>+a q を押します"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:624
 #, fuzzy, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -9972,7 +9978,7 @@ msgstr ""
 "最適化された形でストレージドライバを使います (同様のプール上にのみリストアで"
 "きます)"
 
-#: cmd/incus/main.go:181
+#: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "サブコマンドを見るには help もしくは --help を使ってください"
 
@@ -10829,7 +10835,7 @@ msgstr ""
 "lxc image edit <image> < image.yaml\n"
 "    YAML ファイルからイメージプロパティをロードします"
 
-#: cmd/incus/import.go:36
+#: cmd/incus/import.go:37
 msgid ""
 "incus import backup0.tar.gz\n"
 "    Create a new instance using backup0.tar.gz as the source.\n"
@@ -10846,7 +10852,11 @@ msgid ""
 "device to match the local network.\n"
 "\n"
 "incus import backup0.tar.gz -c boot.autostart=true\n"
-"    Create a new instance, overriding one of its configuration keys."
+"    Create a new instance, overriding one of its configuration keys.\n"
+"\n"
+"incus import backup0.tar.gz u3 --copy\n"
+"    Create a new instance named u3 with a new identity, alongside the "
+"instance the backup was made from."
 msgstr ""
 
 #: cmd/incus/info.go:46

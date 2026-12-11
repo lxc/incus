@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-30 18:10-0500\n"
+"POT-Creation-Date: 2026-12-11 18:31-0500\n"
 "PO-Revision-Date: 2026-04-27 17:09+0000\n"
 "Last-Translator: Kazantsev Mikhail <kazan417@mail.ru>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/incus/cli/ru/>\n"
@@ -1871,11 +1871,11 @@ msgstr "Кластеризация включена"
 msgid "Columns"
 msgstr "Столбцы"
 
-#: cmd/incus/main.go:156
+#: cmd/incus/main.go:161
 msgid "Command line client for Incus"
 msgstr "Клиент командной строки для Incus"
 
-#: cmd/incus/main.go:157
+#: cmd/incus/main.go:162
 msgid ""
 "Command line client for Incus\n"
 "\n"
@@ -1915,7 +1915,7 @@ msgstr ""
 "Используемый алгоритм сжатия (отсутствует для несжатых томов, игнорируется "
 "для томов хранения ISO)"
 
-#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:55
+#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
 #, fuzzy
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
@@ -2822,7 +2822,7 @@ msgid "Don't require user confirmation for using --force"
 msgstr ""
 "Не требовать подтверждение пользователя для использования параметра --force"
 
-#: cmd/incus/main.go:180
+#: cmd/incus/main.go:185
 msgid "Don't show progress information"
 msgstr "Не показывать информацию о прогрессе"
 
@@ -3148,7 +3148,7 @@ msgstr "Ошибка при сбросе свойства: %v"
 msgid "Error updating template file: %s"
 msgstr "Ошибка обновления шаблона файла: %s"
 
-#: cmd/incus/main.go:445
+#: cmd/incus/main.go:450
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Ошибка при выполнении расширения псевдонима: %s\n"
@@ -4003,7 +4003,7 @@ msgstr "Принудительно остановить экземпляр"
 msgid "Force the removal of running instances"
 msgstr "Принудительное удаление запущенных экземпляров"
 
-#: cmd/incus/main.go:176
+#: cmd/incus/main.go:181
 msgid "Force using the local unix socket"
 msgstr "Принудительное использование локального Unix-сокета"
 
@@ -4625,7 +4625,7 @@ msgstr "Если псевдоним образа уже существует, у
 msgid "If an instance is running, stop it and then rebuild it"
 msgstr "Если запущен экземпляр, остановите его, а затем пересоздайте"
 
-#: cmd/incus/main.go:182
+#: cmd/incus/main.go:187
 msgid ""
 "If the command is valid, explain its parsed arguments instead of running it"
 msgstr ""
@@ -4641,7 +4641,7 @@ msgid "If the snapshot name already exists, delete and create a new one"
 msgstr ""
 "Если имя моментального снимка уже существует, удалить его и создать новый"
 
-#: cmd/incus/main.go:611
+#: cmd/incus/main.go:616
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4716,7 +4716,13 @@ msgstr "Немедленно подключиться к консоли"
 msgid "Import Secure Boot signatures"
 msgstr "Удалить дистанционные сервера"
 
-#: cmd/incus/import.go:33
+#: cmd/incus/import.go:61
+msgid ""
+"Import as a copy, resetting volatile keys like volatile.uuid and MAC "
+"addresses"
+msgstr ""
+
+#: cmd/incus/import.go:34
 msgid "Import backups of instances including their snapshots."
 msgstr "Импорт резервных копий экземпляров, включая их снимки."
 
@@ -4758,7 +4764,7 @@ msgstr ""
 msgid "Import images into the image store"
 msgstr "Импортировать образы в хранилище образов"
 
-#: cmd/incus/import.go:32
+#: cmd/incus/import.go:33
 msgid "Import instance backups"
 msgstr "Импортировать резервные копии экземпляра"
 
@@ -4785,7 +4791,7 @@ msgstr "Импортирование сегмента хранилища: %s"
 msgid "Importing custom volume: %s"
 msgstr "Импорт пользовательского тома: %s"
 
-#: cmd/incus/import.go:92
+#: cmd/incus/import.go:97
 #, c-format
 msgid "Importing instance: %s"
 msgstr "Импортирование экземпляра: %s"
@@ -6684,7 +6690,7 @@ msgstr "Новый псевдоним для заданной цели"
 msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr "Новые псевдонимы для добавления к образу"
 
-#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:56
+#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
 #: cmd/incus/move.go:63
 #, fuzzy
 msgid ""
@@ -6921,7 +6927,7 @@ msgstr "Операция %s удалена"
 msgid "Optimized Storage"
 msgstr "Оптимизированное хранилище"
 
-#: cmd/incus/main.go:177
+#: cmd/incus/main.go:182
 msgid "Override the source project"
 msgstr "Переопределить исходный проект"
 
@@ -7017,7 +7023,7 @@ msgstr "Пакетов отправлено"
 msgid "Partitions:"
 msgstr "Разделы:"
 
-#: cmd/incus/main.go:577 cmd/incus/remote.go:232 cmd/incus/remote.go:948
+#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
 #: cmd/incus/remote.go:1139
 #, c-format
 msgid "Password for %s: "
@@ -7176,7 +7182,7 @@ msgstr ""
 msgid "Pretty rendering (short for --format=pretty)"
 msgstr "Красивая отрисовка (сокращенно --format=pretty)"
 
-#: cmd/incus/main.go:175
+#: cmd/incus/main.go:180
 msgid "Print help"
 msgstr "Вывести справку"
 
@@ -7190,7 +7196,7 @@ msgstr ""
 msgid "Print the raw response"
 msgstr "Вывести необработанный ответ"
 
-#: cmd/incus/main.go:174
+#: cmd/incus/main.go:179
 msgid "Print version number"
 msgstr "Вывести номер версии"
 
@@ -8357,11 +8363,11 @@ msgstr ""
 msgid "Show a summary of used IP ranges per subnet"
 msgstr ""
 
-#: cmd/incus/main.go:178
+#: cmd/incus/main.go:183
 msgid "Show all debug messages"
 msgstr "Показать все отладочные сообщения"
 
-#: cmd/incus/main.go:179
+#: cmd/incus/main.go:184
 msgid "Show all information messages"
 msgstr "Показать все информационные сообщения"
 
@@ -8414,7 +8420,7 @@ msgstr "Показать информацию об экземпляре или �
 msgid "Show instance snapshot configuration"
 msgstr "Показать конфигурацию моментального снимка экземпляра"
 
-#: cmd/incus/main.go:384 cmd/incus/main.go:385
+#: cmd/incus/main.go:389 cmd/incus/main.go:390
 msgid "Show less common commands"
 msgstr "Показать менее распространенные команды"
 
@@ -8821,7 +8827,7 @@ msgstr "Пул хранения %s в режиме ожидания у учас�
 msgid "Storage pool description"
 msgstr "Описание пула хранения"
 
-#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:54
+#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
 #: cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr "Название пула хранения"
@@ -9352,7 +9358,7 @@ msgstr ""
 "Конфигурационного параметра для установки на моментальный снимок экземпляра "
 "нет."
 
-#: cmd/incus/main.go:436
+#: cmd/incus/main.go:441
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9426,7 +9432,7 @@ msgstr "Для создания новой сети используйте ко�
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "Чтобы отсоединиться от консоли, нажмите: <ctrl>+a q"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:624
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -10017,7 +10023,7 @@ msgstr ""
 "Использовать формат, оптимизированный для драйвера хранилища (может быть "
 "восстановлен только в аналогичном пуле, игнорируется для томов хранения ISO)"
 
-#: cmd/incus/main.go:181
+#: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Используйте с командой help или --help для просмотра подкоманд"
 
@@ -10877,7 +10883,7 @@ msgstr ""
 "incus image edit <image> < image.yaml\n"
 "    Загрузить свойства образа из файла YAML"
 
-#: cmd/incus/import.go:36
+#: cmd/incus/import.go:37
 msgid ""
 "incus import backup0.tar.gz\n"
 "    Create a new instance using backup0.tar.gz as the source.\n"
@@ -10894,7 +10900,11 @@ msgid ""
 "device to match the local network.\n"
 "\n"
 "incus import backup0.tar.gz -c boot.autostart=true\n"
-"    Create a new instance, overriding one of its configuration keys."
+"    Create a new instance, overriding one of its configuration keys.\n"
+"\n"
+"incus import backup0.tar.gz u3 --copy\n"
+"    Create a new instance named u3 with a new identity, alongside the "
+"instance the backup was made from."
 msgstr ""
 
 #: cmd/incus/info.go:46

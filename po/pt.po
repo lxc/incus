@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-30 18:10-0500\n"
+"POT-Creation-Date: 2026-12-11 18:31-0500\n"
 "PO-Revision-Date: 2026-04-29 08:09+0000\n"
 "Last-Translator: Américo Monteiro <a_monteiro@gmx.com>\n"
 "Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/"
@@ -1866,11 +1866,11 @@ msgstr "Ativado o agrupamento"
 msgid "Columns"
 msgstr "Colunas"
 
-#: cmd/incus/main.go:156
+#: cmd/incus/main.go:161
 msgid "Command line client for Incus"
 msgstr "Cliente de linha de comandos para Incus"
 
-#: cmd/incus/main.go:157
+#: cmd/incus/main.go:162
 msgid ""
 "Command line client for Incus\n"
 "\n"
@@ -1910,7 +1910,7 @@ msgstr ""
 "Algoritmo de compressão a usar (nenhum para não comprimido, ignorado para "
 "volumes de armazenamento ISO)"
 
-#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:55
+#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
 #, fuzzy
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
@@ -2806,7 +2806,7 @@ msgstr "Deseja continuar sem provisionamento fino?"
 msgid "Don't require user confirmation for using --force"
 msgstr "Não requer confirmação do utilizador para usar --force"
 
-#: cmd/incus/main.go:180
+#: cmd/incus/main.go:185
 msgid "Don't show progress information"
 msgstr "Não mostra informações de progresso"
 
@@ -3129,7 +3129,7 @@ msgstr "Erro ao remover definição: %v"
 msgid "Error updating template file: %s"
 msgstr "Erro ao atualizar ficheiro modelo: %s"
 
-#: cmd/incus/main.go:445
+#: cmd/incus/main.go:450
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Erro ao executar a expansão de alias: %s\n"
@@ -3989,7 +3989,7 @@ msgstr "Força a instância a parar"
 msgid "Force the removal of running instances"
 msgstr "Força a remoção de instâncias em execução"
 
-#: cmd/incus/main.go:176
+#: cmd/incus/main.go:181
 msgid "Force using the local unix socket"
 msgstr "Força o usar do socket unix local"
 
@@ -4599,7 +4599,7 @@ msgstr "Se o alias da imagem já existir, apaga e cria um novo"
 msgid "If an instance is running, stop it and then rebuild it"
 msgstr "Se uma instância estiver a correr, pára-a e depois recompila-a"
 
-#: cmd/incus/main.go:182
+#: cmd/incus/main.go:187
 msgid ""
 "If the command is valid, explain its parsed arguments instead of running it"
 msgstr ""
@@ -4614,7 +4614,7 @@ msgstr "Se o alias da imagem já existir, apaga e cria um novo"
 msgid "If the snapshot name already exists, delete and create a new one"
 msgstr "Se o nome do instantâneo já existir, apaga e cria um novo"
 
-#: cmd/incus/main.go:611
+#: cmd/incus/main.go:616
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4686,7 +4686,13 @@ msgstr "Anexar imediatamente à consola"
 msgid "Import Secure Boot signatures"
 msgstr "Remove remotos"
 
-#: cmd/incus/import.go:33
+#: cmd/incus/import.go:61
+msgid ""
+"Import as a copy, resetting volatile keys like volatile.uuid and MAC "
+"addresses"
+msgstr ""
+
+#: cmd/incus/import.go:34
 msgid "Import backups of instances including their snapshots."
 msgstr "Importa backups de instâncias incluindo seus instantâneos."
 
@@ -4729,7 +4735,7 @@ msgstr ""
 msgid "Import images into the image store"
 msgstr "Importa imagem para a loja de imagens"
 
-#: cmd/incus/import.go:32
+#: cmd/incus/import.go:33
 msgid "Import instance backups"
 msgstr "Importa salvaguardas da instância"
 
@@ -4755,7 +4761,7 @@ msgstr "A importar bucket: %s"
 msgid "Importing custom volume: %s"
 msgstr "A importar volume personalizado: %s"
 
-#: cmd/incus/import.go:92
+#: cmd/incus/import.go:97
 #, c-format
 msgid "Importing instance: %s"
 msgstr "A importar instância: %s"
@@ -6652,7 +6658,7 @@ msgstr "Novo alias para definir no alvo"
 msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr "Novos aliases para adicionar à imagem"
 
-#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:56
+#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
 #: cmd/incus/move.go:63
 #, fuzzy
 msgid ""
@@ -6887,7 +6893,7 @@ msgstr "Operação %s apagada"
 msgid "Optimized Storage"
 msgstr "Armazenamento Otimizado"
 
-#: cmd/incus/main.go:177
+#: cmd/incus/main.go:182
 msgid "Override the source project"
 msgstr "Sobrepor o projeto fonte"
 
@@ -6981,7 +6987,7 @@ msgstr "Pacotes enviados"
 msgid "Partitions:"
 msgstr "Partições:"
 
-#: cmd/incus/main.go:577 cmd/incus/remote.go:232 cmd/incus/remote.go:948
+#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
 #: cmd/incus/remote.go:1139
 #, c-format
 msgid "Password for %s: "
@@ -7137,7 +7143,7 @@ msgstr ""
 msgid "Pretty rendering (short for --format=pretty)"
 msgstr "Renderização bonita (curto para --format=pretty)"
 
-#: cmd/incus/main.go:175
+#: cmd/incus/main.go:180
 msgid "Print help"
 msgstr "Escreve ajuda"
 
@@ -7150,7 +7156,7 @@ msgstr ""
 msgid "Print the raw response"
 msgstr "Escreve a resposta crua"
 
-#: cmd/incus/main.go:174
+#: cmd/incus/main.go:179
 msgid "Print version number"
 msgstr "Escreve número da versão"
 
@@ -8311,11 +8317,11 @@ msgstr ""
 msgid "Show a summary of used IP ranges per subnet"
 msgstr ""
 
-#: cmd/incus/main.go:178
+#: cmd/incus/main.go:183
 msgid "Show all debug messages"
 msgstr "Mostra todas as mensagens de depuração"
 
-#: cmd/incus/main.go:179
+#: cmd/incus/main.go:184
 msgid "Show all information messages"
 msgstr "Mostra todas as mensagens de informação"
 
@@ -8368,7 +8374,7 @@ msgstr "Mostra informações de instância ou servidor"
 msgid "Show instance snapshot configuration"
 msgstr "Mostra configuração de instantâneo de instância"
 
-#: cmd/incus/main.go:384 cmd/incus/main.go:385
+#: cmd/incus/main.go:389 cmd/incus/main.go:390
 msgid "Show less common commands"
 msgstr "Mostra comandos menos comuns"
 
@@ -8775,7 +8781,7 @@ msgstr "Pool de armazenamento %s pendente de membro %s"
 msgid "Storage pool description"
 msgstr "Descrição de pool de armazenamento"
 
-#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:54
+#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
 #: cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr "Nome de pool de armazenamento"
@@ -9310,7 +9316,7 @@ msgid "There is no config key to set on an instance snapshot."
 msgstr ""
 "Não há nenhuma chave de configuração a definir a um instantâneo de instância."
 
-#: cmd/incus/main.go:436
+#: cmd/incus/main.go:441
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9383,7 +9389,7 @@ msgstr "Para criar uma nova rede, use: incus network create"
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "Para separar da consola, pressione: <ctrl>+a q"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:624
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -9978,7 +9984,7 @@ msgstr ""
 "Usa o formato optimizado do driver de armazenamento (só pode ser restaurado "
 "num pool semelhante, ignorado para volumes de armazenamento ISO)"
 
-#: cmd/incus/main.go:181
+#: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Usa com ajuda ou --help para visualizar sub-comandos"
 
@@ -10823,7 +10829,7 @@ msgstr ""
 "incus image edit <imagem> < image.yaml\n"
 "    Carrega as propriedades da imagem a partir dum ficheiro YAML"
 
-#: cmd/incus/import.go:36
+#: cmd/incus/import.go:37
 msgid ""
 "incus import backup0.tar.gz\n"
 "    Create a new instance using backup0.tar.gz as the source.\n"
@@ -10840,7 +10846,11 @@ msgid ""
 "device to match the local network.\n"
 "\n"
 "incus import backup0.tar.gz -c boot.autostart=true\n"
-"    Create a new instance, overriding one of its configuration keys."
+"    Create a new instance, overriding one of its configuration keys.\n"
+"\n"
+"incus import backup0.tar.gz u3 --copy\n"
+"    Create a new instance named u3 with a new identity, alongside the "
+"instance the backup was made from."
 msgstr ""
 
 #: cmd/incus/info.go:46

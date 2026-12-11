@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-11-30 18:10-0500\n"
+"POT-Creation-Date: 2026-12-11 18:31-0500\n"
 "PO-Revision-Date: 2026-04-21 03:01+0000\n"
 "Last-Translator: Anonymous <noreply@weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/incus/cli/sv/>\n"
@@ -1852,11 +1852,11 @@ msgstr "Klustering aktiverad"
 msgid "Columns"
 msgstr "Kolumner"
 
-#: cmd/incus/main.go:156
+#: cmd/incus/main.go:161
 msgid "Command line client for Incus"
 msgstr "Kommandoradsklient för Incus"
 
-#: cmd/incus/main.go:157
+#: cmd/incus/main.go:162
 msgid ""
 "Command line client for Incus\n"
 "\n"
@@ -1894,7 +1894,7 @@ msgstr ""
 "Komprimeringsalgoritm som ska användas (ingen för okomprimerat, ignoreras "
 "för ISO-lagringsvolymer)"
 
-#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:55
+#: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
 #, fuzzy
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
@@ -2789,7 +2789,7 @@ msgstr "Vill du fortsätta utan tunn provisionering?"
 msgid "Don't require user confirmation for using --force"
 msgstr "Kräv inte användarens bekräftelse för att använda --force"
 
-#: cmd/incus/main.go:180
+#: cmd/incus/main.go:185
 msgid "Don't show progress information"
 msgstr "Visa inte information om framsteg"
 
@@ -3113,7 +3113,7 @@ msgstr "Fel vid borttagning av egenskap: %v"
 msgid "Error updating template file: %s"
 msgstr "Fel vid uppdatering av mallfil: %s"
 
-#: cmd/incus/main.go:445
+#: cmd/incus/main.go:450
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Fel vid exekvering av aliasutvidgning: %s\n"
@@ -3960,7 +3960,7 @@ msgstr "Tvinga instansen att stanna"
 msgid "Force the removal of running instances"
 msgstr "Tvinga bort aktiva instanser"
 
-#: cmd/incus/main.go:176
+#: cmd/incus/main.go:181
 msgid "Force using the local unix socket"
 msgstr "Tvinga användning av den lokala Unix-socketen"
 
@@ -4571,7 +4571,7 @@ msgstr "Om bildaliaset redan finns, ta bort det och skapa ett nytt"
 msgid "If an instance is running, stop it and then rebuild it"
 msgstr "Om en instans körs, stoppa den och bygg om den sedan"
 
-#: cmd/incus/main.go:182
+#: cmd/incus/main.go:187
 msgid ""
 "If the command is valid, explain its parsed arguments instead of running it"
 msgstr ""
@@ -4587,7 +4587,7 @@ msgid "If the snapshot name already exists, delete and create a new one"
 msgstr ""
 "Om namnet på ögonblicksbilden redan finns, ta bort det och skapa ett nytt"
 
-#: cmd/incus/main.go:611
+#: cmd/incus/main.go:616
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4661,7 +4661,13 @@ msgstr "Fäst omedelbart på konsolen"
 msgid "Import Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
 
-#: cmd/incus/import.go:33
+#: cmd/incus/import.go:61
+msgid ""
+"Import as a copy, resetting volatile keys like volatile.uuid and MAC "
+"addresses"
+msgstr ""
+
+#: cmd/incus/import.go:34
 msgid "Import backups of instances including their snapshots."
 msgstr ""
 "Importera säkerhetskopior av instanser inklusive deras ögonblicksbilder."
@@ -4704,7 +4710,7 @@ msgstr ""
 msgid "Import images into the image store"
 msgstr "Importera avbilder till avbildslagring"
 
-#: cmd/incus/import.go:32
+#: cmd/incus/import.go:33
 msgid "Import instance backups"
 msgstr "Importera instansbackuper"
 
@@ -4730,7 +4736,7 @@ msgstr "Importerar bucket: %s"
 msgid "Importing custom volume: %s"
 msgstr "Importera anpassad volym: %s"
 
-#: cmd/incus/import.go:92
+#: cmd/incus/import.go:97
 #, c-format
 msgid "Importing instance: %s"
 msgstr "Importera instans: %s"
@@ -6606,7 +6612,7 @@ msgstr "Nytt alias att definiera vid målet"
 msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr "Nya alias att lägga till i avbildningen"
 
-#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:56
+#: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
 #: cmd/incus/move.go:63
 #, fuzzy
 msgid ""
@@ -6836,7 +6842,7 @@ msgstr "Operation %s raderad"
 msgid "Optimized Storage"
 msgstr "Optimerad lagring"
 
-#: cmd/incus/main.go:177
+#: cmd/incus/main.go:182
 msgid "Override the source project"
 msgstr "Åsidosätt källprojektet"
 
@@ -6931,7 +6937,7 @@ msgstr "Skickade paket"
 msgid "Partitions:"
 msgstr "Partitioner:"
 
-#: cmd/incus/main.go:577 cmd/incus/remote.go:232 cmd/incus/remote.go:948
+#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
 #: cmd/incus/remote.go:1139
 #, c-format
 msgid "Password for %s: "
@@ -7086,7 +7092,7 @@ msgstr ""
 msgid "Pretty rendering (short for --format=pretty)"
 msgstr "Snygg rendering (förkortning för --format=pretty)"
 
-#: cmd/incus/main.go:175
+#: cmd/incus/main.go:180
 msgid "Print help"
 msgstr "Skriv ut hjälp"
 
@@ -7099,7 +7105,7 @@ msgstr ""
 msgid "Print the raw response"
 msgstr "Skriv ut det råa svaret"
 
-#: cmd/incus/main.go:174
+#: cmd/incus/main.go:179
 msgid "Print version number"
 msgstr "Skriv ut versionsnummer"
 
@@ -8257,11 +8263,11 @@ msgstr ""
 msgid "Show a summary of used IP ranges per subnet"
 msgstr ""
 
-#: cmd/incus/main.go:178
+#: cmd/incus/main.go:183
 msgid "Show all debug messages"
 msgstr "Visa alla felsökningsmeddelanden"
 
-#: cmd/incus/main.go:179
+#: cmd/incus/main.go:184
 msgid "Show all information messages"
 msgstr "Visa alla informationsmeddelanden"
 
@@ -8314,7 +8320,7 @@ msgstr "Visa instans- eller serverinformation"
 msgid "Show instance snapshot configuration"
 msgstr "Visa konfiguration för instansöversikt"
 
-#: cmd/incus/main.go:384 cmd/incus/main.go:385
+#: cmd/incus/main.go:389 cmd/incus/main.go:390
 msgid "Show less common commands"
 msgstr "Visa mindre vanliga kommandon"
 
@@ -8719,7 +8725,7 @@ msgstr "Lagringspool %s väntar på medlem %s"
 msgid "Storage pool description"
 msgstr "Beskrivning av lagringspool"
 
-#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:54
+#: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
 #: cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr "Lagringspoolens namn"
@@ -9243,7 +9249,7 @@ msgid "There is no config key to set on an instance snapshot."
 msgstr ""
 "Det finns ingen konfigurationsnyckel att ställa in på en instanssnapshot."
 
-#: cmd/incus/main.go:436
+#: cmd/incus/main.go:441
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9315,7 +9321,7 @@ msgstr "För att skapa ett nytt nätverk, använd: incus network create"
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "För att koppla bort från konsolen, tryck på: <ctrl>+a q"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:624
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -9902,7 +9908,7 @@ msgstr ""
 "Använd lagringsdrivrutinens optimerade format (kan endast återställas på en "
 "liknande pool, ignoreras för ISO-lagringsvolymer)"
 
-#: cmd/incus/main.go:181
+#: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Använd med help eller --help för att visa underkommandon"
 
@@ -10754,7 +10760,7 @@ msgstr ""
 "incus image edit <avbildning> < image.yaml\n"
 "    Ladda bildegenskaperna från en YAML-fil"
 
-#: cmd/incus/import.go:36
+#: cmd/incus/import.go:37
 msgid ""
 "incus import backup0.tar.gz\n"
 "    Create a new instance using backup0.tar.gz as the source.\n"
@@ -10771,7 +10777,11 @@ msgid ""
 "device to match the local network.\n"
 "\n"
 "incus import backup0.tar.gz -c boot.autostart=true\n"
-"    Create a new instance, overriding one of its configuration keys."
+"    Create a new instance, overriding one of its configuration keys.\n"
+"\n"
+"incus import backup0.tar.gz u3 --copy\n"
+"    Create a new instance named u3 with a new identity, alongside the "
+"instance the backup was made from."
 msgstr ""
 
 #: cmd/incus/info.go:46
