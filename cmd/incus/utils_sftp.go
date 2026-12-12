@@ -56,7 +56,7 @@ func sftpSetOwnerMode(sftpConn *sftp.Client, targetPath string, args incus.Insta
 
 		err = sftpConn.Chown(targetPath, int(args.UID), int(args.GID))
 		if err != nil {
-			logger.Infof("Failed to set owner on %s: %v", targetPath, err)
+			logger.Infof(i18n.G("Failed to set owner on %s: %v"), targetPath, err)
 		}
 	}
 
@@ -64,7 +64,7 @@ func sftpSetOwnerMode(sftpConn *sftp.Client, targetPath string, args incus.Insta
 	if args.Mode >= 0 {
 		err = sftpConn.Chmod(targetPath, fs.FileMode(args.Mode))
 		if err != nil {
-			logger.Infof("Failed to set mode on %s: %v", targetPath, err)
+			logger.Infof(i18n.G("Failed to set mode on %s: %v"), targetPath, err)
 		}
 	}
 
@@ -79,7 +79,7 @@ func sftpSetLocalAttrs(target string, fInfo os.FileInfo) {
 	if ok {
 		err := os.Lchown(target, int(fileStat.UID), int(fileStat.GID))
 		if err != nil {
-			logger.Infof("Failed to set owner on %s: %v", target, err)
+			logger.Infof(i18n.G("Failed to set owner on %s: %v"), target, err)
 		}
 	}
 
@@ -87,7 +87,7 @@ func sftpSetLocalAttrs(target string, fInfo os.FileInfo) {
 	if fInfo.Mode()&os.ModeSymlink == 0 {
 		err := os.Chmod(target, fInfo.Mode())
 		if err != nil {
-			logger.Infof("Failed to set mode on %s: %v", target, err)
+			logger.Infof(i18n.G("Failed to set mode on %s: %v"), target, err)
 		}
 	}
 
@@ -95,7 +95,7 @@ func sftpSetLocalAttrs(target string, fInfo os.FileInfo) {
 	if ok {
 		err := internalIO.Lchtimes(target, fileStat.AccessTime(), fileStat.ModTime())
 		if err != nil {
-			logger.Infof("Failed to set timestamps on %s: %v", target, err)
+			logger.Infof(i18n.G("Failed to set timestamps on %s: %v"), target, err)
 		}
 	}
 }
@@ -104,14 +104,23 @@ func sftpSetLocalAttrs(target string, fInfo os.FileInfo) {
 func sftpSetRemoteTimes(sftpConn *sftp.Client, targetPath string, fInfo os.FileInfo) {
 	err := sftpConn.Chtimes(targetPath, fInfo.ModTime(), fInfo.ModTime())
 	if err != nil {
-		logger.Infof("Failed to set timestamps on %s: %v", targetPath, err)
+		logger.Infof(i18n.G("Failed to set timestamps on %s: %v"), targetPath, err)
 	}
 }
 
 // sftpPushArgs fills in the unset ownership and mode of args from the source, similar to cp.
 // Without archive, only newly created files get the source permission bits, masked by the umask.
 func sftpPushArgs(args *incus.InstanceFileArgs, fInfo os.FileInfo, archive bool, exists bool) {
-	mode, uid, gid := internalIO.GetOwnerMode(fInfo)
+	var mode os.FileMode
+	var uid, gid int
+	sftpInfo, ok := fInfo.Sys().(*sftp.FileStat)
+	if ok {
+		mode = fInfo.Mode()
+		uid = int(sftpInfo.UID)
+		gid = int(sftpInfo.GID)
+	} else {
+		mode, uid, gid = internalIO.GetOwnerMode(fInfo)
+	}
 
 	if !archive {
 		if !exists && args.Mode == -1 {
@@ -192,11 +201,11 @@ func sftpCreateFile(sftpConn *sftp.Client, targetPath string, args incus.Instanc
 }
 
 // sftpRecursivePullFile pulls a remote path into targetDir.
-func sftpRecursivePullFile(sftpConn *sftp.Client, fInfo os.FileInfo, source string, normalizedSource string, targetDir string, quiet bool, archive bool, dereference bool, createRoot bool) error {
+func sftpRecursivePullFile(sftpConn *sftp.Client, handler pullHandler, fInfo os.FileInfo, source string, normalizedSource string, targetDir string, quiet bool, archive bool, dereference bool, createRoot bool) error {
 	// Symlinks created during this transfer, which a malicious server must not be able to make us follow.
 	symlinks := map[string]os.FileInfo{}
 
-	return sftpRecursivePullEntry(sftpConn, fInfo, source, normalizedSource, targetDir, quiet, archive, dereference, createRoot, symlinks)
+	return sftpRecursivePullEntry(sftpConn, handler, fInfo, source, normalizedSource, targetDir, quiet, archive, dereference, createRoot, symlinks)
 }
 
 // sftpPlantedSymlink returns the symlink created during this transfer that the target refers to.
@@ -218,7 +227,7 @@ func sftpPlantedSymlink(target string, symlinks map[string]os.FileInfo) (string,
 
 // sftpRecursivePullEntry pulls a remote path and, for directories, its content.
 // Pre-existing symlinks in the target are followed like cp does, but never ones created by this transfer.
-func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source string, normalizedSource string, targetDir string, quiet bool, archive bool, dereference bool, createRoot bool, symlinks map[string]os.FileInfo) error {
+func sftpRecursivePullEntry(sftpConn *sftp.Client, handler pullHandler, fInfo os.FileInfo, source string, normalizedSource string, targetDir string, quiet bool, archive bool, dereference bool, createRoot bool, symlinks map[string]os.FileInfo) error {
 	var fileType string
 	if fInfo.IsDir() {
 		fileType = "directory"
@@ -239,12 +248,12 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 		target = filepath.Join(targetDir, root)
 	}
 
-	logger.Infof("Pulling %s from %s (%s)", target, normalizedSource, fileType)
+	logger.Infof(i18n.G("Pulling %s from %s (%s)"), target, normalizedSource, fileType)
 
 	// Never write through a symlink planted earlier in this same pull, replace it instead.
 	name, planted := sftpPlantedSymlink(target, symlinks)
 	if planted {
-		err := os.Remove(target)
+		err := handler.remove(target)
 		if err != nil {
 			return err
 		}
@@ -256,7 +265,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 	case "directory":
 		// Keep the directory writable until its content has been pulled.
 		created := true
-		err := os.Mkdir(target, fInfo.Mode().Perm()|0o700)
+		err := handler.mkdir(target, fInfo.Mode().Perm()|0o700)
 		if err != nil {
 			// If the error isn’t that the path already exists, there’s nothing we can do about it.
 			if !errors.Is(err, os.ErrExist) {
@@ -292,7 +301,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 				return err
 			}
 
-			err = sftpRecursivePullEntry(sftpConn, nextInfo, nextP, nextP, target, quiet, archive, dereference, true, symlinks)
+			err = sftpRecursivePullEntry(sftpConn, handler, nextInfo, nextP, nextP, target, quiet, archive, dereference, true, symlinks)
 			if err != nil {
 				return err
 			}
@@ -301,7 +310,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 		if archive {
 			sftpSetLocalAttrs(target, fInfo)
 		} else if created {
-			err = os.Chmod(target, fInfo.Mode().Perm()&^internalIO.GetUmask())
+			err = handler.chmod(target, fInfo.Mode().Perm()&^internalIO.GetUmask())
 			if err != nil {
 				return err
 			}
@@ -316,7 +325,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 		defer logger.WarnOnErrorExcept(src.Close, []error{os.ErrClosed}, "Failed to close source file")
 
 		// New files get the source permissions (masked by the umask), existing ones keep theirs.
-		dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fInfo.Mode().Perm())
+		dst, err := handler.open(target, fInfo)
 		if err != nil {
 			return err
 		}
@@ -333,7 +342,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 			Tracker: &ioprogress.ProgressTracker{
 				Handler: func(bytesReceived int64, speed int64) {
 					progress.UpdateProgress(ioprogress.ProgressData{
-						Text: fmt.Sprintf("%s (%s/s)",
+						Text: fmt.Sprintf(i18n.G("%s (%s/s)"),
 							units.GetByteSizeString(bytesReceived, 2),
 							units.GetByteSizeString(speed, 2)),
 					})
@@ -370,12 +379,12 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, fInfo os.FileInfo, source str
 			return err
 		}
 
-		err = os.Symlink(linkTarget, target)
+		err = handler.symlink(linkTarget, target)
 		if err != nil {
 			return err
 		}
 
-		linkInfo, err := os.Lstat(target)
+		linkInfo, err := handler.lstat(target)
 		if err != nil {
 			return err
 		}
@@ -489,7 +498,7 @@ func sftpRecursivePushEntry(sftpConn *sftp.Client, p string, targetPath string, 
 				Length: contentLength,
 				Handler: func(percent int64, speed int64) {
 					progress.UpdateProgress(ioprogress.ProgressData{
-						Text: fmt.Sprintf("%d%% (%s/s)", percent,
+						Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), percent,
 							units.GetByteSizeString(speed, 2)),
 					})
 				},
@@ -501,7 +510,7 @@ func sftpRecursivePushEntry(sftpConn *sftp.Client, p string, targetPath string, 
 	_, err = sftpConn.Lstat(targetPath)
 	sftpPushArgs(&fileArgs, fInfo, archive, err == nil)
 
-	logger.Infof("Pushing %s to %s (%s)", p, targetPath, fileArgs.Type)
+	logger.Infof(i18n.G("Pushing %s to %s (%s)"), p, targetPath, fileArgs.Type)
 	err = sftpCreateFile(sftpConn, targetPath, fileArgs, true)
 	if fileArgs.Type != "directory" {
 		progress.Done("")
@@ -597,7 +606,7 @@ func sftpRecursiveMkdir(sftpConn *sftp.Client, p string, mode *os.FileMode, uid 
 			Type: "directory",
 		}
 
-		logger.Infof("Creating %s (%s)", cur, args.Type)
+		logger.Infof(i18n.G("Creating %s (%s)"), cur, args.Type)
 		err := sftpCreateFile(sftpConn, cur, args, false)
 		if err != nil {
 			return err
