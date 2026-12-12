@@ -1032,3 +1032,62 @@ func nbdProxy(conn net.Conn, connect func() (net.Conn, error)) {
 
 	wg.Wait()
 }
+
+// parseFileTestArgs parse file test args for both instance and storage volume.
+func parseFileTestArgs(storageVolume bool, args []string) (string, string, []string, error) {
+	var op, local string
+	var remote []string
+	l := len(args)
+	if storageVolume {
+		l = l - 1
+	}
+
+	switch l {
+	case 2:
+		// -e|-d|-f FILE...
+		op = args[0]
+		remote = args[1:]
+		if op != "-e" && op != "-d" && op != "-f" {
+			return "", "", nil, fmt.Errorf("Unknown test %q", op)
+		}
+
+	case 3:
+		// FILE1 -nt|-ot FILE...
+		local = args[0]
+		op = args[1]
+		remote = args[2:]
+		if op != "-nt" && op != "-ot" {
+			return "", "", nil, fmt.Errorf("Unknown test %q", op)
+		}
+
+	default:
+		return "", "", nil, errors.New("Invalid number of arguments")
+	}
+
+	return op, local, remote, nil
+}
+
+// checkFile evaluates the test operator and returns the result.
+func checkFile(op string, localPath string, remote os.FileInfo) bool {
+	switch op {
+	case "-e":
+		return remote != nil
+	case "-d":
+		return remote != nil && remote.IsDir()
+	case "-f":
+		return remote != nil && remote.Mode().IsRegular()
+	case "-nt", "-ot":
+		local, err := os.Stat(localPath)
+		if err != nil {
+			return false
+		}
+
+		if op == "-nt" {
+			return remote == nil || local.ModTime().After(remote.ModTime())
+		}
+
+		return remote != nil && local.ModTime().Before(remote.ModTime())
+	}
+
+	return false
+}
