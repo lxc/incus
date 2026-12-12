@@ -936,6 +936,7 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 	devicesChecks := map[string]func(value map[string]string) error{}
 
 	allowContainerLowLevel := false
+	allowContainerInterception := false
 	allowVMLowLevel := false
 	blockVMNesting := false
 	requireIsolated := false
@@ -954,11 +955,15 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 
 		switch restrictionKey {
 		case "restricted.containers.interception":
+			if restrictionValue == "full" {
+				allowContainerInterception = true
+			}
+
 			for _, key := range allowableIntercept {
 				containerConfigChecks[key] = func(instanceValue string) error {
 					disabled := util.IsFalseOrEmpty(instanceValue)
 
-					if restrictionValue != "allow" && !disabled {
+					if restrictionValue != "allow" && restrictionValue != "full" && !disabled {
 						return errors.New("Container syscall interception is forbidden")
 					}
 
@@ -1237,7 +1242,9 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 				continue
 			}
 
-			if isContainerOrProfile && !allowContainerLowLevel && isContainerLowLevelOptionForbidden(key) {
+			// All of the interception options come with "full".
+			intercept := allowContainerInterception && strings.HasPrefix(key, "security.syscalls.intercept")
+			if isContainerOrProfile && !allowContainerLowLevel && !intercept && isContainerLowLevelOptionForbidden(key) {
 				return fmt.Errorf("Use of low-level config %q on %s %q of project %q is forbidden", key, entityTypeLabel, entityName, project.Name)
 			}
 
