@@ -266,6 +266,12 @@ func checkMigrationServer(projectConfig map[string]string, mode string, operatio
 		return api.StatusErrorf(http.StatusBadRequest, "Invalid migration operation URL: %v", err)
 	}
 
+	// Only a bare operation URL is expected, keep the rest of the request out of the user's hands.
+	operationID, ok := strings.CutPrefix(u.EscapedPath(), "/1.0/operations/")
+	if !ok || operationID == "" || strings.Contains(operationID, "/") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return api.StatusErrorf(http.StatusBadRequest, "Invalid migration operation URL")
+	}
+
 	if !serverAllowed(projectConfig["restricted.migrations.servers"], u.Host) {
 		return api.StatusErrorf(http.StatusForbidden, "Migration server %q isn't allowed in this project", u.Host)
 	}
