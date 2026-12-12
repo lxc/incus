@@ -15,6 +15,7 @@ package main
 #include <sys/capability.h>
 #include <sys/fsuid.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/vfs.h>
@@ -484,6 +485,206 @@ static bool incus_cap_is_set(cap_t caps, cap_value_t cap, cap_flag_t flag)
 	return flagval == CAP_SET;
 }
 
+// Reads a small /proc file.
+static bool read_proc_file(const char *path, char *buf, size_t len)
+{
+	__do_close int fd = -EBADF;
+	ssize_t n;
+
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+
+	n = read(fd, buf, len - 1);
+	if (n < 0)
+		return false;
+
+	buf[n] = '\0';
+
+	return true;
+}
+
+static bool write_proc_file(const char *path, const char *value)
+{
+	__do_close int fd = -EBADF;
+	ssize_t len = strlen(value);
+
+	fd = open(path, O_WRONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+
+	return write(fd, value, len) == len;
+}
+
+// Move into the cgroups of the caller.
+static bool join_caller_cgroups(pid_t pid)
+{
+	char path[PATH_MAX], line[PATH_MAX];
+	bool ok = true;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "/proc/%d/cgroup", pid);
+	f = fopen(path, "re");
+	if (!f)
+		return false;
+
+	while (ok && fgets(line, sizeof(line), f)) {
+		char *controllers, *cgroup, *eol;
+		bool unified;
+		int ret;
+
+		// Lines are in the form <ID>:<controllers>:<path>.
+		eol = strchr(line, '\n');
+		controllers = strchr(line, ':');
+		cgroup = controllers ? strchr(controllers + 1, ':') : NULL;
+		if (!eol || !cgroup) {
+			ok = false;
+			break;
+		}
+
+		*eol = '\0';
+		*cgroup++ = '\0';
+		controllers++;
+		unified = (*controllers == '\0');
+		if (strncmp(controllers, "name=", 5) == 0)
+			controllers += 5;
+
+		if (unified)
+			ret = snprintf(path, sizeof(path), "/sys/fs/cgroup%s/cgroup.procs", cgroup);
+		else
+			ret = snprintf(path, sizeof(path), "/sys/fs/cgroup/%s%s/cgroup.procs", controllers, cgroup);
+
+		if (ret < 0 || ret >= sizeof(path)) {
+			ok = false;
+			break;
+		}
+
+		if (write_proc_file(path, "0"))
+			continue;
+
+		if (errno != ENOENT) {
+			ok = false;
+			break;
+		}
+
+		// Hybrid layout or a hierarchy that isn't mounted.
+		if (unified) {
+			ret = snprintf(path, sizeof(path), "/sys/fs/cgroup/unified%s/cgroup.procs", cgroup);
+			if (ret < 0 || ret >= sizeof(path) || !write_proc_file(path, "0"))
+				ok = false;
+		}
+	}
+
+	fclose(f);
+
+	return ok;
+}
+
+// Take on the resource limits, OOM score and capability bounding set of the caller.
+static bool copy_caller_limits(pid_t pid)
+{
+	char path[64], buf[4096], ours[64];
+	unsigned long long bounding;
+	bool found = false;
+	FILE *f;
+
+	// Lowering the score takes privileges we may not have when nested.
+	snprintf(path, sizeof(path), "/proc/%d/oom_score_adj", pid);
+	if (!read_proc_file(path, buf, sizeof(buf)) || !read_proc_file("/proc/self/oom_score_adj", ours, sizeof(ours)))
+		return false;
+
+	if (!write_proc_file("/proc/self/oom_score_adj", buf) && atoi(buf) >= atoi(ours))
+		return false;
+
+	for (int i = 0; i < RLIM_NLIMITS; i++) {
+		struct rlimit limit, own;
+
+		if (prlimit(pid, i, NULL, &limit))
+			return false;
+
+		if (prlimit(0, i, &limit, NULL) == 0)
+			continue;
+
+		// Same for going above our own hard limit.
+		if (errno != EPERM || prlimit(0, i, NULL, &own))
+			return false;
+
+		if (limit.rlim_max > own.rlim_max)
+			limit.rlim_max = own.rlim_max;
+
+		if (limit.rlim_cur > limit.rlim_max)
+			limit.rlim_cur = limit.rlim_max;
+
+		if (prlimit(0, i, &limit, NULL))
+			return false;
+	}
+
+	snprintf(path, sizeof(path), "/proc/%d/status", pid);
+	f = fopen(path, "re");
+	if (!f)
+		return false;
+
+	while (!found && fgets(buf, sizeof(buf), f))
+		found = sscanf(buf, "CapBnd: %llx", &bounding) == 1;
+
+	fclose(f);
+	if (!found)
+		return false;
+
+	for (int cap = 0; cap < 64; cap++) {
+		if (bounding & (1ULL << cap))
+			continue;
+
+		if (prctl(PR_CAPBSET_READ, cap) == 1 && prctl(PR_CAPBSET_DROP, cap))
+			return false;
+	}
+
+	return true;
+}
+
+// Have our next exec run under the LSM label of the caller.
+static bool lsm_exec_as_caller(pid_t pid)
+{
+	char path[64], ours[PATH_MAX], theirs[PATH_MAX], value[PATH_MAX + 8];
+	const char *exec_path = "/proc/self/attr/apparmor/exec";
+	bool apparmor = true;
+	char *mode;
+
+	if (!read_proc_file("/proc/self/attr/apparmor/current", ours, sizeof(ours))) {
+		if (access("/sys/fs/selinux/enforce", F_OK))
+			return true;
+
+		apparmor = false;
+		exec_path = "/proc/self/attr/exec";
+		if (!read_proc_file("/proc/self/attr/current", ours, sizeof(ours)))
+			return false;
+	}
+
+	snprintf(path, sizeof(path), apparmor ? "/proc/%d/attr/apparmor/current" : "/proc/%d/attr/current", pid);
+	if (!read_proc_file(path, theirs, sizeof(theirs)))
+		return false;
+
+	ours[strcspn(ours, "\n")] = '\0';
+	theirs[strcspn(theirs, "\n")] = '\0';
+	if (apparmor) {
+		// Drop the trailing mode.
+		mode = strrchr(ours, ' ');
+		if (mode && mode[1] == '(')
+			*mode = '\0';
+
+		mode = strrchr(theirs, ' ');
+		if (mode && mode[1] == '(')
+			*mode = '\0';
+	}
+
+	if (strcmp(ours, theirs) == 0)
+		return true;
+
+	snprintf(value, sizeof(value), "%s%s", apparmor ? "exec " : "", theirs);
+
+	return write_proc_file(exec_path, value);
+}
+
 static void mount_emulate(void)
 {
 	__do_close int fd_mntns = -EBADF, fd_userns = -EBADF, pidfd = -EBADF,
@@ -542,10 +743,17 @@ static void mount_emulate(void)
 		if (!incus_cap_is_set(caps, CAP_SYS_ADMIN, CAP_EFFECTIVE))
 			_exit(EXIT_FAILURE);
 
+		// The helper comes from the instance, so confine it like the caller.
+		if (!lsm_exec_as_caller(pid) || !join_caller_cgroups(pid) || !copy_caller_limits(pid))
+			_exit(EXIT_FAILURE);
+
 		// Attach to pid namespace so that if we spawn a fuse daemon
 		// it'll belong to the correct pid namespace and dies with the
 		// container. Must come first, a nested user namespace doesn't own it.
 		if (!change_namespaces(pidfd, ns_fd, CLONE_NEWPID))
+			_exit(EXIT_FAILURE);
+
+		if (!change_namespaces(pidfd, ns_fd, CLONE_NEWNET | CLONE_NEWIPC | CLONE_NEWUTS | CLONE_NEWCGROUP))
 			_exit(EXIT_FAILURE);
 
 		attach_userns_fd(ns_fd);
