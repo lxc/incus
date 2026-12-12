@@ -296,7 +296,11 @@ ifeq "$(INCUS_OFFLINE)" ""
 	(cd / ; $(GO) install -v -x golang.org/x/lint/golint@latest)
 endif
 	CGO_LDFLAGS_ALLOW="$(CGO_LDFLAGS_ALLOW)" $(GO) test -v -tags "$(TAG_SQLITE3)" $(DEBUG) ./...
-	cd test && ./main.sh
+	@if [ "$$(id -u)" = "0" ]; then \
+		cd test && ./main.sh; \
+	else \
+		echo "Skipping test/main.sh (requires root)"; \
+	fi
 
 .PHONY: static-analysis
 # doc: Run static analysis
