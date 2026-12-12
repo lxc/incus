@@ -278,6 +278,12 @@ func TestAllowInstanceMigrationSource_Restricted(t *testing.T) {
 	err = project.AllowInstanceMigrationSource(tx, "p1", req)
 	assert.EqualError(t, err, "Migration operation URL must start with https://")
 
+	for _, operation := range []string{"https://user:pass@1.2.3.4:8443/1.0/operations/op", "https://1.2.3.4:8443/1.0/instances", "https://1.2.3.4:8443/1.0/operations/op/../../instances", "https://1.2.3.4:8443/1.0/operations/op?secret=abc"} {
+		req.Source.Operation = operation
+		err = project.AllowInstanceMigrationSource(tx, "p1", req)
+		assert.EqualError(t, err, "Invalid migration operation URL")
+	}
+
 	req.Source.Operation = "https://1.2.3.4:8443/1.0/operations/op"
 	err = project.AllowInstanceMigrationSource(tx, "p1", req)
 	assert.NoError(t, err)
