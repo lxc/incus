@@ -1968,6 +1968,7 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		// Possible values are `allow`, `block`, or `full`.
 		// When set to `allow`, interception options that are usually safe are allowed.
 		// File system mounting remains blocked.
+		// When set to `full`, all interception options are allowed.
 		// ---
 		//  type: string
 		//  defaultdesc: `block`

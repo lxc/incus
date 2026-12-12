@@ -6213,7 +6213,7 @@
 					{
 						"restricted.containers.interception": {
 							"defaultdesc": "`block`",
-							"longdesc": "Possible values are `allow`, `block`, or `full`.\nWhen set to `allow`, interception options that are usually safe are allowed.\nFile system mounting remains blocked.",
+							"longdesc": "Possible values are `allow`, `block`, or `full`.\nWhen set to `allow`, interception options that are usually safe are allowed.\nFile system mounting remains blocked.\nWhen set to `full`, all interception options are allowed.",
 							"shortdesc": "Whether to prevent using system call interception options",
 							"type": "string"
 						}
