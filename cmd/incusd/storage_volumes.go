@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/x509"
@@ -3340,8 +3341,21 @@ func doVolumeCreateFromBackupSource(s *state.State, r *http.Request, requestProj
 			return fmt.Errorf("Unable to fetch %q: %s", redactURL(resp.Request.URL), resp.Status)
 		}
 
+		// Check the start of the file ahead of downloading the rest of it.
+		bodyReader := bufio.NewReaderSize(resp.Body, 4096)
+
+		header, err := bodyReader.Peek(263)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return redactURLError(err)
+		}
+
+		_, _, _, err = archive.DetectCompressionFile(bytes.NewReader(header))
+		if err != nil {
+			return api.StatusErrorf(http.StatusBadRequest, "%q isn't a volume backup: %v", redactURL(resp.Request.URL), err)
+		}
+
 		body := &ioprogress.ProgressReader{
-			ReadCloser: resp.Body,
+			Reader: bodyReader,
 			Tracker: &ioprogress.ProgressTracker{
 				Length: resp.ContentLength,
 				Handler: func(percent int64, speed int64) {
