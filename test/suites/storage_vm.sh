@@ -379,6 +379,12 @@ test_storage_vm() {
         incus stop -f v1
         incus publish v1 --alias vmbig
         incus delete -f v1
+
+        echo "==> Check VM create succeeds when image content is larger than volume.size but fits the root disk"
+        incus storage set "${poolName}" volume.size 512MiB
+        incus init vmbig v1 --vm -s "${poolName}" -d root,size=12GiB
+        incus delete v1
+
         incus storage set "${poolName}" volume.size 9GiB
 
         echo "==> Check VM create fails when image larger than volume.size"
