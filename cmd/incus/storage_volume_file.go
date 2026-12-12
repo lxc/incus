@@ -308,7 +308,7 @@ func (c *cmdStorageVolumeFileCreate) run(cmd *cobra.Command, args []string) erro
 				Length: contentLength,
 				Handler: func(percent int64, speed int64) {
 					progress.UpdateProgress(ioprogress.ProgressData{
-						Text: fmt.Sprintf("%d%% (%s/s)", percent, units.GetByteSizeString(speed, 2)),
+						Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), percent, units.GetByteSizeString(speed, 2)),
 					})
 				},
 			},
@@ -774,7 +774,7 @@ func (c *cmdStorageVolumeFilePull) pull(handler pullHandler, parsedPool *u.Parse
 				}
 
 				progress.UpdateProgress(ioprogress.ProgressData{
-					Text: fmt.Sprintf("%s (%s/s)",
+					Text: fmt.Sprintf(i18n.G("%s (%s/s)"),
 						units.GetByteSizeString(bytesReceived, 2),
 						units.GetByteSizeString(speed, 2)),
 				})
@@ -1008,16 +1008,16 @@ func (c *cmdStorageVolumeFilePush) push(srcFile pushFile, parsedPool *u.Parsed, 
 				Length: size,
 				Handler: func(v int64, speed int64) {
 					if usePercentage {
-						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf("%d%% (%s/s)", v, units.GetByteSizeString(speed, 2))})
+						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), v, units.GetByteSizeString(speed, 2))})
 					} else {
-						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf("%s (%s/s)", units.GetByteSizeString(v, 2), units.GetByteSizeString(speed, 2))})
+						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf(i18n.G("%s (%s/s)"), units.GetByteSizeString(v, 2), units.GetByteSizeString(speed, 2))})
 					}
 				},
 			},
 		}, f)
 	}
 
-	logger.Infof("Pushing %s to %s (%s)", srcFile, targetPath, args.Type)
+	logger.Infof(i18n.G("Pushing %s to %s (%s)"), srcFile, targetPath, args.Type)
 	err = sftpCreateFile(sftpConn, targetPath, args, true)
 	progress.Done("")
 	if err != nil {
