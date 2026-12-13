@@ -70,6 +70,16 @@ func execPost(d *Daemon, r *http.Request) response.Response {
 
 	osSetEnv(&post, env)
 
+	// A missing working directory would otherwise be reported as a missing command.
+	info, err := os.Stat(post.Cwd)
+	if err != nil {
+		return response.BadRequest(fmt.Errorf("Invalid working directory %q: %w", post.Cwd, err))
+	}
+
+	if !info.IsDir() {
+		return response.BadRequest(fmt.Errorf("Invalid working directory %q: Not a directory", post.Cwd))
+	}
+
 	webSocket := &execWs{}
 	webSocket.fds = map[int]string{}
 
