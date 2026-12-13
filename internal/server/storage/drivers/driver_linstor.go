@@ -308,6 +308,7 @@ func (d *linstor) Info() Info {
 		PreservesInodes:              false,
 		BlockBacking:                 true,
 		RunningCopyFreeze:            true,
+		AtomicBlockSnapshots:         true,
 		DirectIO:                     true,
 		IOUring:                      true,
 		MountedRoot:                  false,
