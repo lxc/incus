@@ -3569,6 +3569,12 @@ func (n *ovn) setup(update bool) error {
 			}
 		}
 
+		// Only let the active gateway chassis answer neighbor requests from the uplink.
+		err = acl.OVNApplyUplinkBaselineRules(n.ovnnb, n.getExtSwitchName(), n.getExtSwitchProviderPortName(), n.getRouterExtPortName())
+		if err != nil {
+			return err
+		}
+
 		// Check if uplink network states its gateway mac for static MAC binding.
 		if uplinkNet != nil && n.config["network"] != "none" {
 			// Load the uplink network.

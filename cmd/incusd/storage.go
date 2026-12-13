@@ -46,7 +46,7 @@ func readStoragePoolDriversCache() ([]api.ServerStorageDriverInfo, map[string]st
 	return supportedDrivers, usedDrivers
 }
 
-func storageStartup(stateFunc func() *state.State) error {
+func storageStartup(stateFunc func() *state.State, ready <-chan struct{}) error {
 	s := stateFunc()
 
 	// Update the storage drivers supported and used cache in api_1.0.go.
@@ -154,6 +154,15 @@ func storageStartup(stateFunc func() *state.State) error {
 					// At least one remaining storage pool was initialized, re-register the disks of
 					// instances that kept running through the restart and check if any instances can now start.
 					if len(initializedPools) > 0 {
+						// Instances can't be loaded until the daemon state is ready.
+						select {
+						case <-s.ShutdownCtx.Done():
+							return
+						case <-ready:
+						}
+
+						s = stateFunc()
+
 						instances, err := instance.LoadNodeAll(s, instancetype.Any)
 						if err != nil {
 							logger.Error("Failed loading instances to start", logger.Ctx{"err": err})

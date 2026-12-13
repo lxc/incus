@@ -443,14 +443,23 @@ func (m *ConnPidMapper) ConnStateHandler(conn net.Conn, connState http.ConnState
 
 var errPIDNotInContainer = errors.New("pid not in container?")
 
-func loadContainerForMonitorName(name string, s *state.State) (instance.Container, error) {
-	projectName := api.ProjectDefaultName
-	if strings.Contains(name, "_") {
-		fields := strings.SplitN(name, "_", 2)
-		projectName = fields[0]
-		name = fields[1]
+// parseMonitorName splits a monitor name into its project and instance names.
+func parseMonitorName(name string) (string, string) {
+	projectName, instName, found := strings.Cut(name, "_")
+	if !found {
+		return api.ProjectDefaultName, name
 	}
 
+	return projectName, instName
+}
+
+func loadContainerForMonitorName(name string, s *state.State) (instance.Container, error) {
+	projectName, name := parseMonitorName(name)
+
+	return loadContainer(projectName, name, s)
+}
+
+func loadContainer(projectName string, name string, s *state.State) (instance.Container, error) {
 	inst, err := instance.LoadByProjectAndName(s, projectName, name)
 	if err != nil {
 		return nil, err
@@ -499,43 +508,107 @@ func readCmdline(pid int32) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, 16*1024))
 }
 
-func findContainerForPid(pid int32, s *state.State) (instance.Container, error) {
-	/*
-	 * Try and figure out which container a pid is in. There is probably a
-	 * better way to do this. Based on rharper's initial performance
-	 * metrics, looping over every container and loading them is
-	 * expensive, so I wanted to avoid that if possible, so this happens in
-	 * a two step process:
-	 *
-	 * 1. Walk up the process tree until you see something that looks like
-	 *    an lxc monitor process and extract its name from there.
-	 *
-	 * 2. If this fails, it may be that someone did an `incus exec foo -- bash`,
-	 *    so the process isn't actually a descendant of the container's
-	 *    init. In this case we just look through all the containers until
-	 *    we find an init with a matching pid namespace. This is probably
-	 *    uncommon, so hopefully the slowness won't hurt us.
-	 */
+// devIncusNSCacheTTL is how long a PID namespace is remembered as belonging to a container.
+const devIncusNSCacheTTL = 30 * time.Second
 
-	origpid := pid
+// devIncusNSCacheMax bounds the number of namespace file descriptors held by the cache.
+const devIncusNSCacheMax = 1024
+
+// devIncusNSKey identifies a PID namespace.
+type devIncusNSKey struct {
+	dev uint64
+	ino uint64
+}
+
+type devIncusNSEntry struct {
+	// Held open so the inode number can't be reused by another namespace.
+	file    *os.File
+	project string
+	name    string
+}
+
+// devIncusNSCache remembers which container a PID namespace belongs to.
+type devIncusNSCache struct {
+	mu      sync.Mutex
+	entries map[devIncusNSKey]*devIncusNSEntry
+}
+
+var pidNSCache = devIncusNSCache{entries: map[devIncusNSKey]*devIncusNSEntry{}}
+
+func (c *devIncusNSCache) get(key devIncusNSKey) (string, string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entry, ok := c.entries[key]
+	if !ok {
+		return "", "", false
+	}
+
+	return entry.project, entry.name, true
+}
+
+// add records the namespace and takes ownership of the file when it returns true.
+func (c *devIncusNSCache) add(key devIncusNSKey, file *os.File, project string, name string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, ok := c.entries[key]
+	if ok || len(c.entries) >= devIncusNSCacheMax {
+		return false
+	}
+
+	entry := &devIncusNSEntry{file: file, project: project, name: name}
+	c.entries[key] = entry
+
+	time.AfterFunc(devIncusNSCacheTTL, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+
+		if c.entries[key] == entry {
+			delete(c.entries, key)
+		}
+
+		_ = entry.file.Close()
+	})
+
+	return true
+}
+
+// pidNSKey returns the identity of the PID namespace behind an open namespace file.
+func pidNSKey(file *os.File) (devIncusNSKey, error) {
+	var st unix.Stat_t
+
+	err := unix.Fstat(int(file.Fd()), &st)
+	if err != nil {
+		return devIncusNSKey{}, err
+	}
+
+	return devIncusNSKey{dev: uint64(st.Dev), ino: st.Ino}, nil
+}
+
+// monitorNameForPid walks up the process tree looking for a container's monitor or cgroup.
+// It returns an empty name when the process doesn't descend from a container.
+func monitorNameForPid(pid int32) (string, error) {
+	re, err := regexp.Compile(`^PPid:\s+([0-9]+)$`)
+	if err != nil {
+		return "", err
+	}
 
 	for pid > 1 {
 		cmdline, err := readCmdline(pid)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 
 		status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 
 		if strings.HasPrefix(string(cmdline), "[lxc monitor]") && strings.Contains(string(status), fmt.Sprintf("NSpid:	%d\n", pid)) {
 			// container names can't have spaces
 			parts := strings.Split(string(cmdline), " ")
-			name := strings.TrimSuffix(parts[len(parts)-1], "\x00")
-
-			return loadContainerForMonitorName(name, s)
+			return strings.TrimSuffix(parts[len(parts)-1], "\x00"), nil
 		}
 
 		// In containerized deployments the monitor's cmdline can be empty, fall back to its cgroup path.
@@ -543,32 +616,124 @@ func findContainerForPid(pid int32, s *state.State) (instance.Container, error) 
 		if err == nil {
 			name, found := containerNameFromCgroup(string(cgroup))
 			if found {
-				return loadContainerForMonitorName(name, s)
+				return name, nil
 			}
 		}
 
-		re, err := regexp.Compile(`^PPid:\s+([0-9]+)$`)
-		if err != nil {
-			return nil, err
-		}
+		parent := int32(0)
 
 		for line := range strings.SplitSeq(string(status), "\n") {
 			m := re.FindStringSubmatch(line)
 			if len(m) > 1 {
-				result, err := strconv.Atoi(m[1])
+				result, err := strconv.ParseInt(m[1], 10, 32)
 				if err != nil {
-					return nil, err
+					return "", err
 				}
 
-				pid = int32(result)
+				parent = int32(result)
 				break
 			}
 		}
+
+		pid = parent
 	}
 
-	origPidNs, err := os.Readlink(fmt.Sprintf("/proc/%d/ns/pid", origpid))
+	return "", nil
+}
+
+func findContainerForPid(pid int32, s *state.State) (instance.Container, error) {
+	/*
+	 * Try and figure out which container a pid is in:
+	 *
+	 * 1. Walk up the process tree until you see something that looks like
+	 *    an lxc monitor process or a container cgroup and extract the
+	 *    name from there.
+	 *
+	 * 2. If this fails, the process may have entered the container from
+	 *    the outside (nsenter), so it isn't a descendant of the container's
+	 *    init. In this case we ask the kernel for the init process of its
+	 *    pid namespace and repeat the walk from there.
+	 *
+	 * 3. On kernels which can't tell us, we look through all the containers
+	 *    until we find an init with a matching pid namespace. This is
+	 *    expensive, so the result is cached for a short while.
+	 */
+
+	monitorName, err := monitorNameForPid(pid)
 	if err != nil {
 		return nil, err
+	}
+
+	if monitorName != "" {
+		return loadContainerForMonitorName(monitorName, s)
+	}
+
+	nsFile, err := os.Open(fmt.Sprintf("/proc/%d/ns/pid", pid))
+	if err != nil {
+		return nil, err
+	}
+
+	nsCached := false
+
+	defer func() {
+		if !nsCached {
+			_ = nsFile.Close()
+		}
+	}()
+
+	nsKey, err := pidNSKey(nsFile)
+	if err != nil {
+		return nil, err
+	}
+
+	projectName, name, ok := pidNSCache.get(nsKey)
+	if ok {
+		return loadContainer(projectName, name, s)
+	}
+
+	initPID, err := linux.GetPIDNamespaceInit(nsFile)
+	if errors.Is(err, unix.ESRCH) {
+		// The namespace is dead or isn't below ours.
+		return nil, errPIDNotInContainer
+	}
+
+	if err == nil {
+		monitorName, err := monitorNameForPid(int32(initPID))
+		if err != nil {
+			return nil, err
+		}
+
+		if monitorName == "" {
+			return nil, errPIDNotInContainer
+		}
+
+		// A dead namespace can't get new members, so this fails if the init PID got reused during the walk.
+		initNSFile, err := os.Open(fmt.Sprintf("/proc/%d/ns/pid", initPID))
+		if err != nil {
+			return nil, err
+		}
+
+		defer func() { _ = initNSFile.Close() }()
+
+		initNSKey, err := pidNSKey(initNSFile)
+		if err != nil {
+			return nil, err
+		}
+
+		if initNSKey != nsKey {
+			return nil, errPIDNotInContainer
+		}
+
+		projectName, name = parseMonitorName(monitorName)
+
+		c, err := loadContainer(projectName, name, s)
+		if err != nil {
+			return nil, err
+		}
+
+		nsCached = pidNSCache.add(nsKey, nsFile, projectName, name)
+
+		return c, nil
 	}
 
 	instances, err := instance.LoadNodeAll(s, instancetype.Container)
@@ -585,17 +750,24 @@ func findContainerForPid(pid int32, s *state.State) (instance.Container, error) 
 			continue
 		}
 
-		initpid := inst.InitPID()
-		pidNs, err := os.Readlink(fmt.Sprintf("/proc/%d/ns/pid", initpid))
+		initNSFile, err := os.Open(fmt.Sprintf("/proc/%d/ns/pid", inst.InitPID()))
 		if err != nil {
 			return nil, err
 		}
 
-		if origPidNs == pidNs {
+		initNSKey, err := pidNSKey(initNSFile)
+		_ = initNSFile.Close()
+		if err != nil {
+			return nil, err
+		}
+
+		if initNSKey == nsKey {
 			c, ok := inst.(instance.Container)
 			if !ok {
 				return nil, errors.New("Instance is not container type")
 			}
+
+			nsCached = pidNSCache.add(nsKey, nsFile, inst.Project().Name, inst.Name())
 
 			return c, nil
 		}
