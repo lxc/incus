@@ -83,6 +83,7 @@ func (d *btrfs) Info() Info {
 		VolumeMultiNode:              d.isRemote(),
 		BlockBacking:                 false,
 		RunningCopyFreeze:            false,
+		AtomicBlockSnapshots:         true,
 		DirectIO:                     true,
 		IOUring:                      true,
 		MountedRoot:                  true,

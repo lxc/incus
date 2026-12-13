@@ -110,6 +110,7 @@ func (d *truenas) Info() Info {
 		VolumeMultiNode:              false, // can only use the same volume if its read-only.d.isRemote(),
 		BlockBacking:                 true,
 		RunningCopyFreeze:            true,
+		AtomicBlockSnapshots:         true,
 		DirectIO:                     false,
 		IOUring:                      false,
 		MountedRoot:                  false,
