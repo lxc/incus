@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -159,6 +160,15 @@ type ContextAwareRequest interface {
 	WithContext(ctx context.Context) *http.Request
 }
 
+// clientAuthAllowed checks that the certificate isn't limited to other usages.
+func clientAuthAllowed(cert *x509.Certificate) bool {
+	if len(cert.ExtKeyUsage) == 0 && len(cert.UnknownExtKeyUsage) == 0 {
+		return true
+	}
+
+	return slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageClientAuth) || slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageAny)
+}
+
 // CheckTrustState checks whether the given client certificate is trusted
 // (i.e. it has a valid time span and it belongs to the given list of trusted
 // certificates).
@@ -172,7 +182,7 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 	if networkCert != nil && trustCACertificates {
 		ca := networkCert.CA()
 
-		if ca != nil && cert.CheckSignatureFrom(ca) == nil {
+		if ca != nil && cert.CheckSignatureFrom(ca) == nil && clientAuthAllowed(&cert) {
 			// Check whether the certificate has been revoked.
 			crl := networkCert.CRL()
 

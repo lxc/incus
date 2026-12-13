@@ -474,7 +474,19 @@ func (d *tpm) startContainer() (*deviceConfig.RunConfig, error) {
 
 // tpmSysfsDevNum returns the device numbers from a sysfs dev file.
 func tpmSysfsDevNum(path string) (uint32, uint32, error) {
-	content, err := os.ReadFile(path)
+	var content []byte
+	var err error
+
+	// The kernel registers the device some time after swtpm reports it.
+	for range 300 {
+		content, err = os.ReadFile(path)
+		if err == nil || !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+
 	if err != nil {
 		return 0, 0, fmt.Errorf("Failed to read %q: %w", path, err)
 	}
