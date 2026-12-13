@@ -116,6 +116,7 @@ var patches = []patch{
 	{name: "storage_lvmcluster_exclusive_instance_locks", stage: patchPostDaemonStorage, run: patchStorageLvmclusterExclusiveInstanceLocks},
 	{name: "clustering_server_cert_name", stage: patchPostDaemonStorage, run: patchClusteringServerCertName},
 	{name: "network_ovn_uplink_neighbor_chassis", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNUplinkNeighborChassis)},
+	{name: "auth_openfga_view_sensitive", stage: patchPostNetworks, run: patchGenericAuthorization},
 }
 
 type patchRun func(name string, d *Daemon) error
