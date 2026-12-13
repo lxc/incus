@@ -211,13 +211,6 @@ func TestConvertNetworkConfig(t *testing.T) {
 		c, err := liblxc.NewContainer("c1", lxcPath)
 		require.NoError(t, err)
 
-		err = c.Create(liblxc.TemplateOptions{Template: "busybox"})
-		require.NoError(t, err)
-
-		// In case the system uses a lxc.conf file
-		err = c.ClearConfigItem("lxc.net.0")
-		require.NoError(t, err)
-
 		for _, conf := range tt.config {
 			parts := strings.SplitN(conf, "=", 2)
 			require.Equal(t, 2, len(parts))
@@ -233,13 +226,6 @@ func TestConvertNetworkConfig(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.expectedDevices, devices)
 		}
-
-		err = c.Destroy()
-		if err != nil && strings.Contains(err.Error(), string(liblxc.ErrNotDefined)) {
-			continue
-		}
-
-		require.NoError(t, err)
 	}
 }
 

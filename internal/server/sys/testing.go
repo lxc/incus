@@ -17,6 +17,9 @@ func NewTestOS(t *testing.T) (*OS, func()) {
 	require.NoError(t, err)
 	require.NoError(t, SetupTestCerts(dir))
 
+	// Keep the tests away from the system's Incus directory.
+	t.Setenv("INCUS_DIR", dir)
+
 	cleanup := func() {
 		require.NoError(t, os.RemoveAll(dir))
 	}
