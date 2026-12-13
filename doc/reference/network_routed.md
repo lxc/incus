@@ -23,6 +23,8 @@ Copies of the instance get new addresses.
 Incus doesn't assign the network and broadcast addresses of IPv4 subnets larger than `/31`, the subnet-router anycast address (first address) of IPv6 subnets, addresses used by other routed NICs and addresses configured on the host.
 If the network's subnets are changed so that they no longer contain an assigned address, a new address is assigned on the next start.
 Each address can only be used by one NIC: an instance doesn't start if one of its configured addresses is already used by another NIC, including one dynamically assigned to another NIC.
+An assigned address that another NIC got in the meantime, for example after restoring a snapshot, is replaced on the next start.
+Configured addresses must be written in their canonical form.
 
 (network-routed-dhcp)=
 ## DHCP for virtual machines
