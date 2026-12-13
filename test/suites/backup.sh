@@ -880,6 +880,11 @@ test_backup_volume_export_with_project() {
     incus storage volume delete "${custom_vol_pool}" testvol3
     ! incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/missing.tar.gz" testvol3 || false
 
+    # A file that isn't a backup is refused.
+    head -c 1M /dev/zero > "${INCUS_DIR}/notbackup.iso"
+    incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/notbackup.iso" testvol3 2>&1 | grep -F "isn't a volume backup"
+    rm "${INCUS_DIR}/notbackup.iso"
+
     if [ "${project}" != "default" ]; then
         # Downloads are bounded by the project's disk budget.
         disk_usage="$(incus query "/1.0/projects/${project}-b/state" | jq -r .resources.disk.usage)"
