@@ -9430,6 +9430,26 @@ func (n *ovn) PeerCreate(peer api.NetworkPeersPost) error {
 			return api.StatusErrorf(http.StatusBadRequest, "Target network is required")
 		}
 
+		// Validate restrictions.
+		var p *api.Project
+		err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			project, err := dbCluster.GetProject(ctx, tx.Tx(), n.project)
+			if err != nil {
+				return err
+			}
+
+			p, err = project.ToAPI(ctx, tx.Tx())
+
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("Failed to load network restrictions from project %q: %w", n.project, err)
+		}
+
+		if !project.NetworkPeerAllowed(p.Config, n.project, peer.TargetProject) {
+			return api.StatusErrorf(http.StatusForbidden, "Project isn't allowed to peer with networks in project %q", peer.TargetProject)
+		}
+
 		// The target may not exist yet when setting up a mutual peering, so only check it if it does.
 		targetNet, err := LoadByName(n.state, peer.TargetProject, peer.TargetNetwork)
 		if err == nil && targetNet.Config()["parent"] != "" {

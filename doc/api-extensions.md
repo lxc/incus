@@ -3703,3 +3703,8 @@ Aliases without a matching `description` get an empty description.
 
 Adds the `restricted.migrations.servers` project configuration option, the list of servers that `pull` and `push` mode migrations can connect to from a restricted project.
 Without it, restricted projects keep refusing both modes.
+
+## `projects_restricted_networks_peers`
+
+Adds the `restricted.networks.peers` project option, the list of projects whose networks a restricted project may peer its own networks with.
+Without it, a restricted project can only peer networks within the project.
