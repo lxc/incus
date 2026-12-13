@@ -114,6 +114,12 @@ test_pki() {
         ! incus_remote remote add pki-incus "${INCUS5_ADDR}" --accept-certificate --token=incorrect || false
     )
 
+    # Confirm that a CA-signed certificate limited to server authentication doesn't.
+    if [ -e "${TEST_DIR}/pki/keys/incus-server-b.crt" ]; then
+        [ "$(curl -k -s --cert "${TEST_DIR}/pki/keys/incus-client.crt" --key "${TEST_DIR}/pki/keys/incus-client.key" "https://${INCUS5_ADDR}/1.0" | jq -r .metadata.auth)" = "trusted" ]
+        [ "$(curl -k -s --cert "${TEST_DIR}/pki/keys/incus-server-b.crt" --key "${TEST_DIR}/pki/keys/incus-server-b.key" "https://${INCUS5_ADDR}/1.0" | jq -r .metadata.auth)" = "untrusted" ]
+    fi
+
     # Confirm that a normal, non-PKI certificate doesn't.
     # As INCUS_CONF is not set to INC5_DIR where the CA signed client certs are, this will cause the incus command to
     # generate a new certificate that isn't trusted by the CA certificate and thus will not be allowed, even with a
