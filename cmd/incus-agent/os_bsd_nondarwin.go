@@ -16,6 +16,7 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/osarch"
 	"github.com/lxc/incus/v7/shared/subprocess"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 func osLoadModules() error {
@@ -117,7 +118,7 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 	// Set the default working directory.
 	if post.Cwd == "" {
 		post.Cwd = env["HOME"]
-		if post.Cwd == "" {
+		if post.Cwd == "" || !util.PathExists(post.Cwd) {
 			post.Cwd = osBaseWorkingDirectory
 		}
 	}

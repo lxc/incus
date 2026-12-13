@@ -859,8 +859,8 @@ func osSetEnv(post *api.InstanceExecPost, env map[string]string) {
 	// Set the default working directory.
 	if post.Cwd == "" {
 		post.Cwd = env["HOME"]
-		if post.Cwd == "" {
-			post.Cwd = "/"
+		if post.Cwd == "" || !util.PathExists(post.Cwd) {
+			post.Cwd = osBaseWorkingDirectory
 		}
 	}
 }
