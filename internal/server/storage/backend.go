@@ -3949,7 +3949,12 @@ func (b *backend) CreateInstanceSnapshot(inst instance.Instance, src instance.In
 
 		// A qcow2 disk can't get its new overlay while behind a temporary one.
 		qcow2Disks, _, err := b.qcow2SnapshotDisks(src, srcDBVol)
-		if err == nil && qcow2Disks == 0 && (freeze || len(devNames) > 1) {
+		if err == nil && qcow2Disks == 0 && len(devNames) == 1 && b.driver.Info().AtomicBlockSnapshots {
+			// A single disk is consistent on its own, so no need for the overlay or the pause.
+			_ = linux.SyncFS(src.RootfsPath())
+
+			freeze = false
+		} else if err == nil && qcow2Disks == 0 && (freeze || len(devNames) > 1) {
 			mergeWrites, err := src.RedirectDiskWrites(devNames)
 			if err == nil {
 				// Runs before the reverter so the disks are whole again before any snapshot is removed.
