@@ -1839,7 +1839,8 @@ func (m *Monitor) blockJobWait(jobID string, waitReady bool, exitOnNotFound bool
 }
 
 // BlockCommit merges a snapshot device back into its parent device.
-func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string) error {
+// With pause set, a running guest is paused for the final step so the job doesn't have to chase its writes.
+func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string, pause bool) error {
 	var args struct {
 		Device      string `json:"device"`
 		JobID       string `json:"job-id"`
@@ -1870,14 +1871,33 @@ func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string) er
 		return err
 	}
 
-	if !concluded {
-		err = m.BlockJobComplete(args.JobID)
-		if err != nil {
-			return err
+	if concluded {
+		return nil
+	}
+
+	paused := false
+	if pause {
+		status, err := m.Status()
+		if err == nil && status == "running" {
+			err = m.Pause()
+			if err != nil {
+				return err
+			}
+
+			paused = true
 		}
 	}
 
-	return nil
+	err = m.BlockJobComplete(args.JobID)
+
+	if paused {
+		errStart := m.Start()
+		if err == nil {
+			err = errStart
+		}
+	}
+
+	return err
 }
 
 // BlockDevMirror mirrors the top device to the target device.
