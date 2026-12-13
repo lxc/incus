@@ -1733,6 +1733,7 @@ test_security_regression_refresh_needs_edit() {
     incus init --empty secreg-g01rf-victim
     incus storage volume create "${poolName}" secreg-g01rf-srcvol
     incus storage volume create "${poolName}" secreg-g01rf-victimvol
+    incus storage volume create "${poolName}" secreg-g01rf-dstvol
     mkdir -p "${INCUS_DIR}/containers/secreg-g01rf-src/rootfs"
     echo marker > "${INCUS_DIR}/containers/secreg-g01rf-src/rootfs/secreg-marker"
     echo marker > "${INCUS_DIR}/storage-pools/${poolName}/custom/default_secreg-g01rf-srcvol/secreg-marker"
@@ -1763,7 +1764,7 @@ EOF
     fi
 
     # Sanity: a refresh into a target the user may edit is accepted.
-    out="$(secreg_bearer POST "/1.0/storage-pools/${poolName}/volumes/custom" '{"name":"secreg-g01rf-srcvol","type":"custom","source":{"type":"copy","name":"secreg-g01rf-victimvol","pool":"'"${poolName}"'","refresh":true}}')"
+    out="$(secreg_bearer POST "/1.0/storage-pools/${poolName}/volumes/custom" '{"name":"secreg-g01rf-dstvol","type":"custom","source":{"type":"copy","name":"secreg-g01rf-srcvol","pool":"'"${poolName}"'","refresh":true}}')"
     secreg_op_finish "${out}"
     if ! printf '%s\n' "${out}" | grep -q '"type":"async"'; then
         echo "FAIL: a refresh into an editable volume was refused" >&2
@@ -1775,6 +1776,7 @@ EOF
     incus delete -f secreg-g01rf-src secreg-g01rf-victim
     incus storage volume delete "${poolName}" secreg-g01rf-srcvol
     incus storage volume delete "${poolName}" secreg-g01rf-victimvol
+    incus storage volume delete "${poolName}" secreg-g01rf-dstvol
 
     return "${rc}"
 }
@@ -1825,6 +1827,86 @@ EOF
     secreg_authz_stop
     incus delete -f secreg-g01im1 >/dev/null 2>&1 || true
     incus delete -f secreg-g01im2 secreg-g01im3
+
+    return "${rc}"
+}
+
+# Covers "incusd: Require edit access on the source of a copy or publish"
+# Covers "incusd: Require edit access to attach a custom volume"
+# Covers "incusd: Require edit access to read the NVRAM of an instance"
+test_security_regression_view_no_data() {
+    # shellcheck disable=SC2039,3043
+    local poolName out rc
+
+    poolName=$(incus profile device get default root pool)
+
+    # View access was enough to get at the data of an instance or custom
+    # volume by copying it, publishing it or attaching it to an instance,
+    # and to read the NVRAM of an instance.
+    incus init --empty secreg-g01vd-src
+    incus init --empty secreg-g01vd-c
+    incus storage volume create "${poolName}" secreg-g01vd-srcvol
+
+    cat << EOF | secreg_authz_start
+def authorize(details, object, entitlement):
+  if details.Username == 'secreg-g01':
+    if 'secreg-g01vd-src' in object:
+      return entitlement == 'can_view'
+  return True
+EOF
+
+    rc=0
+    out="$(secreg_bearer POST /1.0/instances '{"name":"secreg-g01vd-copy","source":{"type":"copy","source":"secreg-g01vd-src"}}')"
+    secreg_op_finish "${out}"
+    if ! printf '%s\n' "${out}" | grep -q '"error_code":403'; then
+        echo "FAIL: an instance was copied by a user without edit access to it" >&2
+        printf '  got: %s\n' "${out}" | cut -c1-300 >&2
+        rc=1
+    fi
+
+    out="$(secreg_bearer POST /1.0/images '{"source":{"type":"instance","name":"secreg-g01vd-src"}}')"
+    secreg_op_finish "${out}"
+    if ! printf '%s\n' "${out}" | grep -q '"error_code":403'; then
+        echo "FAIL: an instance was published by a user without edit access to it" >&2
+        printf '  got: %s\n' "${out}" | cut -c1-300 >&2
+        rc=1
+    fi
+
+    out="$(secreg_bearer POST "/1.0/storage-pools/${poolName}/volumes/custom" '{"name":"secreg-g01vd-copyvol","type":"custom","source":{"type":"copy","name":"secreg-g01vd-srcvol","pool":"'"${poolName}"'"}}')"
+    secreg_op_finish "${out}"
+    if ! printf '%s\n' "${out}" | grep -q '"error_code":403'; then
+        echo "FAIL: a custom volume was copied by a user without edit access to it" >&2
+        printf '  got: %s\n' "${out}" | cut -c1-300 >&2
+        rc=1
+    fi
+
+    incus config device add secreg-g01:secreg-g01vd-c vol disk pool="${poolName}" source=secreg-g01vd-srcvol path=/mnt || true
+    if incus config show secreg-g01vd-c | grep -q "secreg-g01vd-srcvol"; then
+        echo "FAIL: a custom volume was attached by a user without edit access to it" >&2
+        rc=1
+    fi
+
+    out="$(secreg_bearer GET /1.0/instances/secreg-g01vd-src/nvram)"
+    if ! printf '%s\n' "${out}" | grep -q '"error_code":403'; then
+        echo "FAIL: the NVRAM of an instance was read by a user without edit access to it" >&2
+        printf '  got: %s\n' "${out}" | cut -c1-300 >&2
+        rc=1
+    fi
+
+    # Sanity: an instance the user may edit can still be copied.
+    out="$(secreg_bearer POST /1.0/instances '{"name":"secreg-g01vd-copy","source":{"type":"copy","source":"secreg-g01vd-c"}}')"
+    secreg_op_finish "${out}"
+    if ! printf '%s\n' "${out}" | grep -q '"type":"async"'; then
+        echo "FAIL: the copy of an editable instance was refused" >&2
+        printf '  got: %s\n' "${out}" | cut -c1-300 >&2
+        rc=1
+    fi
+
+    secreg_authz_stop
+    incus delete -f secreg-g01vd-src secreg-g01vd-c
+    incus delete -f secreg-g01vd-copy || true
+    incus storage volume delete "${poolName}" secreg-g01vd-copyvol || true
+    incus storage volume delete "${poolName}" secreg-g01vd-srcvol
 
     return "${rc}"
 }

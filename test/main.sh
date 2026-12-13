@@ -545,6 +545,7 @@ run_standalone_security() {
     run_test test_security_regression_server_config_secrets "security fixes - server config secrets"
     run_test test_security_regression_refresh_needs_edit "security fixes - refresh needs edit"
     run_test test_security_regression_image_view_on_create "security fixes - image view on create"
+    run_test test_security_regression_view_no_data "security fixes - view gives no data"
     run_test test_security_regression_attach_needs_view "security fixes - attach needs view"
     run_test test_security_regression_snapshot_migration_needs_edit "security fixes - snapshot migration needs edit"
     run_test test_security_regression_image_copy_rewrite "security fixes - image copy rewrite"
