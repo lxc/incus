@@ -3,6 +3,8 @@ test_authorization_scriptlet() {
     ensure_has_localhost_remote "${INCUS_ADDR}"
     ensure_import_testimage
 
+    incus config set authorization.client.oidc=scriptlet
+
     # Check only valid scriptlets are accepted.
     ! incus config set authorization.scriptlet=foo || false
 
@@ -121,11 +123,12 @@ def get_instance_access(project_name, instance_name):
   return ['foo']
 EOF
 
-    [ "$(incus project info default --show-access | wc -l)" = 6 ]
-    [ "$(incus project info p1 --show-access | wc -l)" = 3 ]
-    [ "$(incus info c1 --show-access | wc -l)" = 6 ]
+    # The local TLS client is listed on top of the scriptlet entries.
+    [ "$(incus project info default --show-access | wc -l)" = 9 ]
+    [ "$(incus project info p1 --show-access | wc -l)" = 6 ]
+    [ "$(incus info c1 --show-access | wc -l)" = 9 ]
     incus init testimage c2
-    [ "$(incus info c2 --show-access | wc -l)" = 3 ]
+    [ "$(incus info c2 --show-access | wc -l)" = 6 ]
 
     # Cleanup.
     incus delete c1 --force
@@ -137,5 +140,6 @@ EOF
     incus config unset oidc.issuer
     incus config unset oidc.client.id
     incus config unset authorization.scriptlet
+    incus config unset authorization.client.oidc
     incus remote remove oidc-authorization-scriptlet
 }
