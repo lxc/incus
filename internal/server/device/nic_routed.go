@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -420,6 +421,11 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 					return fmt.Errorf("Invalid address %q", addrStr)
 				}
 
+				// Conflict checks compare the stored text.
+				if addr.String() != addrStr {
+					return fmt.Errorf("Device IP address %q must be written as %q", addrStr, addr.String())
+				}
+
 				subnet := routedNetworkSubnet(n, family, addr)
 				if subnet == nil {
 					return fmt.Errorf("Device IP address %q not within network %q subnets", addrStr, n.Name())
@@ -457,7 +463,8 @@ func (d *nicRouted) validateConfig(instConf instance.ConfigReader, partialValida
 			key := fmt.Sprintf("%s.address", family)
 			assigned := instConf.ExpandedConfig()[fmt.Sprintf("volatile.%s.%s", d.name, key)]
 
-			if d.config[key] == "" && routedNetworkSubnet(d.network, family, net.ParseIP(assigned)) != nil {
+			assignedIP := net.ParseIP(assigned)
+			if d.config[key] == "" && assignedIP != nil && assignedIP.String() == assigned && routedNetworkSubnet(d.network, family, assignedIP) != nil {
 				d.config[key] = assigned
 				d.assignedAddresses[family] = assigned
 			}
@@ -909,7 +916,7 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 			// A link-local gateway gets a /64, so that the kernel installs a per-interface fe80::/64
 			// route, which dnsmasq needs to reach the instance's link-local address.
 			prefixLen := subnetSize
-			if keyPrefix == "ipv6" && hostAddress.IsLinkLocalUnicast() {
+			if keyPrefix == "ipv6" && d.dhcpEnabled("ipv6") {
 				prefixLen = 64
 			}
 
@@ -1633,6 +1640,10 @@ func (d *nicRouted) startDHCP(hostName string, mtu uint32) error {
 		args = append(args, "--quiet-dhcp", "--quiet-dhcp6", "--quiet-ra")
 	}
 
+	if d.state.OS.UnprivUser != "" {
+		args = append(args, "-u", d.state.OS.UnprivUser)
+	}
+
 	if d.state.OS.UnprivGroup != "" {
 		args = append(args, "-g", d.state.OS.UnprivGroup)
 	}
@@ -1700,7 +1711,7 @@ func (d *nicRouted) assignAddresses() error {
 		return nil
 	}
 
-	conflicts, err := d.addressConflicts()
+	conflicts, held, err := d.addressConflicts()
 	if err != nil {
 		return err
 	}
@@ -1710,7 +1721,7 @@ func (d *nicRouted) assignAddresses() error {
 		return err
 	}
 
-	// Configured addresses must be unique, assigned ones are kept (NICs configuring them can't start) unless the host owns them.
+	// Configured addresses must be unique, assigned ones are kept (NICs configuring them can't start) unless the host or another NIC holds them.
 	for _, family := range []string{"ipv4", "ipv6"} {
 		key := fmt.Sprintf("%s.address", family)
 		addr, err := netip.ParseAddr(d.config[key])
@@ -1722,8 +1733,8 @@ func (d *nicRouted) assignAddresses() error {
 			if conflicts[addr] {
 				return api.StatusErrorf(http.StatusConflict, "IP address %q already used by another NIC on network %q", d.config[key], d.network.Name())
 			}
-		} else if hostAddrs[addr] {
-			// An assigned address the host owns can't be used by the instance, so assign a new one.
+		} else if hostAddrs[addr] || held[addr] {
+			// An assigned address held by the host or another NIC can't be used by the instance, so assign a new one.
 			delete(d.assignedAddresses, family)
 			d.config[key] = ""
 		}
@@ -1744,8 +1755,9 @@ func (d *nicRouted) assignAddresses() error {
 	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		// Collect the host's addresses and those of all other NICs on the network and of unmanaged routed NICs.
 		used := maps.Clone(hostAddrs)
-		err := tx.InstanceList(ctx, func(inst db.InstanceArgs, _ api.Project) error {
-			for _, addr := range d.peerAddresses(&inst, families, false) {
+		err := tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+			configured, assigned := d.peerAddresses(&inst, &p, families, false)
+			for _, addr := range slices.Concat(configured, assigned) {
 				used[addr] = true
 			}
 
@@ -1801,22 +1813,22 @@ func (d *nicRouted) assignAddresses() error {
 	return nil
 }
 
-// addressConflicts returns the NIC's addresses that are also used by another NIC on the same network.
-func (d *nicRouted) addressConflicts() (map[netip.Addr]bool, error) {
+// addressConflicts returns the NIC's addresses used by another NIC on the same network and those among them that the other NIC holds.
+func (d *nicRouted) addressConflicts() (map[netip.Addr]bool, map[netip.Addr]bool, error) {
 	ours := map[netip.Addr]bool{}
 	addresses := []string{}
 	for _, family := range []string{"ipv4", "ipv6"} {
-		addrStr := d.config[fmt.Sprintf("%s.address", family)]
-		addr, err := netip.ParseAddr(addrStr)
+		addr, err := netip.ParseAddr(d.config[fmt.Sprintf("%s.address", family)])
 		if err != nil {
 			continue
 		}
 
 		ours[addr] = true
-		addresses = append(addresses, addr.String(), strings.ToLower(addrStr))
+		addresses = append(addresses, addr.String())
 	}
 
 	conflicts := map[netip.Addr]bool{}
+	held := map[netip.Addr]bool{}
 	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		candidateIDs, err := tx.GetNICConflictCandidateIDs(ctx, "", "", "", addresses)
 		if err != nil || len(candidateIDs) == 0 {
@@ -1828,10 +1840,22 @@ func (d *nicRouted) addressConflicts() (map[netip.Addr]bool, error) {
 			filters = append(filters, cluster.InstanceFilter{ID: &id})
 		}
 
-		return tx.InstanceList(ctx, func(inst db.InstanceArgs, _ api.Project) error {
-			for _, addr := range d.peerAddresses(&inst, []string{"ipv4", "ipv6"}, true) {
+		return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+			configured, assigned := d.peerAddresses(&inst, &p, []string{"ipv4", "ipv6"}, true)
+
+			// A configured address is only held once its instance got to start with it.
+			running := inst.Config["volatile.last_state.power"] == instance.PowerStateRunning
+			for _, addr := range configured {
 				if ours[addr] {
 					conflicts[addr] = true
+					held[addr] = held[addr] || running
+				}
+			}
+
+			for _, addr := range assigned {
+				if ours[addr] {
+					conflicts[addr] = true
+					held[addr] = true
 				}
 			}
 
@@ -1839,22 +1863,24 @@ func (d *nicRouted) addressConflicts() (map[netip.Addr]bool, error) {
 		}, filters...)
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return conflicts, nil
+	return conflicts, held, nil
 }
 
-// peerAddresses returns the configured or assigned addresses of an instance's other NICs on the same network and,
-// unless sameNetwork is set, the addresses of its unmanaged routed NICs.
-func (d *nicRouted) peerAddresses(inst *db.InstanceArgs, families []string, sameNetwork bool) []netip.Addr {
-	addresses := []netip.Addr{}
+// peerAddresses returns the configured and assigned addresses of an instance's other NICs on the network, and of its unmanaged routed NICs unless sameNetwork is set.
+func (d *nicRouted) peerAddresses(inst *db.InstanceArgs, p *api.Project, families []string, sameNetwork bool) ([]netip.Addr, []netip.Addr) {
+	configured := []netip.Addr{}
+	assigned := []netip.Addr{}
 	for devName, devConfig := range db.ExpandInstanceDevices(inst.Devices.Clone(), inst.Profiles) {
 		if devConfig["type"] != "nic" {
 			continue
 		}
 
-		if devConfig["network"] != d.config["network"] && (sameNetwork || devConfig["nictype"] != "routed") {
+		// A project with its own networks may have one of the same name.
+		onNetwork := devConfig["network"] == d.config["network"] && project.NetworkProjectForNameFromRecord(p, devConfig["network"]) == api.ProjectDefaultName
+		if !onNetwork && (sameNetwork || devConfig["nictype"] != "routed") {
 			continue
 		}
 
@@ -1866,20 +1892,25 @@ func (d *nicRouted) peerAddresses(inst *db.InstanceArgs, families []string, same
 		for _, family := range families {
 			key := fmt.Sprintf("%s.address", family)
 			addrStrs := util.SplitNTrimSpace(devConfig[key], ",", -1, true)
-			if len(addrStrs) == 0 {
-				addrStrs = []string{inst.Config[fmt.Sprintf("volatile.%s.%s", devName, key)]}
-			}
-
 			for _, addrStr := range addrStrs {
 				addr, err := netip.ParseAddr(addrStr)
 				if err == nil {
-					addresses = append(addresses, addr)
+					configured = append(configured, addr)
 				}
+			}
+
+			if len(addrStrs) > 0 {
+				continue
+			}
+
+			addr, err := netip.ParseAddr(inst.Config[fmt.Sprintf("volatile.%s.%s", devName, key)])
+			if err == nil {
+				assigned = append(assigned, addr)
 			}
 		}
 	}
 
-	return addresses
+	return configured, assigned
 }
 
 // hostAddresses returns the addresses configured on the host's interfaces.
