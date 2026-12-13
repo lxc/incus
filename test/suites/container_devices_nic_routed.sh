@@ -366,6 +366,7 @@ test_container_devices_nic_routed() {
     ! incus config device set "${ctName}e" eth0 ipv4.routes=192.0.2.0/24 || false
     ! incus config device set "${ctName}e" eth0 ipv4.host_address=192.0.2.1 || false
     ! incus config device set "${ctName}e" eth0 ipv4.address=203.0.113.1,203.0.113.2 || false
+    ! incus config device set "${ctName}e" eth0 ipv6.address=2001:db8:5:0::77 || false
 
     # Test an assigned address is kept when another NIC configured it.
     incus restart -f "${ctName}c"
@@ -397,8 +398,53 @@ test_container_devices_nic_routed() {
     [ -n "$(incus config get "${ctName}h" volatile.eth0.ipv4.address)" ]
     [ "$(incus config get "${ctName}h" volatile.eth0.ipv4.address)" != "$(incus config get "${ctName}i" volatile.eth0.ipv4.address)" ]
     [ "$(incus config get "${ctName}h" volatile.eth0.ipv6.address)" != "$(incus config get "${ctName}i" volatile.eth0.ipv6.address)" ]
-    incus delete -f "${ctName}b" "${ctName}c" "${ctName}e" "${ctName}f" "${ctName}g" "${ctName}h" "${ctName}i"
+
+    # Test an assigned address restored from a snapshot is replaced when another NIC got it.
+    incus init testimage "${ctName}j"
+    incus config device add "${ctName}j" eth0 nic network="${ctName}r" name=eth0
+    incus start "${ctName}j"
+    heldV4="$(incus config get "${ctName}j" volatile.eth0.ipv4.address)"
+    incus snapshot create "${ctName}j" snap0
+    incus stop -f "${ctName}j"
+    incus config device set "${ctName}j" eth0 ipv4.address=203.0.113.200
+    incus start "${ctName}j"
+    incus init testimage "${ctName}k"
+    incus config device add "${ctName}k" eth0 nic network="${ctName}r" name=eth0
+    incus start "${ctName}k"
+    [ "$(incus config get "${ctName}k" volatile.eth0.ipv4.address)" = "${heldV4}" ]
+    incus stop -f "${ctName}j"
+    incus snapshot restore "${ctName}j" snap0
+    incus start "${ctName}j"
+    [ -n "$(incus config get "${ctName}j" volatile.eth0.ipv4.address)" ]
+    [ "$(incus config get "${ctName}j" volatile.eth0.ipv4.address)" != "${heldV4}" ]
+    [ "$(incus config get "${ctName}k" volatile.eth0.ipv4.address)" = "${heldV4}" ]
+
+    # Test an address set by hand is replaced when another NIC holds it.
+    incus stop -f "${ctName}j"
+    incus config set "${ctName}j" volatile.eth0.ipv4.address="${heldV4}"
+    incus start "${ctName}j"
+    [ "$(incus config get "${ctName}j" volatile.eth0.ipv4.address)" != "${heldV4}" ]
+
+    incus delete -f "${ctName}b" "${ctName}c" "${ctName}e" "${ctName}f" "${ctName}g" "${ctName}h" "${ctName}i" "${ctName}j" "${ctName}k"
     incus profile delete "${ctName}p"
+    incus network delete "${ctName}r"
+
+    # Test addresses configured on the host aren't assigned.
+    incus network create "${ctName}r" --type=routed ipv4.subnets=198.51.100.0/29
+    ip addr add 198.51.100.1/32 dev lo
+    incus init testimage "${ctName}a"
+    incus config device add "${ctName}a" eth0 nic network="${ctName}r" name=eth0
+    incus start "${ctName}a"
+    [ "$(incus config get "${ctName}a" volatile.eth0.ipv4.address)" = "198.51.100.2" ]
+    ip addr del 198.51.100.1/32 dev lo
+
+    # Test the state of a network without a parent can be queried.
+    incus network info "${ctName}r"
+
+    # Test the VRF can't be changed while a running instance uses the network.
+    ! incus network set "${ctName}r" vrf="${ctName}v" || false
+    incus delete -f "${ctName}a"
+    incus network set "${ctName}r" vrf="${ctName}v"
     incus network delete "${ctName}r"
 
     # Test routed network validation.
