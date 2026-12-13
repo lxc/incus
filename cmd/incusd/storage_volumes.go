@@ -1052,7 +1052,7 @@ func storagePoolVolumesPost(d *Daemon, r *http.Request) response.Response {
 
 		return doVolumeCreateOrCopy(s, r, request.ProjectParam(r), projectName, poolName, &req)
 	case "copy":
-		// Check that the caller is allowed to view the source volume.
+		// A copy hands out the data of the source volume, which takes edit access.
 		srcProjectName := projectName
 		if req.Source.Project != "" {
 			srcProjectName, err = project.StorageVolumeProject(s.DB.Cluster, req.Source.Project, db.StoragePoolVolumeTypeCustom)
@@ -1066,7 +1066,7 @@ func storagePoolVolumesPost(d *Daemon, r *http.Request) response.Response {
 			srcPoolName = poolName
 		}
 
-		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectStorageVolume(srcProjectName, srcPoolName, db.StoragePoolVolumeTypeNameCustom, req.Source.Name, req.Source.Location), auth.EntitlementCanView)
+		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectStorageVolume(srcProjectName, srcPoolName, db.StoragePoolVolumeTypeNameCustom, req.Source.Name, req.Source.Location), auth.EntitlementCanEdit)
 		if err != nil {
 			return response.SmartError(err)
 		}
