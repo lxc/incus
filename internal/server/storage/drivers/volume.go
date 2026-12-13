@@ -182,6 +182,11 @@ func (v Volume) NewSnapshot(snapshotName string) (Volume, error) {
 		return Volume{}, errors.New("Cannot create a snapshot volume from a snapshot")
 	}
 
+	// The name is used as a path component.
+	if snapshotName == "" || snapshotName == "." || snapshotName == ".." || strings.Contains(snapshotName, "/") {
+		return Volume{}, fmt.Errorf("Invalid snapshot name %q", snapshotName)
+	}
+
 	fullSnapName := GetSnapshotVolumeName(v.name, snapshotName)
 	vol := NewVolume(v.driver, v.pool, v.volType, v.contentType, fullSnapName, v.config, v.poolConfig)
 
