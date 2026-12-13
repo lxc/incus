@@ -967,7 +967,7 @@ func getSourceImageFromInstanceSource(ctx context.Context, s *state.State, tx *d
 	return sourceImage, nil
 }
 
-// checkAttachedAccess checks that the caller may view newly attached profiles and custom volumes.
+// checkAttachedAccess checks that the caller may view newly attached profiles and edit newly attached custom volumes.
 func checkAttachedAccess(s *state.State, r *http.Request, projectName string, profiles []string, curProfiles []string, devices map[string]map[string]string, curDevices map[string]map[string]string) error {
 	for _, name := range profiles {
 		if slices.Contains(curProfiles, name) {
@@ -1003,7 +1003,7 @@ func checkAttachedAccess(s *state.State, r *http.Request, projectName string, pr
 		volName, _, _ := api.GetParentAndSnapshotName(dev["source"])
 		location := storageVolumeAuthLocation(r.Context(), s, dev["pool"], volProject, volName, db.StoragePoolVolumeTypeCustom)
 
-		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectStorageVolume(volProject, dev["pool"], db.StoragePoolVolumeTypeNameCustom, volName, location), auth.EntitlementCanView)
+		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectStorageVolume(volProject, dev["pool"], db.StoragePoolVolumeTypeNameCustom, volName, location), auth.EntitlementCanEdit)
 		if err != nil {
 			return err
 		}
