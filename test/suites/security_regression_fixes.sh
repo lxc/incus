@@ -1953,6 +1953,13 @@ EOF
         rc=1
     fi
 
+    secreg_bearer POST /1.0/profiles '{"name":"secreg-g01at-new","devices":{"vol":{"type":"disk","pool":"'"${poolName}"'","source":"secreg-g01at-privvol","path":"/mnt"}}}' >/dev/null || true
+    if incus profile show secreg-g01at-new | grep -q "secreg-g01at-privvol"; then
+        echo "FAIL: a custom volume the user can't view was attached to a new profile" >&2
+        incus profile delete secreg-g01at-new
+        rc=1
+    fi
+
     # Sanity: visible profiles and volumes can still be attached.
     incus profile add secreg-g01:secreg-g01at-c secreg-g01at-pub
     incus config device add secreg-g01:secreg-g01at-c vol2 disk pool="${poolName}" source=secreg-g01at-pubvol path=/mnt2
