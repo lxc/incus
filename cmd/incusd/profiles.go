@@ -410,6 +410,11 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(err)
 	}
 
+	err = checkAttachedAccess(s, r, request.ProjectParam(r), nil, nil, req.Devices, nil)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	// Check project restrictions and limits.
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		return project.AllowProfileCreation(tx, p.Name, req)
