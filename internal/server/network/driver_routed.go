@@ -304,6 +304,15 @@ func (n *routed) Update(newNetwork api.NetworkPut, targetNode string, clientType
 	return nil
 }
 
+// State returns the state of the parent interface (if any).
+func (n *routed) State() (*api.NetworkState, error) {
+	if n.config["parent"] == "" {
+		return &api.NetworkState{State: "up", Type: "routed"}, nil
+	}
+
+	return n.common.State()
+}
+
 // FillConfig sets routed network defaults.
 func (n *routed) FillConfig(config map[string]string) error {
 	if config["ipv4.gateway"] == "" {
