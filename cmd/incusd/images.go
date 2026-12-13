@@ -1431,9 +1431,9 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 	if !imageUpload && slices.Contains([]string{"container", "instance", "virtual-machine", "snapshot"}, req.Source.Type) {
 		name := req.Source.Name
 		if name != "" {
-			// Check that the caller is allowed to view the source instance.
+			// The image hands out the data of the source instance, which takes edit access.
 			instName, _, _ := api.GetParentAndSnapshotName(name)
-			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(projectName, instName), auth.EntitlementCanView)
+			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(projectName, instName), auth.EntitlementCanEdit)
 			if err != nil {
 				cleanup(builddir, post)
 				return response.SmartError(err)
