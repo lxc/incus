@@ -126,6 +126,7 @@ func (d *zfs) Info() Info {
 		VolumeMultiNode:              d.isRemote(),
 		BlockBacking:                 util.IsTrue(d.config["volume.zfs.block_mode"]),
 		RunningCopyFreeze:            util.IsTrue(d.config["volume.zfs.block_mode"]),
+		AtomicBlockSnapshots:         true,
 		DirectIO:                     true,
 		MountedRoot:                  false,
 		Buckets:                      true,

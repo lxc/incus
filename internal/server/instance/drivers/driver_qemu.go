@@ -11095,7 +11095,7 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 			time.Sleep(time.Second)
 		}
 
-		err = monitor.BlockCommit(overlayNode, "", "")
+		err = monitor.BlockCommit(overlayNode, "", "", true)
 		if err == nil {
 			break
 		}
@@ -15138,7 +15138,7 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 		return fmt.Errorf("Failed taking storage snapshot: %w", err)
 	}
 
-	reverter.Add(func() { _ = monitor.BlockCommit(nextOverlayName, "", "") })
+	reverter.Add(func() { _ = monitor.BlockCommit(nextOverlayName, "", "", false) })
 
 	// Update metadata of the backing file.
 	// Use the Qcow2Rebase method when performing stateful snapshots.
@@ -15242,7 +15242,7 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 		return err
 	}
 
-	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName)
+	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName, false)
 	if err != nil {
 		return err
 	}

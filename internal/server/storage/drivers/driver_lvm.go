@@ -161,6 +161,7 @@ func (d *lvm) Info() Info {
 		VolumeMultiNode:              d.isRemote(),
 		BlockBacking:                 true,
 		RunningCopyFreeze:            true,
+		AtomicBlockSnapshots:         true,
 		SameSource:                   d.isRemote(),
 		DirectIO:                     true,
 		IOUring:                      true,
