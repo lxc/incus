@@ -17462,6 +17462,8 @@ definitions:
         type: boolean
         x-go-name: AllowInconsistent
         example: false
+      backup:
+        $ref: "#/definitions/BackupSource"
       base-image:
         description: Base image fingerprint (for faster migration)
         type: string
