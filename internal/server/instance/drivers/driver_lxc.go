@@ -7599,6 +7599,10 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			}
 		}
 
+		// Get the function undoing the creation of the dependent volumes.
+		var dependentVolumesCleanup func()
+		volTargetArgs.DependentVolumesHook = func(cleanup func()) { dependentVolumesCleanup = cleanup }
+
 		err = pool.CreateInstanceFromMigration(d, filesystemConn, volTargetArgs, d.op)
 		if err != nil {
 			return fmt.Errorf("Failed creating instance on target: %w", err)
@@ -7623,13 +7627,8 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		}
 
 		// Delete the dependent volumes created above on error, a refresh reuses existing ones.
-		if !volTargetArgs.Refresh && len(dependentVolumes) > 0 {
-			storageProjectName, err := project.StorageVolumeProject(d.state.DB.Cluster, d.project.Name, db.StoragePoolVolumeTypeCustom)
-			if err != nil {
-				return err
-			}
-
-			reverter.Add(func() { storagePools.DeleteDependentVolumes(d.state, storageProjectName, dependentVolumes) })
+		if !volTargetArgs.Refresh && dependentVolumesCleanup != nil {
+			reverter.Add(dependentVolumesCleanup)
 		}
 
 		// For containers, the fs map of the source is sent as part of the migration

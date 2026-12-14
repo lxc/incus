@@ -13052,6 +13052,10 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			}
 		}
 
+		// Get the function undoing the creation of the dependent volumes.
+		var dependentVolumesCleanup func()
+		volTargetArgs.DependentVolumesHook = func(cleanup func()) { dependentVolumesCleanup = cleanup }
+
 		err = pool.CreateInstanceFromMigration(d, filesystemConn, volTargetArgs, d.op)
 		if err != nil {
 			return fmt.Errorf("Failed creating instance on target: %w", err)
@@ -13077,8 +13081,8 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		}
 
 		// Delete the dependent volumes created above on error, a refresh reuses existing ones.
-		if !volTargetArgs.Refresh && len(dependentVolumes) > 0 {
-			reverter.Add(func() { storagePools.DeleteDependentVolumes(d.state, storageProjectName, dependentVolumes) })
+		if !volTargetArgs.Refresh && dependentVolumesCleanup != nil {
+			reverter.Add(dependentVolumesCleanup)
 		}
 
 		// Notify the dependent block disks that they're going to be accessed from another system.
