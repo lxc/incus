@@ -93,5 +93,14 @@ test_exec_exit_code() {
     incus exec x1 -- invalid-command || exitCode=$?
     [ "${exitCode:-0}" -eq 127 ]
 
+    # Failures without a command exit status.
+    incus exec missing -- true || exitCode=$?
+    [ "${exitCode:-0}" -eq 255 ]
+
+    incus stop --force x1
+    exitCode=0
+    incus exec x1 -- true || exitCode=$?
+    [ "${exitCode:-0}" -eq 255 ]
+
     incus delete --force x1
 }
