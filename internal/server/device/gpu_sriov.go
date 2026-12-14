@@ -111,9 +111,9 @@ func (d *gpuSRIOV) Start() (*deviceConfig.RunConfig, error) {
 	saveData := make(map[string]string)
 
 	// Make sure that vfio-pci is loaded.
-	err = linux.LoadModule("vfio-pci")
+	err = linux.LoadModule(pcidev.DriverVFIOGeneric)
 	if err != nil {
-		return nil, fmt.Errorf("Error loading %q module: %w", "vfio-pci", err)
+		return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVFIOGeneric, err)
 	}
 
 	// Get global SR-IOV lock to prevent concurrent allocations of the VF.
@@ -270,7 +270,7 @@ func (d *gpuSRIOV) setupSriovParent(parentPCIAddress string, vfID int, volatile 
 	reverter.Add(func() { _ = pcidev.DeviceProbe(vfPCIDev) })
 
 	// Register VF device with vfio-pci driver so it can be passed to VM.
-	err = pcidev.DeviceDriverOverride(vfPCIDev, "vfio-pci")
+	err = pcidev.DeviceDriverOverride(vfPCIDev, pcidev.DriverVFIOGeneric)
 	if err != nil {
 		return vfPCIDev, err
 	}

@@ -286,9 +286,9 @@ func (d *nicPhysical) Start() (*deviceConfig.RunConfig, error) {
 
 	// If VM, then try and load the vfio-pci module first.
 	if d.inst.Type() == instancetype.VM {
-		err = linux.LoadModule("vfio-pci")
+		err = linux.LoadModule(pcidev.DriverVFIOGeneric)
 		if err != nil {
-			return nil, fmt.Errorf("Error loading %q module: %w", "vfio-pci", err)
+			return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVFIOGeneric, err)
 		}
 	}
 
@@ -379,7 +379,7 @@ func (d *nicPhysical) Start() (*deviceConfig.RunConfig, error) {
 			return nil, err
 		}
 
-		err = pcidev.DeviceDriverOverride(pciDev, "vfio-pci")
+		err = pcidev.DeviceDriverOverride(pciDev, pcidev.DriverVFIOGeneric)
 		if err != nil {
 			return nil, err
 		}
@@ -538,7 +538,7 @@ func (d *nicPhysical) postStop() error {
 	// If VM physical pass through, unbind from vfio-pci and bind back to host driver.
 	if d.inst.Type() == instancetype.VM && v["last_state.pci.slot.name"] != "" {
 		vfioDev := pcidev.Device{
-			Driver:   "vfio-pci",
+			Driver:   pcidev.DriverVFIOGeneric,
 			SlotName: v["last_state.pci.slot.name"],
 		}
 
