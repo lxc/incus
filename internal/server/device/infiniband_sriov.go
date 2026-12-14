@@ -210,9 +210,9 @@ func (d *infinibandSRIOV) startContainer() (*deviceConfig.RunConfig, error) {
 func (d *infinibandSRIOV) startVM() (*deviceConfig.RunConfig, error) {
 	saveData := make(map[string]string)
 
-	err := linux.LoadModule("vfio-pci")
+	err := linux.LoadModule(pcidev.DriverVFIOGeneric)
 	if err != nil {
-		return nil, fmt.Errorf("Error loading %q module: %w", "vfio-pci", err)
+		return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVFIOGeneric, err)
 	}
 
 	// Load network interface info.
@@ -374,7 +374,7 @@ func (d *infinibandSRIOV) postStop() error {
 	// Unbind from vfio-pci and bind back to host driver.
 	if d.inst.Type() == instancetype.VM && v["last_state.pci.slot.name"] != "" {
 		pciDev := pcidev.Device{
-			Driver:   "vfio-pci",
+			Driver:   pcidev.DriverVFIOGeneric,
 			SlotName: v["last_state.pci.slot.name"],
 		}
 
@@ -418,7 +418,7 @@ func (d *infinibandSRIOV) setupSriovParent(parentPCIAddress string, vfID int, vo
 	reverter.Add(func() { _ = pcidev.DeviceProbe(vfPCIDev) })
 
 	// Register VF device with vfio-pci driver so it can be passed to VM.
-	err = pcidev.DeviceDriverOverride(vfPCIDev, "vfio-pci")
+	err = pcidev.DeviceDriverOverride(vfPCIDev, pcidev.DriverVFIOGeneric)
 	if err != nil {
 		return vfPCIDev, err
 	}

@@ -195,7 +195,7 @@ func (d *nicSRIOV) validateConfig(instConf instance.ConfigReader, partialValidat
 		}
 
 		if d.network.Type() != "sriov" {
-			return errors.New("Specified network must be of type macvlan")
+			return errors.New("Specified network must be of type sriov")
 		}
 
 		netConfig := d.network.Config()
@@ -314,10 +314,10 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 	saveData := make(map[string]string)
 
 	// If VM, then try and load the relevant module first.
-	driver := "vfio-pci"
+	driver := pcidev.DriverVFIOGeneric
 	if d.inst.Type() == instancetype.VM {
 		if d.config["variant"] == "mlx5" {
-			driver = "mlx5_vfio_pci"
+			driver = pcidev.DriverVFIOMLX5
 		}
 
 		err = linux.LoadModule(driver)

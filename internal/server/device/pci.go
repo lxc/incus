@@ -92,9 +92,9 @@ func (d *pci) Start() (*deviceConfig.RunConfig, error) {
 	saveData := make(map[string]string)
 
 	// Make sure that vfio-pci is loaded.
-	err = linux.LoadModule("vfio-pci")
+	err = linux.LoadModule(pcidev.DriverVFIOGeneric)
 	if err != nil {
-		return nil, fmt.Errorf("Error loading %q module: %w", "vfio-pci", err)
+		return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVFIOGeneric, err)
 	}
 
 	// Get PCI information about the device.
@@ -119,7 +119,7 @@ func (d *pci) Start() (*deviceConfig.RunConfig, error) {
 		return nil, err
 	}
 
-	err = pcidev.DeviceDriverOverride(pciDev, "vfio-pci")
+	err = pcidev.DeviceDriverOverride(pciDev, pcidev.DriverVFIOGeneric)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to override IOMMU group driver: %w", err)
 	}
@@ -171,7 +171,7 @@ func (d *pci) postStop() error {
 	// Unbind from vfio-pci and bind back to host driver.
 	if v["last_state.pci.slot.name"] != "" {
 		pciDev := pcidev.Device{
-			Driver:   "vfio-pci",
+			Driver:   pcidev.DriverVFIOGeneric,
 			SlotName: v["last_state.pci.slot.name"],
 		}
 

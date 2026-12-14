@@ -1450,7 +1450,7 @@ func networkSRIOVSetupVF(d deviceCommon, vfParent string, vfDevice string, vfID 
 
 	// Check if the PF is in switchdev mode.
 	var representor netlink.Link
-	if network.SRIOVSwitchdevEnabled(vfParent) && d.config["acceleration"] != "vdpa" {
+	if network.SRIOVSwitchdevEnabled(vfParent) && d.config["acceleration"] != pcidev.AccelerationVDPA {
 		switchID, pfID, err := network.SRIOVGetSwitchAndPFID(vfParent)
 		if err != nil {
 			return vfPCIDev, 0, err
@@ -1645,9 +1645,9 @@ func networkSRIOVSetupVF(d deviceCommon, vfParent string, vfDevice string, vfID 
 			return vfPCIDev, 0, fmt.Errorf("Failed getting IOMMU group for VF device %q: %w", vfPCIDev.SlotName, err)
 		}
 
-		if d.config["acceleration"] != "vdpa" {
+		if d.config["acceleration"] != pcidev.AccelerationVDPA {
 			// Non-default drivers require setting the migratable bit.
-			if driver != "vfio-pci" {
+			if driver != pcidev.DriverVFIOGeneric {
 				pfPath, err := os.Readlink(fmt.Sprintf("/sys/class/net/%s/device", vfParent))
 				if err != nil {
 					return vfPCIDev, 0, fmt.Errorf("Failed looking up PF device %q: %w", vfParent, err)
