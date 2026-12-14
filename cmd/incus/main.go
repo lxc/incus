@@ -255,6 +255,10 @@ Custom commands can be defined through aliases, use "incus alias" to control tho
 	importCmd := cmdImport{global: &globalCmd}
 	app.AddCommand(importCmd.command())
 
+	// import-url sub-command
+	importURLCmd := cmdImportURL{global: &globalCmd}
+	app.AddCommand(importURLCmd.command())
+
 	// info sub-command
 	infoCmd := cmdInfo{global: &globalCmd}
 	app.AddCommand(infoCmd.command())
