@@ -89,6 +89,17 @@ test_openfga() {
         echo "==> SKIP: OVN not available, skipping shared network test"
     fi
 
+    # Creating instances is enough to follow a backup import, the client also needs the events and the backup its profile.
+    fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 operator project:default
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 can_create_instances project:default
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 can_view_events project:default
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 can_view profile:default/default
+    user_can_import_instance_from_url
+    fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 can_create_instances project:default
+    fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 can_view_events project:default
+    fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 can_view profile:default/default
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 operator project:default
+
     # Create an instance for testing the "instance -> user" relation.
     incus launch testimage user-foo
 
@@ -169,6 +180,25 @@ test_openfga() {
     incus remote remove oidc-openfga
 
     shutdown_openfga
+}
+
+user_can_import_instance_from_url() {
+    incus init --empty import-foo
+    incus export import-foo "${TEST_DIR}/import-foo.tar.gz"
+    incus delete import-foo
+
+    port="$(local_tcp_port)"
+    python3 -m http.server --bind 127.0.0.1 --directory "${TEST_DIR}" "${port}" > /dev/null 2>&1 &
+    http_pid=$!
+    while ! curl -s -o /dev/null "http://127.0.0.1:${port}/"; do
+        sleep 0.1
+    done
+
+    incus import-url oidc-openfga: "http://127.0.0.1:${port}/import-foo.tar.gz" import-foo
+    incus delete import-foo
+
+    kill "${http_pid}"
+    rm "${TEST_DIR}/import-foo.tar.gz"
 }
 
 user_is_not_server_viewer() {
