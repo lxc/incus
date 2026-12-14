@@ -1102,6 +1102,15 @@ func checkRestrictions(project api.Project, instances []api.Instance, profiles [
 					return errors.New("Setting the host interface name is forbidden")
 				}
 
+				// VLANs on a shared network aren't the project's to pick (nested OVN NICs are their own).
+				if restrictionValue != "allow" && device["nested"] == "" {
+					for _, key := range []string{"vlan", "vlan.tagged", "vlan.ingress"} {
+						if device[key] != "" {
+							return fmt.Errorf("Setting %q on network devices is forbidden", key)
+						}
+					}
+				}
+
 				// Check if the NIC's parent/network setting is allowed based on the
 				// restricted.devices.nic and restricted.networks.access settings.
 				if device["network"] != "" {
