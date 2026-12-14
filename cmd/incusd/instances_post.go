@@ -28,6 +28,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
@@ -1442,8 +1443,38 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			return fmt.Errorf("Failed loading instance: %w", err)
 		}
 
+		// Only the dependent volumes created from the backup belong to the import.
+		importedVolumes := []localMigration.DependentVolumeArgs{}
+		for _, vol := range bInfo.Config.DependentVolumes {
+			importedVolumes = append(importedVolumes, localMigration.DependentVolumeArgs{Pool: vol.Pool.Name, Name: vol.Volume.Name})
+		}
+
+		// Access to the other attached volumes needs checking.
+		attachedDevices := func(devices map[string]map[string]string) map[string]map[string]string {
+			attached := map[string]map[string]string{}
+			for name, dev := range devices {
+				volName, _, _ := api.GetParentAndSnapshotName(dev["source"])
+				imported := slices.ContainsFunc(importedVolumes, func(vol localMigration.DependentVolumeArgs) bool {
+					return vol.Pool == dev["pool"] && vol.Name == volName
+				})
+
+				if !imported {
+					attached[name] = dev
+				}
+			}
+
+			return attached
+		}
+
 		// Clean up created instance if the post hook fails below.
-		runReverter.Add(func() { _ = inst.Delete(true, true) })
+		runReverter.Add(func() {
+			_ = inst.Delete(true, false)
+
+			storageProjectName, err := project.StorageVolumeProject(s.DB.Cluster, bInfo.Project, db.StoragePoolVolumeTypeCustom)
+			if err == nil {
+				storagePools.DeleteDependentVolumes(s, storageProjectName, importedVolumes)
+			}
+		})
 
 		// Run a late project restriction check on the instance.
 		instState, _, err := inst.Render()
@@ -1454,6 +1485,12 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		instStateAPI, ok := instState.(*api.Instance)
 		if !ok {
 			return fmt.Errorf("Unexpected instance state type %T", instStateAPI)
+		}
+
+		// The profiles and devices come from the backup, check access to them.
+		err = checkAttachedAccess(s, op.Request(), projectName, instStateAPI.Profiles, nil, attachedDevices(instStateAPI.Devices), nil)
+		if err != nil {
+			return err
 		}
 
 		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -1499,6 +1536,11 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			snapStateAPI, ok := snapState.(*api.InstanceSnapshot)
 			if !ok {
 				return fmt.Errorf("Unexpected snapshot type %T", snapStateAPI)
+			}
+
+			err = checkAttachedAccess(s, op.Request(), projectName, snapStateAPI.Profiles, nil, attachedDevices(snapStateAPI.Devices), nil)
+			if err != nil {
+				return err
 			}
 
 			err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
