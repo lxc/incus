@@ -516,7 +516,7 @@ func (r *ProtocolIncus) GetInstanceFull(name string) (*api.InstanceFull, string,
 }
 
 // CreateInstanceFromBackup is a convenience function to make it easier to
-// create a instance from a backup.
+// create a instance from a backup file or a remote backup.
 func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Operation, error) {
 	if !r.HasExtension("container_backup") {
 		return nil, errors.New("The server is missing the required \"container_backup\" API extension")
@@ -525,6 +525,10 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 	path, _, err := r.instanceTypeToPath(api.InstanceTypeAny)
 	if err != nil {
 		return nil, err
+	}
+
+	if args.Source != nil {
+		return r.createInstanceFromBackupSource(path, args)
 	}
 
 	if args.PoolName == "" && args.Name == "" && args.Config == nil && args.Devices == nil && !args.Copy {
@@ -616,6 +620,68 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 	}
 
 	return &op, nil
+}
+
+// createInstanceFromBackupSource has the server download and import a remote backup.
+func (r *ProtocolIncus) createInstanceFromBackupSource(path string, args InstanceBackupArgs) (Operation, error) {
+	if args.BackupFile != nil {
+		return nil, errors.New("Cannot specify both BackupFile and Source")
+	}
+
+	err := r.CheckExtension("instance_backup_import")
+	if err != nil {
+		return nil, err
+	}
+
+	req := api.InstancesPost{
+		Name: args.Name,
+		Source: api.InstanceSource{
+			Type:   "backup",
+			Backup: args.Source,
+			Pool:   args.PoolName,
+			AsCopy: args.Copy,
+		},
+	}
+
+	if args.Config != nil {
+		req.Config = map[string]string{}
+		for _, entry := range args.Config {
+			key, value, found := strings.Cut(entry, "=")
+			if !found {
+				return nil, fmt.Errorf("Failed to parse config <key>=<value>: %q", entry)
+			}
+
+			req.Config[key] = value
+		}
+	}
+
+	if args.Devices != nil {
+		req.Devices = map[string]map[string]string{}
+		for _, entry := range args.Devices {
+			deviceName, override, found := strings.Cut(entry, ",")
+			if !found {
+				return nil, fmt.Errorf("Failed to parse device <device>,<key>=<value>: %q", entry)
+			}
+
+			key, value, found := strings.Cut(override, "=")
+			if !found {
+				return nil, fmt.Errorf("Failed to parse device <device>,<key>=<value>: %q", entry)
+			}
+
+			if req.Devices[deviceName] == nil {
+				req.Devices[deviceName] = map[string]string{}
+			}
+
+			req.Devices[deviceName][key] = value
+		}
+	}
+
+	op, _, err := r.queryOperation("POST", path, req, "")
+	if err != nil {
+		return nil, err
+	}
+
+	return op, nil
 }
 
 // CreateInstance requests that Incus creates a new instance.
