@@ -8,9 +8,12 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	petname "github.com/dustinkirkland/golang-petname"
 	"github.com/gorilla/websocket"
@@ -957,6 +960,23 @@ func instanceBackupOverridesFromHeaders(r *http.Request) (*instanceBackupOverrid
 	return overrides, nil
 }
 
+// validateBackupOverrides rejects overrides that can be checked before the backup is read.
+func validateBackupOverrides(overrides *instanceBackupOverrides) error {
+	if overrides.name != "" {
+		err := instance.ValidName(overrides.name, false)
+		if err != nil {
+			return api.StatusErrorf(http.StatusBadRequest, "%s", err.Error())
+		}
+	}
+
+	_, ok := overrides.config["volatile.uuid"]
+	if ok {
+		return api.StatusErrorf(http.StatusBadRequest, `Overriding "volatile.uuid" isn't supported, import the backup as a copy instead`)
+	}
+
+	return nil
+}
+
 // checkBackupImportMember checks that a backup can be restored on this member.
 func checkBackupImportMember(ctx context.Context, s *state.State, projectName string) error {
 	if !s.ServerClustered {
@@ -974,7 +994,12 @@ func checkBackupImportMember(ctx context.Context, s *state.State, projectName st
 }
 
 func createFromBackup(s *state.State, r *http.Request, projectName string, data io.Reader, overrides *instanceBackupOverrides) response.Response {
-	err := checkBackupImportMember(r.Context(), s, projectName)
+	err := validateBackupOverrides(overrides)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	err = checkBackupImportMember(r.Context(), s, projectName)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -1039,6 +1064,143 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 	}
 
 	reverter.Success()
+	return operations.OperationResponse(op)
+}
+
+// createFromBackupSource has the server download an instance backup and restore it.
+func createFromBackupSource(s *state.State, r *http.Request, projectName string, req *api.InstancesPost) response.Response {
+	err := validateBackupSource(req.Source.Backup)
+	if err != nil {
+		return response.BadRequest(err)
+	}
+
+	// The backup defines the instance, only the overrides of a backup upload apply.
+	overridesOnly := api.InstancesPost{
+		Name:        req.Name,
+		InstancePut: api.InstancePut{Config: req.Config, Devices: req.Devices},
+		Source:      api.InstanceSource{Type: req.Source.Type, Backup: req.Source.Backup, Pool: req.Source.Pool, AsCopy: req.Source.AsCopy},
+	}
+
+	if !reflect.DeepEqual(*req, overridesOnly) {
+		return response.BadRequest(errors.New("Only the name, config, devices and the source's backup, pool and as_copy can be set when importing a backup"))
+	}
+
+	// Like an upload, the backup is restored on the member receiving the request.
+	if request.QueryParam(r, "target") != "" {
+		return response.BadRequest(errors.New("Target isn't supported when importing a backup"))
+	}
+
+	// The operation is authorized against the instance, so its name must be known upfront.
+	if req.Name == "" {
+		return response.BadRequest(errors.New("The instance name is required when importing a backup from a URL"))
+	}
+
+	overrides := &instanceBackupOverrides{
+		pool:    req.Source.Pool,
+		name:    req.Name,
+		config:  req.Config,
+		devices: req.Devices,
+		copy:    req.Source.AsCopy,
+	}
+
+	err = validateBackupOverrides(overrides)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	err = checkBackupImportMember(r.Context(), s, projectName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	// Restricted projects only import from their allowed servers.
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
+		if err != nil {
+			return err
+		}
+
+		projectConfig, err := dbCluster.GetProjectConfig(ctx, tx.Tx(), dbProject.ID)
+		if err != nil {
+			return err
+		}
+
+		u, err := url.Parse(req.Source.Backup.URL)
+		if err != nil {
+			return err
+		}
+
+		return project.CheckBackupSourceURL(projectConfig, u)
+	})
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	sourceURL := req.Source.Backup.URL
+
+	// The import can be cancelled until the restore starts, as the restore can't be interrupted.
+	var cancelLock sync.Mutex
+	restoring := false
+
+	ctx, cancelDownload := context.WithCancel(s.ShutdownCtx)
+	onCancel := func(_ *operations.Operation) error {
+		cancelLock.Lock()
+		defer cancelLock.Unlock()
+
+		if restoring {
+			return errors.New("The backup is being restored and can't be cancelled anymore")
+		}
+
+		cancelDownload()
+		return nil
+	}
+
+	run := func(op *operations.Operation) error {
+		defer cancelDownload()
+
+		backupFile, budget, err := downloadBackup(ctx, s, op, projectName, sourceURL)
+		if err != nil {
+			return err
+		}
+
+		defer func() {
+			_ = backupFile.Close()
+			_ = os.Remove(backupFile.Name())
+		}()
+
+		tarFile, err := convertSquashfsBackup(backupFile, budget)
+		if err != nil {
+			return err
+		}
+
+		backupFile = tarFile
+
+		bInfo, err := parseInstanceBackupInfo(ctx, s, r, projectName, backupFile, budget, overrides)
+		if err != nil {
+			return err
+		}
+
+		cancelLock.Lock()
+		err = ctx.Err()
+		restoring = err == nil
+		cancelLock.Unlock()
+
+		if err != nil {
+			return err
+		}
+
+		return restoreInstanceFromBackup(s, op, projectName, bInfo, backupFile, overrides)
+	}
+
+	resources := map[string][]api.URL{}
+	resources["instances"] = []api.URL{*api.NewURL().Path(version.APIVersion, "instances", req.Name)}
+
+	op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.BackupRestore, resources, nil, run, onCancel, nil, r)
+	if err != nil {
+		cancelDownload()
+		return response.InternalError(err)
+	}
+
 	return operations.OperationResponse(op)
 }
 
@@ -1131,11 +1293,6 @@ func parseInstanceBackupInfo(ctx context.Context, s *state.State, r *http.Reques
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	_, ok := overrides.config["volatile.uuid"]
-	if ok {
-		return nil, api.StatusErrorf(http.StatusBadRequest, `Overriding "volatile.uuid" isn't supported, import the backup as a copy instead`)
 	}
 
 	// Fail before unpacking, backup.yaml is checked again at import as it can differ from the index.
@@ -1394,6 +1551,15 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 	err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1024*1024)).Decode(&req)
 	if err != nil {
 		return response.BadRequest(err)
+	}
+
+	// The backup defines the instance, so its import skips the placement below like an upload does.
+	if req.Source.Type == "backup" {
+		return createFromBackupSource(s, r, targetProjectName, &req)
+	}
+
+	if req.Source.Backup != nil || req.Source.Pool != "" || req.Source.AsCopy {
+		return response.BadRequest(errors.New("Backup, pool and as_copy are only valid for a backup source"))
 	}
 
 	// Set type from URL if missing
