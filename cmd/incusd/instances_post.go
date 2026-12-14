@@ -39,7 +39,6 @@ import (
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
 	apiScriptlet "github.com/lxc/incus/v7/shared/api/scriptlet"
-	"github.com/lxc/incus/v7/shared/archive"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/osarch"
 	"github.com/lxc/incus/v7/shared/revert"
@@ -906,19 +905,78 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 	return operations.OperationResponse(op)
 }
 
-func createFromBackup(s *state.State, r *http.Request, projectName string, data io.Reader, pool string, instanceName string, config string, device string, copyInstance bool) response.Response {
-	if s.ServerClustered && s.DB.Cluster.LocalNodeIsEvacuated() {
-		return response.Forbidden(errors.New("Cluster member is evacuated"))
+// instanceBackupOverrides are the changes requested on an imported instance backup.
+type instanceBackupOverrides struct {
+	pool    string
+	name    string
+	config  map[string]string
+	devices map[string]map[string]string
+	copy    bool
+}
+
+// instanceBackupOverridesFromHeaders reads the overrides sent along a backup upload.
+func instanceBackupOverridesFromHeaders(r *http.Request) (*instanceBackupOverrides, error) {
+	overrides := &instanceBackupOverrides{
+		pool:    r.Header.Get("X-Incus-pool"),
+		name:    r.Header.Get("X-Incus-name"),
+		config:  map[string]string{},
+		devices: map[string]map[string]string{},
+		copy:    util.IsTrue(r.Header.Get("X-Incus-copy")),
+	}
+
+	config := r.Header.Get("X-Incus-config")
+	if config != "" {
+		for entry := range strings.SplitSeq(config, " ") {
+			key, value, found := strings.Cut(entry, "=")
+			if !found {
+				return nil, api.StatusErrorf(http.StatusBadRequest, "Failed to parse config <key>=<value>: %q", entry)
+			}
+
+			overrides.config[key] = value
+		}
+	}
+
+	device := r.Header.Get("X-Incus-devices")
+	if device != "" {
+		for entry := range strings.SplitSeq(device, " ") {
+			if !strings.Contains(entry, "=") || !strings.Contains(entry, ",") {
+				return nil, api.StatusErrorf(http.StatusBadRequest, "Failed to parse device <device>,<key>=<value>: %q", entry)
+			}
+
+			deviceFields := strings.SplitN(entry, ",", 2)
+			keyFields := strings.SplitN(deviceFields[1], "=", 2)
+
+			if overrides.devices[deviceFields[0]] == nil {
+				overrides.devices[deviceFields[0]] = map[string]string{}
+			}
+
+			overrides.devices[deviceFields[0]][keyFields[0]] = keyFields[1]
+		}
+	}
+
+	return overrides, nil
+}
+
+// checkBackupImportMember checks that a backup can be restored on this member.
+func checkBackupImportMember(ctx context.Context, s *state.State, projectName string) error {
+	if !s.ServerClustered {
+		return nil
+	}
+
+	if s.DB.Cluster.LocalNodeIsEvacuated() {
+		return api.StatusErrorf(http.StatusForbidden, "Cluster member is evacuated")
 	}
 
 	// The instance is restored on this member, so the project must be allowed to use it.
-	if s.ServerClustered {
-		err := s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return project.CheckMemberAllowed(ctx, tx, projectName, s.ServerName)
-		})
-		if err != nil {
-			return response.SmartError(err)
-		}
+	return s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		return project.CheckMemberAllowed(ctx, tx, projectName, s.ServerName)
+	})
+}
+
+func createFromBackup(s *state.State, r *http.Request, projectName string, data io.Reader, overrides *instanceBackupOverrides) response.Response {
+	err := checkBackupImportMember(r.Context(), s, projectName)
+	if err != nil {
+		return response.SmartError(err)
 	}
 
 	reverter := revert.New()
@@ -930,7 +988,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		return response.InternalError(err)
 	}
 
-	defer logger.WarnOnError(func() error { return os.Remove(backupFile.Name()) }, "Failed to remove backup file")
+	defer func() { _ = os.Remove(backupFile.Name()) }()
 	reverter.Add(func() { _ = backupFile.Close() })
 
 	// Get disk budget for the project if any.
@@ -954,63 +1012,57 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		return response.InternalError(err)
 	}
 
-	// Detect squashfs compression and convert to tarball.
-	_, err = backupFile.Seek(0, io.SeekStart)
+	tarFile, err := convertSquashfsBackup(backupFile, budget)
 	if err != nil {
 		return response.InternalError(err)
 	}
 
-	_, algo, decomArgs, err := archive.DetectCompressionFile(backupFile)
+	backupFile = tarFile
+
+	bInfo, err := parseInstanceBackupInfo(r.Context(), s, r, projectName, backupFile, budget, overrides)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	run := func(op *operations.Operation) error {
+		defer logger.WarnOnError(backupFile.Close, "Failed to close backup file")
+
+		return restoreInstanceFromBackup(s, op, projectName, bInfo, backupFile, overrides)
+	}
+
+	resources := map[string][]api.URL{}
+	resources["instances"] = []api.URL{*api.NewURL().Path(version.APIVersion, "instances", bInfo.Name)}
+
+	op, err := operations.OperationCreate(s, bInfo.Project, operations.OperationClassTask, operationtype.BackupRestore, resources, nil, run, nil, nil, r)
 	if err != nil {
 		return response.InternalError(err)
 	}
 
-	if algo == ".squashfs" {
-		// Pass the temporary file as program argument to the decompression command.
-		decomArgs := append(decomArgs, backupFile.Name())
+	reverter.Success()
+	return operations.OperationResponse(op)
+}
 
-		// Create temporary file to store the decompressed tarball in.
-		tarFile, err := os.CreateTemp(internalUtil.VarPath("backups"), fmt.Sprintf("%s_decompress_", backup.WorkingDirPrefix))
-		if err != nil {
-			return response.InternalError(err)
-		}
-
-		defer logger.WarnOnError(func() error { return os.Remove(tarFile.Name()) }, "Failed to remove tarball file")
-
-		// Decompress to tarFile temporary file, within the project's disk budget.
-		err = backupDecompress(decomArgs, tarFile, budget)
-		if err != nil {
-			return response.InternalError(err)
-		}
-
-		// We don't need the original squashfs file anymore.
-		_ = backupFile.Close()
-		_ = os.Remove(backupFile.Name())
-
-		// Replace the backup file handle with the handle to the tar file.
-		backupFile = tarFile
-	}
-
+// parseInstanceBackupInfo reads an instance backup and checks it against the project before anything is restored.
+func parseInstanceBackupInfo(ctx context.Context, s *state.State, r *http.Request, projectName string, backupFile *os.File, budget int64, overrides *instanceBackupOverrides) (*backup.Info, error) {
 	// Parse the backup information.
-	_, err = backupFile.Seek(0, io.SeekStart)
+	_, err := backupFile.Seek(0, io.SeekStart)
 	if err != nil {
-		return response.InternalError(err)
+		return nil, err
 	}
 
 	bInfo, err := backup.GetInfo(backupFile, s.OS, backupFile.Name(), budget)
 	if err != nil {
-		return response.BadRequest(err)
+		return nil, api.StatusErrorf(http.StatusBadRequest, "%s", err.Error())
 	}
 
 	// Detect broken legacy backups.
 	if bInfo.Config == nil || bInfo.Config.Container == nil {
-		return response.BadRequest(errors.New("Backup file is missing required information"))
+		return nil, api.StatusErrorf(http.StatusBadRequest, "Backup file is missing required information")
 	}
 
 	// Early project permissions check (pre-override and pre-backup.yaml).
-	var req api.InstancesPost
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		req = api.InstancesPost{
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		req := api.InstancesPost{
 			InstancePut: bInfo.Config.Container.InstancePut,
 			Name:        bInfo.Name,
 			Source:      api.InstanceSource{Type: "backup"},
@@ -1020,7 +1072,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		return project.AllowInstanceCreation(tx, projectName, req)
 	})
 	if err != nil {
-		return response.SmartError(err)
+		return nil, err
 	}
 
 	bInfo.Project = projectName
@@ -1029,41 +1081,41 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 	if len(bInfo.Config.DependentVolumes) > 0 {
 		storageProjectName, err := project.StorageVolumeProject(s.DB.Cluster, projectName, db.StoragePoolVolumeTypeCustom)
 		if err != nil {
-			return response.SmartError(err)
+			return nil, err
 		}
 
-		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(storageProjectName), auth.EntitlementCanCreateStorageVolumes)
+		err = s.Authorizer.CheckPermission(ctx, r, auth.ObjectProject(storageProjectName), auth.EntitlementCanCreateStorageVolumes)
 		if err != nil {
-			return response.SmartError(err)
+			return nil, err
 		}
 	}
 
 	// Override pool.
-	if pool != "" {
-		bInfo.Pool = pool
+	if overrides.pool != "" {
+		bInfo.Pool = overrides.pool
 	}
 
 	// Override instance name.
-	if instanceName != "" {
-		bInfo.Name = instanceName
+	if overrides.name != "" {
+		bInfo.Name = overrides.name
 	}
 
 	// Validate the instance and snapshot names to avoid path traversal when used as path segments.
 	err = instance.ValidName(bInfo.Name, false)
 	if err != nil {
-		return response.BadRequest(err)
+		return nil, api.StatusErrorf(http.StatusBadRequest, "%s", err.Error())
 	}
 
 	for _, snapName := range bInfo.Snapshots {
 		err = instance.ValidName(bInfo.Name+internalInstance.SnapshotDelimiter+snapName, true)
 		if err != nil {
-			return response.BadRequest(err)
+			return nil, api.StatusErrorf(http.StatusBadRequest, "%s", err.Error())
 		}
 	}
 
 	// Snapshots may not be allowed in the project.
 	if len(bInfo.Snapshots) > 0 {
-		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 			dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
 			if err != nil {
 				return err
@@ -1077,59 +1129,25 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			return project.AllowSnapshotCreation(p)
 		})
 		if err != nil {
-			return response.SmartError(err)
+			return nil, err
 		}
 	}
 
-	// Override config.
-	configMap := map[string]string{}
-	if config != "" {
-		configOverride := strings.SplitSeq(config, " ")
-		for entry := range configOverride {
-			key, value, found := strings.Cut(entry, "=")
-			if !found {
-				return response.BadRequest(fmt.Errorf("Failed to parse config <key>=<value>: %q", entry))
-			}
-
-			configMap[key] = value
-		}
-	}
-
-	_, ok := configMap["volatile.uuid"]
+	_, ok := overrides.config["volatile.uuid"]
 	if ok {
-		return response.BadRequest(errors.New(`Overriding "volatile.uuid" isn't supported, import the backup as a copy instead`))
+		return nil, api.StatusErrorf(http.StatusBadRequest, `Overriding "volatile.uuid" isn't supported, import the backup as a copy instead`)
 	}
 
 	// Fail before unpacking, backup.yaml is checked again at import as it can differ from the index.
-	if !copyInstance {
+	if !overrides.copy {
 		instanceType, err := instancetype.New(bInfo.Config.Container.Type)
 		if err != nil {
-			return response.BadRequest(err)
+			return nil, api.StatusErrorf(http.StatusBadRequest, "%s", err.Error())
 		}
 
-		err = importCheckUUID(r.Context(), s, projectName, instanceType, bInfo.Config.Container.Config)
+		err = importCheckUUID(ctx, s, projectName, instanceType, bInfo.Config.Container.Config)
 		if err != nil {
-			return response.SmartError(err)
-		}
-	}
-
-	// Override device.
-	deviceMap := map[string]map[string]string{}
-	if device != "" {
-		deviceOverride := strings.SplitSeq(device, " ")
-		for entry := range deviceOverride {
-			if !strings.Contains(entry, "=") || !strings.Contains(entry, ",") {
-				return response.BadRequest(fmt.Errorf("Failed to parse device <device>,<key>=<value>: %q", entry))
-			}
-
-			deviceFields := strings.SplitN(entry, ",", 2)
-			keyFields := strings.SplitN(deviceFields[1], "=", 2)
-
-			if deviceMap[deviceFields[0]] == nil {
-				deviceMap[deviceFields[0]] = map[string]string{}
-			}
-
-			deviceMap[deviceFields[0]][keyFields[0]] = keyFields[1]
+			return nil, err
 		}
 	}
 
@@ -1143,7 +1161,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		"snapshots": bInfo.Snapshots,
 	})
 
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 		// Check storage pool exists.
 		_, _, _, err = tx.GetStoragePoolInAnyState(ctx, bInfo.Pool)
 
@@ -1153,93 +1171,147 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		// The storage pool doesn't exist. If backup is in binary format (so we cannot alter
 		// the backup.yaml) or the pool has been specified directly from the user restoring
 		// the backup then we cannot proceed so return an error.
-		if *bInfo.OptimizedStorage || pool != "" {
-			return response.InternalError(fmt.Errorf("Storage pool not found: %w", err))
+		if *bInfo.OptimizedStorage || overrides.pool != "" {
+			return nil, fmt.Errorf("Storage pool not found: %w", err)
 		}
 
 		var profile *api.Profile
 
-		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 			// Otherwise try and restore to the project's default profile pool.
 			_, profile, err = tx.GetProfile(ctx, bInfo.Project, "default")
 
 			return err
 		})
 		if err != nil {
-			return response.InternalError(fmt.Errorf("Failed to get default profile: %w", err))
+			return nil, fmt.Errorf("Failed to get default profile: %w", err)
 		}
 
 		_, v, err := internalInstance.GetRootDiskDevice(profile.Devices)
 		if err != nil {
-			return response.InternalError(fmt.Errorf("Failed to get root disk device: %w", err))
+			return nil, fmt.Errorf("Failed to get root disk device: %w", err)
 		}
 
 		// Use the default-profile's root pool.
 		bInfo.Pool = v["pool"]
 	} else if err != nil {
-		return response.InternalError(err)
+		return nil, err
 	}
 
-	// Copy reverter so far so we can use it inside run after this function has finished.
-	runReverter := reverter.Clone()
+	return bInfo, nil
+}
 
-	run := func(op *operations.Operation) error {
-		defer logger.WarnOnError(backupFile.Close, "Failed to close backup file")
-		defer runReverter.Fail()
+// restoreInstanceFromBackup unpacks a parsed instance backup and creates the instance.
+func restoreInstanceFromBackup(s *state.State, op *operations.Operation, projectName string, bInfo *backup.Info, backupFile *os.File, overrides *instanceBackupOverrides) error {
+	reverter := revert.New()
+	defer reverter.Fail()
 
-		pool, err := storagePools.LoadByName(s, bInfo.Pool)
+	pool, err := storagePools.LoadByName(s, bInfo.Pool)
+	if err != nil {
+		return err
+	}
+
+	// Check if the backup is optimized that the source pool driver matches the target pool driver.
+	if *bInfo.OptimizedStorage && pool.Driver().Info().Name != bInfo.Backend {
+		return fmt.Errorf("Optimized backup storage driver %q differs from the target storage pool driver %q", bInfo.Backend, pool.Driver().Info().Name)
+	}
+
+	// Dump tarball to storage. Because the backup file is unpacked and restored onto the storage
+	// device before the instance is created in the database it is necessary to return two functions;
+	// a post hook that can be run once the instance has been created in the database to run any
+	// storage layer finalisations, and a revert hook that can be run if the instance database load
+	// process fails that will remove anything created thus far.
+	postHook, revertHook, err := pool.CreateInstanceFromBackup(*bInfo, backupFile, nil)
+	if err != nil {
+		return fmt.Errorf("Create instance from backup: %w", err)
+	}
+
+	reverter.Add(revertHook)
+
+	err = internalImportFromBackup(context.TODO(), s, bInfo.Project, bInfo.Name, overrides.name != "", overrides.devices, overrides.config, overrides.copy)
+	if err != nil {
+		return fmt.Errorf("Failed importing backup: %w", err)
+	}
+
+	// Load the newly imported instance.
+	inst, err := instance.LoadByProjectAndName(s, bInfo.Project, bInfo.Name)
+	if err != nil {
+		return fmt.Errorf("Failed loading instance: %w", err)
+	}
+
+	// Clean up created instance if the post hook fails below.
+	reverter.Add(func() { _ = inst.Delete(true, true) })
+
+	// Run a late project restriction check on the instance.
+	instState, _, err := inst.Render()
+	if err != nil {
+		return fmt.Errorf("Failed loading instance state: %w", err)
+	}
+
+	instStateAPI, ok := instState.(*api.Instance)
+	if !ok {
+		return fmt.Errorf("Unexpected instance state type %T", instStateAPI)
+	}
+
+	var req api.InstancesPost
+	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		req = api.InstancesPost{
+			InstancePut: instStateAPI.Writable(),
+			Name:        inst.Name(),
+			Source:      api.InstanceSource{Type: "backup"},
+			Type:        inst.Type().ToAPI(),
+		}
+
+		return project.AllowInstanceCreation(tx, projectName, req)
+	})
+	if err != nil {
+		return err
+	}
+
+	// Run any post hook for the instance.
+	if postHook != nil {
+		err = postHook(inst)
 		if err != nil {
-			return err
+			return fmt.Errorf("Post hook failed: %w", err)
 		}
+	}
 
-		// Check if the backup is optimized that the source pool driver matches the target pool driver.
-		if *bInfo.OptimizedStorage && pool.Driver().Info().Name != bInfo.Backend {
-			return fmt.Errorf("Optimized backup storage driver %q differs from the target storage pool driver %q", bInfo.Backend, pool.Driver().Info().Name)
-		}
+	// Drop any metadata image from the backup as its bitmaps may not match the restored disk content.
+	err = instanceDropImageMetadata(pool, inst, op)
+	if err != nil {
+		return err
+	}
 
-		// Dump tarball to storage. Because the backup file is unpacked and restored onto the storage
-		// device before the instance is created in the database it is necessary to return two functions;
-		// a post hook that can be run once the instance has been created in the database to run any
-		// storage layer finalisations, and a revert hook that can be run if the instance database load
-		// process fails that will remove anything created thus far.
-		postHook, revertHook, err := pool.CreateInstanceFromBackup(*bInfo, backupFile, nil)
+	// And wrap up validation by running a check on all snapshots too.
+	snaps, err := inst.Snapshots()
+	if err != nil {
+		return fmt.Errorf("Failed loading instance snapshots: %w", err)
+	}
+
+	for _, snap := range snaps {
+		snapState, _, err := snap.Render()
 		if err != nil {
-			return fmt.Errorf("Create instance from backup: %w", err)
+			return fmt.Errorf("Failed loading instance snapshot state: %w", err)
 		}
 
-		runReverter.Add(revertHook)
-
-		err = internalImportFromBackup(context.TODO(), s, bInfo.Project, bInfo.Name, instanceName != "", deviceMap, configMap, copyInstance)
-		if err != nil {
-			return fmt.Errorf("Failed importing backup: %w", err)
-		}
-
-		// Load the newly imported instance.
-		inst, err := instance.LoadByProjectAndName(s, bInfo.Project, bInfo.Name)
-		if err != nil {
-			return fmt.Errorf("Failed loading instance: %w", err)
-		}
-
-		// Clean up created instance if the post hook fails below.
-		runReverter.Add(func() { _ = inst.Delete(true, true) })
-
-		// Run a late project restriction check on the instance.
-		instState, _, err := inst.Render()
-		if err != nil {
-			return fmt.Errorf("Failed loading instance state: %w", err)
-		}
-
-		instStateAPI, ok := instState.(*api.Instance)
+		snapStateAPI, ok := snapState.(*api.InstanceSnapshot)
 		if !ok {
-			return fmt.Errorf("Unexpected instance state type %T", instStateAPI)
+			return fmt.Errorf("Unexpected snapshot type %T", snapStateAPI)
 		}
 
 		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 			req = api.InstancesPost{
-				InstancePut: instStateAPI.Writable(),
-				Name:        inst.Name(),
-				Source:      api.InstanceSource{Type: "backup"},
-				Type:        inst.Type().ToAPI(),
+				InstancePut: api.InstancePut{
+					Architecture: snapStateAPI.Architecture,
+					Config:       snapStateAPI.Config,
+					Description:  snapStateAPI.Description,
+					Devices:      snapStateAPI.Devices,
+					Ephemeral:    snapStateAPI.Ephemeral,
+					Profiles:     snapStateAPI.Profiles,
+				},
+				Name:   inst.Name(),
+				Source: api.InstanceSource{Type: "backup"},
+				Type:   inst.Type().ToAPI(),
 			}
 
 			return project.AllowInstanceCreation(tx, projectName, req)
@@ -1247,75 +1319,11 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		if err != nil {
 			return err
 		}
-
-		// Run any post hook for the instance.
-		if postHook != nil {
-			err = postHook(inst)
-			if err != nil {
-				return fmt.Errorf("Post hook failed: %w", err)
-			}
-		}
-
-		// Drop any metadata image from the backup as its bitmaps may not match the restored disk content.
-		err = instanceDropImageMetadata(pool, inst, op)
-		if err != nil {
-			return err
-		}
-
-		// And wrap up validation by running a check on all snapshots too.
-		snaps, err := inst.Snapshots()
-		if err != nil {
-			return fmt.Errorf("Failed loading instance snapshots: %w", err)
-		}
-
-		for _, snap := range snaps {
-			snapState, _, err := snap.Render()
-			if err != nil {
-				return fmt.Errorf("Failed loading instance snapshot state: %w", err)
-			}
-
-			snapStateAPI, ok := snapState.(*api.InstanceSnapshot)
-			if !ok {
-				return fmt.Errorf("Unexpected snapshot type %T", snapStateAPI)
-			}
-
-			err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-				req = api.InstancesPost{
-					InstancePut: api.InstancePut{
-						Architecture: snapStateAPI.Architecture,
-						Config:       snapStateAPI.Config,
-						Description:  snapStateAPI.Description,
-						Devices:      snapStateAPI.Devices,
-						Ephemeral:    snapStateAPI.Ephemeral,
-						Profiles:     snapStateAPI.Profiles,
-					},
-					Name:   inst.Name(),
-					Source: api.InstanceSource{Type: "backup"},
-					Type:   inst.Type().ToAPI(),
-				}
-
-				return project.AllowInstanceCreation(tx, projectName, req)
-			})
-			if err != nil {
-				return err
-			}
-		}
-
-		runReverter.Success()
-
-		return instanceCreateFinish(s, &req, db.InstanceArgs{Name: bInfo.Name, Project: bInfo.Project}, op)
-	}
-
-	resources := map[string][]api.URL{}
-	resources["instances"] = []api.URL{*api.NewURL().Path(version.APIVersion, "instances", bInfo.Name)}
-
-	op, err := operations.OperationCreate(s, bInfo.Project, operations.OperationClassTask, operationtype.BackupRestore, resources, nil, run, nil, nil, r)
-	if err != nil {
-		return response.InternalError(err)
 	}
 
 	reverter.Success()
-	return operations.OperationResponse(op)
+
+	return instanceCreateFinish(s, &req, db.InstanceArgs{Name: bInfo.Name, Project: bInfo.Project}, op)
 }
 
 // swagger:operation POST /1.0/instances instances instances_post
@@ -1373,7 +1381,12 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 
 	// If we're getting binary content, process separately
 	if r.Header.Get("Content-Type") == "application/octet-stream" {
-		return createFromBackup(s, r, targetProjectName, r.Body, r.Header.Get("X-Incus-pool"), r.Header.Get("X-Incus-name"), r.Header.Get("X-Incus-config"), r.Header.Get("X-Incus-devices"), util.IsTrue(r.Header.Get("X-Incus-copy")))
+		overrides, err := instanceBackupOverridesFromHeaders(r)
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		return createFromBackup(s, r, targetProjectName, r.Body, overrides)
 	}
 
 	// Parse the request, applying the usual size limit to the JSON body.
