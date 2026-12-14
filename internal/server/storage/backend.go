@@ -2386,13 +2386,22 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 	defer reverter.Fail()
 
 	// Create dependent volumes if any were negotiated (the source may be a snapshot).
-	if !inst.IsSnapshot() && srcInfo.Config != nil && len(args.DependentVolumes) > 0 {
+	if !inst.IsSnapshot() && len(args.DependentVolumes) > 0 {
+		// The volumes are described by the index header.
+		if srcInfo.Config == nil {
+			return errors.New("Missing migration index header for dependent volumes")
+		}
+
 		cleanupDependentVols, err := b.createDependentVolumesFromMigration(inst, conn, args, srcInfo, op)
 		if err != nil {
 			return err
 		}
 
 		reverter.Add(func() { cleanupDependentVols() })
+
+		if args.DependentVolumesHook != nil {
+			args.DependentVolumesHook(cleanupDependentVols)
+		}
 	}
 
 	isRemoteClusterMove := args.ClusterMoveSourceName != "" && b.driver.Info().Remote

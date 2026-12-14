@@ -97,8 +97,9 @@ type VolumeTargetArgs struct {
 	ClusterMoveSourceName string
 	StoragePool           string
 	DependentVolumes      []DependentVolumeArgs
-	AllowDependentVolumes bool // Whether the dependent volumes of an instance may be created.
-	AllowBaseImage        bool // Whether an instance volume may be pre-filled from its base image.
+	AllowDependentVolumes bool                 // Whether the dependent volumes of an instance may be created.
+	DependentVolumesHook  func(cleanup func()) // Receives the function undoing the creation of the dependent volumes.
+	AllowBaseImage        bool                 // Whether an instance volume may be pre-filled from its base image.
 
 	DependentVolumeCreated func(deviceName string) // Called for each dependent volume created.
 }
