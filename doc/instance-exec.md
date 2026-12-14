@@ -31,6 +31,13 @@ In non-interactive mode, pipes are allocated instead (one for each of stdin, std
 This method allows running a command and properly getting separate stdin, stdout and stderr as required by many scripts.
 To force non-interactive mode, add either `--force-noninteractive` or `--mode non-interactive` to the command.
 
+### Exit status
+
+[`incus exec`](incus_exec.md) exits with the exit status of the command that was run in the instance.
+
+If the command could not be run or its exit status could not be retrieved (for example, because of a connection failure or because the instance isn't running), [`incus exec`](incus_exec.md) exits with status 255.
+This matches the behavior of `ssh` and allows scripts to tell a failing command apart from a failure of Incus itself.
+
 ### User, groups and working directory
 
 Incus has a policy not to read data from within the instances or trust anything that can be found in the instance.
