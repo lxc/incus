@@ -1797,7 +1797,8 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		// - When set to `managed`, this option allows using network devices only if `network=` is set.
 		// - When set to `allow`, there is no restriction on which network devices can be used.
 		//
-		// Unless set to `allow`, the `host_name` option of network devices can't be set.
+		// Unless set to `allow`, the `host_name`, `vlan` and `vlan.tagged` options of network devices can't be set
+		// (`vlan` remains available to nested OVN network devices).
 		// ---
 		//  type: string
 		//  defaultdesc: `managed`
