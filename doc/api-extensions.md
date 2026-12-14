@@ -3714,3 +3714,20 @@ Without it, a restricted project can only peer networks within the project.
 Adds the `can_view_sensitive` entitlement to instances and profiles.
 Clients that can view an instance, instance snapshot or profile but hold neither `can_view_sensitive` nor `can_edit` on it no longer get its `cloud-init.*`, `environment.*`, `systemd.credential.*`, `systemd.credential-binary.*` and `user.*` configuration keys.
 See {ref}`authorization-sensitive-config`.
+
+## `instance_backup_import`
+
+Adds a `backup` source type to `POST /1.0/instances`, which has the server download an instance backup and import it.
+The backup source is described by `source.backup`, the same as for `storage_volume_backup_import`.
+
+The overrides otherwise sent in the `X-Incus-*` headers of a backup upload come from the request body:
+
+* `name` replaces `X-Incus-name`, and is required.
+* `config` replaces `X-Incus-config`, merged into the configuration of the backup.
+* `devices` replaces `X-Incus-devices`, each key merged into the matching device of the backup.
+* `source.pool` replaces `X-Incus-pool`.
+* `source.as_copy` replaces `X-Incus-copy`.
+
+Other fields of the request body, and the `target` parameter, are rejected.
+
+This is exposed as `incus import-url`.

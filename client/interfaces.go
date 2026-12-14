@@ -654,6 +654,10 @@ type InstanceBackupArgs struct {
 
 	// Reset the instance volatile keys (volatile.uuid, MAC addresses, ...) like an instance copy.
 	Copy bool
+
+	// Remote backup to import instead of BackupFile
+	// API extension: instance_backup_import
+	Source *api.BackupSource
 }
 
 // The InstanceCopyArgs struct is used to pass additional options during instance copy.

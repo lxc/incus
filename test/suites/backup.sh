@@ -458,6 +458,44 @@ test_backup_import_with_project() {
     incus delete c2 --project "$project-restricted"
     incus project delete "$project-restricted"
 
+    # Import from a URL.
+    port="$(local_tcp_port)"
+    python3 -m http.server --bind 127.0.0.1 --directory "${INCUS_DIR}" "${port}" > /dev/null 2>&1 &
+    http_pid=$!
+    while ! curl -s -o /dev/null "http://127.0.0.1:${port}/"; do
+        sleep 0.1
+    done
+
+    ! incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c4 || false
+    ! incus import-url "http://127.0.0.1:${port}/missing.tar.gz" c4 --copy || false
+    ! incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c4 --copy -s missing-pool || false
+    ! incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c4 --copy -c volatile.uuid= || false
+    backup_source='{\"type\":\"backup\",\"as_copy\":true,\"backup\":{\"type\":\"url\",\"url\":\"http://127.0.0.1:'"${port}"'/c2.tar.gz\"}}'
+    incus query -X POST "/1.0/instances?project=${project}" -d '{\"source\":'"${backup_source}"'}' 2>&1 | grep -F "name is required"
+    incus query -X POST "/1.0/instances?project=${project}" -d '{\"name\":\"c4\",\"type\":\"virtual-machine\",\"source\":'"${backup_source}"'}' 2>&1 | grep -F "can be set when importing a backup"
+    incus query -X POST "/1.0/instances?project=${project}&target=foo" -d '{\"name\":\"c4\",\"source\":'"${backup_source}"'}' 2>&1 | grep -F "Target isn't supported"
+    incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c4 --copy -s "incustest-$(basename "${INCUS_DIR}")" -c user.foo= -c user.bar=baz -d root,user.bar=baz
+    [ "$(incus config get c4 volatile.uuid)" != "$(incus config get c2 volatile.uuid)" ]
+    [ "$(incus config get c4 user.foo)" = "" ]
+    [ "$(incus config get c4 user.bar)" = "baz" ]
+    [ "$(incus config device get c4 root user.bar)" = "baz" ]
+    incus info c4 | grep snap0
+    incus delete --force c4
+
+    # Restricted projects only import from their allowed servers, within their disk budget.
+    incus project create "$project-restricted" -c restricted=true -c restricted.snapshots=allow -c features.images=false
+    incus profile device add default root disk path="/" pool="incustest-$(basename "${INCUS_DIR}")" --project "$project-restricted"
+    incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c2 --project "$project-restricted" 2>&1 | grep -F "isn't allowed in this project"
+    incus project set "$project-restricted" restricted.backups.servers="127.0.0.1:${port}" limits.disk=10B
+    incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c2 --project "$project-restricted" 2>&1 | grep -F "exceeding quota"
+    incus project unset "$project-restricted" limits.disk
+    incus import-url "http://127.0.0.1:${port}/c2.tar.gz" c2 --project "$project-restricted"
+    incus info c2 --project "$project-restricted" | grep snap0
+    incus delete c2 --project "$project-restricted"
+    incus project delete "$project-restricted"
+
+    kill "${http_pid}"
+
     if [ "$#" -ne 0 ]; then
         # Import into different project (before deleting earlier import).
         incus import "${INCUS_DIR}/c2.tar.gz" --project "$project-b" --copy
@@ -882,7 +920,7 @@ test_backup_volume_export_with_project() {
 
     # A file that isn't a backup is refused.
     head -c 1M /dev/zero > "${INCUS_DIR}/notbackup.iso"
-    incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/notbackup.iso" testvol3 2>&1 | grep -F "isn't a volume backup"
+    incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/notbackup.iso" testvol3 2>&1 | grep -F "isn't a backup"
     rm "${INCUS_DIR}/notbackup.iso"
 
     if [ "${project}" != "default" ]; then

@@ -2735,6 +2735,16 @@ definitions:
                 example: false
                 type: boolean
                 x-go-name: AllowInconsistent
+            as_copy:
+                description: |-
+                    Whether to reset the volatile keys like an instance copy (for backup)
+
+                    API extension: instance_backup_import
+                example: false
+                type: boolean
+                x-go-name: AsCopy
+            backup:
+                $ref: '#/definitions/BackupSource'
             base-image:
                 description: Base image fingerprint (for faster migration)
                 example: ed56997f7c5b48e8d78986d2467a26109be6fb9f2d92e8c7b08eb8b6cec7629a
@@ -2770,6 +2780,14 @@ definitions:
                 example: https://1.2.3.4:8443/1.0/operations/1721ae08-b6a8-416a-9614-3f89302466e1
                 type: string
                 x-go-name: Operation
+            pool:
+                description: |-
+                    Storage pool to restore the backup to (for backup)
+
+                    API extension: instance_backup_import
+                example: default
+                type: string
+                x-go-name: Pool
             project:
                 description: Source project name (for copy and local image)
                 example: blah

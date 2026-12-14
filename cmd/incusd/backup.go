@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"time"
 
@@ -26,7 +28,9 @@ import (
 	storagePools "github.com/lxc/incus/v7/internal/server/storage"
 	"github.com/lxc/incus/v7/internal/server/storage/drivers"
 	"github.com/lxc/incus/v7/internal/server/task"
+	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	internalUtil "github.com/lxc/incus/v7/internal/util"
+	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/archive"
 	"github.com/lxc/incus/v7/shared/idmap"
@@ -85,6 +89,105 @@ func backupDecompress(decomArgs []string, tarFile *os.File, budget int64) error 
 	}
 
 	return err
+}
+
+// downloadBackup fetches a backup into a temporary file, within the project's backup servers and disk budget.
+// The caller closes and removes the file. The project budget is returned as is, the steps that follow get it in full as on an upload.
+func downloadBackup(ctx context.Context, s *state.State, op *operations.Operation, projectName string, sourceURL string) (*os.File, int64, error) {
+	var budget int64
+	var projectConfig map[string]string
+	err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		budget, err = project.GetSpaceBudget(tx, projectName)
+		if err != nil {
+			return err
+		}
+
+		dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
+		if err != nil {
+			return err
+		}
+
+		projectConfig, err = dbCluster.GetProjectConfig(ctx, tx.Tx(), dbProject.ID)
+
+		return err
+	})
+	if err != nil {
+		return nil, -1, err
+	}
+
+	httpClient, err := localUtil.HTTPClient("", s.Proxy)
+	if err != nil {
+		return nil, -1, err
+	}
+
+	// Redirects must stay within the project's allowed backup servers.
+	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("Stopped after 10 redirects")
+		}
+
+		// Replicate the headers.
+		req.Header = via[len(via)-1].Header
+
+		return project.CheckBackupSourceURL(projectConfig, req.URL)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	if err != nil {
+		return nil, -1, err
+	}
+
+	httpReq.Header.Set("User-Agent", version.UserAgent)
+
+	resp, err := httpClient.Do(httpReq)
+	if err != nil {
+		return nil, -1, redactURLError(err)
+	}
+
+	defer logger.WarnOnError(resp.Body.Close, "Failed to close backup download")
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, -1, fmt.Errorf("Unable to fetch %q: %s", redactURL(resp.Request.URL), resp.Status)
+	}
+
+	// Check the start of the file ahead of downloading the rest of it.
+	bodyReader := bufio.NewReaderSize(resp.Body, 4096)
+
+	header, err := bodyReader.Peek(263)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, -1, redactURLError(err)
+	}
+
+	_, _, _, err = archive.DetectCompressionFile(bytes.NewReader(header))
+	if err != nil {
+		return nil, -1, api.StatusErrorf(http.StatusBadRequest, "%q isn't a backup: %v", redactURL(resp.Request.URL), err)
+	}
+
+	backupFile, err := os.CreateTemp(internalUtil.VarPath("backups"), fmt.Sprintf("%s_", backup.WorkingDirPrefix))
+	if err != nil {
+		return nil, -1, err
+	}
+
+	body := &ioprogress.ProgressReader{
+		Reader: bodyReader,
+		Tracker: &ioprogress.ProgressTracker{
+			Length: resp.ContentLength,
+			Handler: func(percent int64, speed int64) {
+				_ = op.ExtendMetadata(map[string]any{"download_progress": fmt.Sprintf("%d%% (%s/s)", percent, units.GetByteSizeString(speed, 2))})
+			},
+		},
+	}
+
+	_, err = util.SafeCopy(internalIO.NewQuotaWriter(backupFile, budget), body)
+	if err != nil {
+		_ = backupFile.Close()
+		_ = os.Remove(backupFile.Name())
+		return nil, -1, redactURLError(err)
+	}
+
+	return backupFile, budget, nil
 }
 
 // Create a new backup.

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/x509"
@@ -43,11 +42,9 @@ import (
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/archive"
-	"github.com/lxc/incus/v7/shared/ioprogress"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
 	localtls "github.com/lxc/incus/v7/shared/tls"
-	"github.com/lxc/incus/v7/shared/units"
 	"github.com/lxc/incus/v7/shared/util"
 	"github.com/lxc/incus/v7/shared/validate"
 )
@@ -3275,7 +3272,7 @@ func doVolumeCreateFromBackupSource(s *state.State, r *http.Request, requestProj
 	run := func(op *operations.Operation) error {
 		defer cancelDownload()
 
-		backupFile, err := os.CreateTemp(internalUtil.VarPath("backups"), fmt.Sprintf("%s_", backup.WorkingDirPrefix))
+		backupFile, budget, err := downloadBackup(ctx, s, op, projectName, sourceURL)
 		if err != nil {
 			return err
 		}
@@ -3284,90 +3281,6 @@ func doVolumeCreateFromBackupSource(s *state.State, r *http.Request, requestProj
 			_ = backupFile.Close()
 			_ = os.Remove(backupFile.Name())
 		}()
-
-		var budget int64
-		var projectConfig map[string]string
-		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
-			budget, err = project.GetSpaceBudget(tx, projectName)
-			if err != nil {
-				return err
-			}
-
-			dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
-			if err != nil {
-				return err
-			}
-
-			projectConfig, err = dbCluster.GetProjectConfig(ctx, tx.Tx(), dbProject.ID)
-
-			return err
-		})
-		if err != nil {
-			return err
-		}
-
-		httpClient, err := localUtil.HTTPClient("", s.Proxy)
-		if err != nil {
-			return err
-		}
-
-		// Redirects must stay within the project's allowed backup servers.
-		httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("Stopped after 10 redirects")
-			}
-
-			// Replicate the headers.
-			req.Header = via[len(via)-1].Header
-
-			return project.CheckBackupSourceURL(projectConfig, req.URL)
-		}
-
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
-		if err != nil {
-			return err
-		}
-
-		httpReq.Header.Set("User-Agent", version.UserAgent)
-
-		resp, err := httpClient.Do(httpReq)
-		if err != nil {
-			return redactURLError(err)
-		}
-
-		defer logger.WarnOnError(resp.Body.Close, "Failed to close backup download")
-
-		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("Unable to fetch %q: %s", redactURL(resp.Request.URL), resp.Status)
-		}
-
-		// Check the start of the file ahead of downloading the rest of it.
-		bodyReader := bufio.NewReaderSize(resp.Body, 4096)
-
-		header, err := bodyReader.Peek(263)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return redactURLError(err)
-		}
-
-		_, _, _, err = archive.DetectCompressionFile(bytes.NewReader(header))
-		if err != nil {
-			return api.StatusErrorf(http.StatusBadRequest, "%q isn't a volume backup: %v", redactURL(resp.Request.URL), err)
-		}
-
-		body := &ioprogress.ProgressReader{
-			Reader: bodyReader,
-			Tracker: &ioprogress.ProgressTracker{
-				Length: resp.ContentLength,
-				Handler: func(percent int64, speed int64) {
-					_ = op.ExtendMetadata(map[string]any{"download_progress": fmt.Sprintf("%d%% (%s/s)", percent, units.GetByteSizeString(speed, 2))})
-				},
-			},
-		}
-
-		_, err = util.SafeCopy(internalIO.NewQuotaWriter(backupFile, budget), body)
-		if err != nil {
-			return redactURLError(err)
-		}
 
 		tarFile, err := convertSquashfsBackup(backupFile, budget)
 		if err != nil {
