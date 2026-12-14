@@ -128,6 +128,39 @@ Additionally, two optional functions can be defined so that users can be listed 
 - `get_instance_access`, with two arguments (`project_name` and `instance_name`), returning a list of users able to access a given instance
 - `get_project_access`, with one argument (`project_name`), returning a list of users able to access a given project
 
+(authorization-sensitive-config)=
+## Sensitive configuration keys
+
+Some instance and profile configuration keys commonly hold secrets such as passwords or tokens:
+
+- `cloud-init.*`
+- `environment.*`
+- `systemd.credential.*` and `systemd.credential-binary.*`
+- `user.*`
+
+Being allowed to view an instance or profile (`can_view`) is not enough to get those keys.
+They are only returned to clients that also hold the `can_view_sensitive` or the `can_edit` entitlement on that instance or profile.
+
+For everyone else, the keys are dropped from the `config` and `expanded_config` of instances and instance snapshots and from the `config` of profiles, as if they were not set.
+This applies to single objects and to lists alike, and those keys can then not be matched through the `filter` parameter either.
+All other configuration keys and all devices are always returned.
+
+Getting at the data itself always takes more than `can_view`.
+Copying or publishing an instance, reading its NVRAM, copying a custom volume or attaching one to an instance requires `can_edit` on that instance or volume.
+
+How this applies depends on the authorization method:
+
+- {ref}`authorization-tls`: clients always get the sensitive keys of the instances and profiles they can view.
+- {ref}`authorization-openfga`: `can_view_sensitive` is granted to anyone with the `viewer` relation (or higher), so existing users keep the full view.
+  To grant a view without the sensitive keys, directly assign `can_view` on the instance or profile rather than a `viewer` relation.
+- {ref}`authorization-scriptlet`: the scriptlet is asked for `can_view_sensitive` on the `instance` or `profile` object.
+  A scriptlet that doesn't return `True` for it hides the sensitive keys from clients that can't edit the object.
+
+```{note}
+Instance configuration is expanded from its profiles.
+The sensitive keys of an instance's expanded configuration are controlled by the instance alone, regardless of the access to the profiles they come from.
+```
+
 (authorization-client-routing)=
 ## Client routing
 

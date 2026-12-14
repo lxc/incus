@@ -500,6 +500,25 @@ func instancesGet(d *Daemon, r *http.Request) response.Response {
 	}
 	wg.Wait()
 
+	// Drop the sensitive config keys for those not allowed to see them (ahead of the filter, which could reveal them).
+	if mustLoadObjects {
+		sensitive, err := sensitiveViewChecker(s, r, auth.ObjectTypeInstance)
+		if err != nil {
+			return response.InternalError(err)
+		}
+
+		for _, inst := range resultFullList {
+			if sensitive(auth.ObjectInstance(inst.Project, inst.Name)) {
+				continue
+			}
+
+			instanceDropSensitive(&inst.Instance)
+			for i := range inst.Snapshots {
+				instanceSnapshotDropSensitive(&inst.Snapshots[i])
+			}
+		}
+	}
+
 	// Sort the result list by project and then instance name.
 	sort.SliceStable(resultFullList, func(i, j int) bool {
 		if resultFullList[i].Project == resultFullList[j].Project {

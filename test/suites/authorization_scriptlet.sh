@@ -3,6 +3,8 @@ test_authorization_scriptlet() {
     ensure_has_localhost_remote "${INCUS_ADDR}"
     ensure_import_testimage
 
+    incus config set authorization.client.oidc=scriptlet
+
     # Check only valid scriptlets are accepted.
     ! incus config set authorization.scriptlet=foo || false
 
@@ -77,12 +79,18 @@ EOF
     incus exec oidc-authorization-scriptlet:c1 -- ls -al
     ! incus project create oidc-authorization-scriptlet:p1
 
+    # user1 doesn't get the sensitive config keys of c1
+    incus config set c1 user.secret=foo boot.autostart=false
+    [ "$(incus config get oidc-authorization-scriptlet:c1 boot.autostart)" = "false" ]
+    [ "$(incus config get oidc-authorization-scriptlet:c1 user.secret)" = "" ]
+    ! incus query "oidc-authorization-scriptlet:/1.0/instances?recursion=1" | grep -F user.secret || false
+
     # Let’s fix that
     cat << EOF | incus config set authorization.scriptlet=-
 def authorize(details, object, entitlement):
   if details.Username == 'user1':
     if object == 'instance:default/c1':
-      return entitlement in ['can_view', 'can_update_state', 'can_exec']
+      return entitlement in ['can_view', 'can_view_sensitive', 'can_update_state', 'can_exec']
     elif object == 'server:incus':
       return entitlement in ['can_view', 'can_create_projects']
     elif (object == 'image_alias:default/testimage' or object.startswith('image:default/') or object.startswith('instance:default/')):
@@ -95,6 +103,9 @@ EOF
 
     incus project create oidc-authorization-scriptlet:p1
     [ "$(incus project list oidc-authorization-scriptlet: -f csv | wc -l)" = 2 ]
+
+    # user1 now gets the sensitive config keys of c1
+    [ "$(incus config get oidc-authorization-scriptlet:c1 user.secret)" = "foo" ]
 
     # Let’s now test the two optional scriptlet functions
     cat << EOF | incus config set authorization.scriptlet=-
@@ -112,11 +123,12 @@ def get_instance_access(project_name, instance_name):
   return ['foo']
 EOF
 
-    [ "$(incus project info default --show-access | wc -l)" = 6 ]
-    [ "$(incus project info p1 --show-access | wc -l)" = 3 ]
-    [ "$(incus info c1 --show-access | wc -l)" = 6 ]
+    # The local TLS client is listed on top of the scriptlet entries.
+    [ "$(incus project info default --show-access | wc -l)" = 9 ]
+    [ "$(incus project info p1 --show-access | wc -l)" = 6 ]
+    [ "$(incus info c1 --show-access | wc -l)" = 9 ]
     incus init testimage c2
-    [ "$(incus info c2 --show-access | wc -l)" = 3 ]
+    [ "$(incus info c2 --show-access | wc -l)" = 6 ]
 
     # Cleanup.
     incus delete c1 --force
@@ -128,5 +140,6 @@ EOF
     incus config unset oidc.issuer
     incus config unset oidc.client.id
     incus config unset authorization.scriptlet
+    incus config unset authorization.client.oidc
     incus remote remove oidc-authorization-scriptlet
 }
