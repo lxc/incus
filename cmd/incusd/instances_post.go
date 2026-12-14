@@ -1052,6 +1052,13 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			return fmt.Errorf("Unexpected instance state type %T", instStateAPI)
 		}
 
+		// The profiles and devices come from the backup, check access to them.
+		authReq := r.Clone(context.WithoutCancel(r.Context()))
+		err = checkAttachedAccess(s, authReq, projectName, instStateAPI.Profiles, nil, instStateAPI.Devices, nil)
+		if err != nil {
+			return err
+		}
+
 		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 			req = api.InstancesPost{
 				InstancePut: instStateAPI.Writable(),
@@ -1089,6 +1096,11 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			snapStateAPI, ok := snapState.(*api.InstanceSnapshot)
 			if !ok {
 				return fmt.Errorf("Unexpected snapshot type %T", snapStateAPI)
+			}
+
+			err = checkAttachedAccess(s, authReq, projectName, snapStateAPI.Profiles, nil, snapStateAPI.Devices, nil)
+			if err != nil {
+				return err
 			}
 
 			err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
