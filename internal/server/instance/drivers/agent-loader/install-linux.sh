@@ -31,6 +31,11 @@ sed -i "s#TARGET#${TARGET}#g" "${TARGET}/udev/rules.d/99-incus-agent.rules"
 sed -i "s#TARGET#${TARGET}#g" "${TARGET}/systemd/system/incus-agent.service"
 sed -i "s#TARGET#${TARGET}#g" "${TARGET}/systemd/incus-agent-setup"
 
+# ExecCondition= needs systemd 243 or newer.
+if [ "$(systemctl --version | sed -n 's/^systemd \([0-9]*\).*/\1/p')" -lt 243 ] 2>/dev/null; then
+    sed -i "s#^ExecCondition=#ExecStartPre=#" "${TARGET}/systemd/system/incus-agent.service"
+fi
+
 # Make sure systemd is aware of them.
 systemctl daemon-reload
 

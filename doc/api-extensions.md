@@ -3714,3 +3714,8 @@ Without it, a restricted project can only peer networks within the project.
 Adds the `can_view_sensitive` entitlement to instances and profiles.
 Clients that can view an instance, instance snapshot or profile but hold neither `can_view_sensitive` nor `can_edit` on it no longer get its `cloud-init.*`, `environment.*`, `systemd.credential.*`, `systemd.credential-binary.*` and `user.*` configuration keys.
 See {ref}`authorization-sensitive-config`.
+
+## `cloud_init_dmi_hint`
+
+Adds the `cloud-init.dmi-hint` virtual machine configuration key.
+It sets the `SMBIOS` system serial to `ds=nocloud` so `cloud-init` enables its `NoCloud` data source before the agent has written the seed.

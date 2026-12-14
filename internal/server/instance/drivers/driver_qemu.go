@@ -716,7 +716,17 @@ func (d *qemu) getMonitorEventHandler() func(event string, data map[string]any) 
 					break
 				}
 
-				if !d.needsFullRestart() {
+				// The agent may have applied the templates right before this reset, before its status was processed.
+				templated := monitor.AgentTemplated()
+				if templated && d.localConfig["volatile.apply_template"] != "" {
+					// The full restart below must not render the templates again.
+					err = d.VolatileSet(map[string]string{"volatile.apply_template": ""})
+					if err != nil {
+						d.logger.Error("Failed recording template application", logger.Ctx{"err": err})
+					}
+				}
+
+				if !templated && !d.needsFullRestart() {
 					// If a quick restart is possible, let QEMU handle it.
 					d.state.Events.SendLifecycle(d.project.Name, lifecycle.InstanceRestarted.Event(d, nil))
 
@@ -2913,6 +2923,10 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 	// SMBIOS only on x86_64 and aarch64.
 	if d.architectureSupportsUEFI(d.architecture) {
 		qemuArgs = append(qemuArgs, "-smbios", "type=2,manufacturer=LinuxContainers,product=Incus")
+
+		if d.cloudInitDMIHint() {
+			qemuArgs = append(qemuArgs, "-smbios", "type=1,serial=ds=nocloud")
+		}
 
 		// We'll pass the values through a file to avoid needlessly long
 		// command line arguments and the values being visible in the process list.
@@ -5385,6 +5399,36 @@ func (d *qemu) generateConfigShare() error {
 	}
 
 	return nil
+}
+
+// cloudInitDMIHint returns whether to advertise the NoCloud datasource to cloud-init through the SMBIOS serial.
+func (d *qemu) cloudInitDMIHint() bool {
+	switch d.expandedConfig["cloud-init.dmi-hint"] {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+
+	content, err := readRegularFileInRoot(d.Path(), "metadata.yaml")
+	if err != nil {
+		return false
+	}
+
+	metadata := &api.ImageMetadata{}
+	err = yaml.Load(content, metadata)
+	if err != nil {
+		return false
+	}
+
+	// Only advertise NoCloud when the image templates a seed for it.
+	for tplPath := range metadata.Templates {
+		if strings.HasPrefix(tplPath, "/var/lib/cloud/seed/") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (d *qemu) templateApplyNow(trigger instance.TemplateTrigger, path string) error {

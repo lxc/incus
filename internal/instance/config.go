@@ -1285,6 +1285,18 @@ var InstanceConfigKeysVM = map[string]func(value string) error{
 	//  shortdesc: Whether to enable PXE boot
 	"boot.pxe": validate.Optional(validate.IsBool),
 
+	// gendoc:generate(entity=instance, group=cloud-init, key=cloud-init.dmi-hint)
+	// Sets the `SMBIOS` system serial to `ds=nocloud`, so `cloud-init` enables its `NoCloud` data source on boots where the agent hasn't written the seed yet.
+	//
+	// Valid values are: `auto` (only when the image templates a `cloud-init` seed), `true` or `false`
+	// ---
+	//  type: string
+	//  defaultdesc: `auto`
+	//  liveupdate: no
+	//  condition: virtual machine
+	//  shortdesc: Whether to advertise the `NoCloud` data source through `SMBIOS`
+	"cloud-init.dmi-hint": validate.Optional(validate.IsOneOf("auto", "true", "false")),
+
 	// gendoc:generate(entity=instance, group=security, key=initial.secureboot.pk)
 	//
 	// ---

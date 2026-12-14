@@ -617,6 +617,7 @@ var APIExtensions = []string{
 	"projects_restricted_migrations_servers",
 	"projects_restricted_networks_peers",
 	"authorization_view_sensitive",
+	"cloud_init_dmi_hint",
 }
 
 // APIExtensionsCount returns the number of available API extensions.

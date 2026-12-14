@@ -50,9 +50,17 @@ When relying on the `incus-agent` to apply the `cloud-init` configuration, the i
 
 When making a new image, it's easiest to replicate those from one of our own `cloud-init` enabled images.
 
-Those file templates get applied by the `incus-agent` on first boot. The
-agent then triggers a reboot, causing `cloud-init` to run cleanly and
-apply the configuration to the virtual machine.
+Those file templates get applied by the `incus-agent` on first boot.
+Incus also sets the `SMBIOS` system serial to `ds=nocloud` (see {config:option}`instance-cloud-init:cloud-init.dmi-hint`), so `cloud-init` enables its `NoCloud` data source before the seed exists.
+
+If the image orders the agent ahead of `cloud-init`, the configuration is applied on that same boot.
+Otherwise the agent triggers a reboot, causing `cloud-init` to run cleanly and apply the configuration to the virtual machine.
+
+To get a single boot, an image must provide:
+
+* With systemd, a drop-in for `cloud-init-local.service` containing `Wants=incus-agent.service` and `After=incus-agent.service`.
+* With `OpenRC`, an `incus-agent-setup` service in the `boot` run level, ordered before `cloud-init-local`, that runs `incus-agent --apply-templates`.
+* The empty marker file `/usr/lib/incus/agent-cloud-init-ordered`, which tells the agent that this ordering is in place.
 ```
 
 ## Configuration options

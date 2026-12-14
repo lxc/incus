@@ -2470,6 +2470,17 @@ The order only applies within a project, projects are shut down in parallel.
 
 <!-- config group instance-boot end -->
 <!-- config group instance-cloud-init start -->
+```{config:option} cloud-init.dmi-hint instance-cloud-init
+:condition: "virtual machine"
+:defaultdesc: "`auto`"
+:liveupdate: "no"
+:shortdesc: "Whether to advertise the `NoCloud` data source through `SMBIOS`"
+:type: "string"
+Sets the `SMBIOS` system serial to `ds=nocloud`, so `cloud-init` enables its `NoCloud` data source on boots where the agent hasn't written the seed yet.
+
+Valid values are: `auto` (only when the image templates a `cloud-init` seed), `true` or `false`
+```
+
 ```{config:option} cloud-init.network-config instance-cloud-init
 :condition: "If supported by image"
 :defaultdesc: "`DHCP on eth0`"
