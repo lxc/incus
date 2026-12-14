@@ -63,6 +63,12 @@ incus exec c1 -- ls -lh /
 	Run the "ls -lh /" command in instance "c1"`))
 
 	cmd.RunE = c.run
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		c.global.ret = 255
+
+		return err
+	})
+
 	cli.AddStringArrayFlag(cmd.Flags(), &c.flagEnvironment, "env", i18n.G("Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple times)"))
 	cli.AddStringFlag(cmd.Flags(), &c.flagMode, "mode", "auto", "", i18n.G("Override the terminal mode (auto, interactive or non-interactive)"))
 	cli.AddBoolFlag(cmd.Flags(), &c.flagForceInteractive, "force-interactive|t", i18n.G("Force pseudo-terminal allocation"))
@@ -101,6 +107,16 @@ func (c *cmdExec) sendTermSize(control *websocket.Conn) error {
 }
 
 func (c *cmdExec) run(cmd *cobra.Command, args []string) error {
+	err := c.exec(cmd, args)
+	if err != nil && c.global.ret <= 0 {
+		// Report failures without a command exit status the way ssh does.
+		c.global.ret = 255
+	}
+
+	return err
+}
+
+func (c *cmdExec) exec(cmd *cobra.Command, args []string) error {
 	parsed, err := c.global.Parse(cmdExecUsage, cmd, args)
 	if err != nil {
 		return err
