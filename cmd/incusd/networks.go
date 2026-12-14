@@ -320,12 +320,32 @@ func networksGet(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
+	// Load shared data once rather than per network.
+	var loadedNetworks map[network.ProjectNetwork]network.Network
+	var usedByData *network.UsedByData
+	if mustLoadObjects {
+		usedByData, err = network.LoadUsedByData(r.Context(), s)
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		if allProjects {
+			loadedNetworks, err = network.LoadAllCreated(r.Context(), s)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
+	}
+
 	linkResults := make([]string, 0)
 	fullResults := make([]api.Network, 0)
 	for projectName, networks := range networkNames {
 		for _, networkName := range networks {
 			if mustLoadObjects {
-				netInfo, err := doNetworkGet(s, r, s.ServerClustered, projectName, reqProjects, networkName)
+				// A nil entry makes doNetworkGet load the network itself.
+				preloaded := loadedNetworks[network.ProjectNetwork{ProjectName: projectName, NetworkName: networkName}]
+
+				netInfo, err := doNetworkGet(s, r, s.ServerClustered, projectName, reqProjects, networkName, preloaded, usedByData)
 				if err != nil {
 					continue
 				}
@@ -1075,7 +1095,7 @@ func networkGet(d *Daemon, r *http.Request) response.Response {
 
 	allNodes := s.ServerClustered && request.QueryParam(r, "target") == ""
 
-	n, err := doNetworkGet(s, r, allNodes, projectName, []*api.Project{reqProject}, networkName)
+	n, err := doNetworkGet(s, r, allNodes, projectName, []*api.Project{reqProject}, networkName, nil, nil)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -1171,7 +1191,7 @@ func canAccessNetwork(s *state.State, r *http.Request, projectName string, reqPr
 // doNetworkGet returns information about the specified network.
 // If the network being requested is a managed network and allNodes is true then node specific config is removed.
 // Otherwise if allNodes is false then the network's local status is returned.
-func doNetworkGet(s *state.State, r *http.Request, allNodes bool, projectName string, reqProjects []*api.Project, networkName string) (api.Network, error) {
+func doNetworkGet(s *state.State, r *http.Request, allNodes bool, projectName string, reqProjects []*api.Project, networkName string, preloaded network.Network, usedByData *network.UsedByData) (api.Network, error) {
 	// Ignore veth pairs (for performance reasons).
 	if strings.HasPrefix(networkName, "veth") {
 		return api.Network{}, api.StatusErrorf(http.StatusNotFound, "Network not found")
@@ -1181,7 +1201,13 @@ func doNetworkGet(s *state.State, r *http.Request, allNodes bool, projectName st
 	var netID int64
 	var netInfo *api.Network
 
-	n, err := network.LoadByName(s, projectName, networkName)
+	n := preloaded
+
+	var err error
+	if n == nil {
+		n, err = network.LoadByName(s, projectName, networkName)
+	}
+
 	if err == nil {
 		netID = n.ID()
 		netInfo = &api.Network{
@@ -1290,9 +1316,14 @@ func doNetworkGet(s *state.State, r *http.Request, allNodes bool, projectName st
 
 	// Look for instances using the interface.
 	if apiNet.Type != "loopback" {
-		usedBy, err := network.UsedBy(s, projectName, netID, apiNet.Name, apiNet.Type, false)
-		if err != nil {
-			return api.Network{}, err
+		var usedBy []string
+		if usedByData != nil {
+			usedBy = usedByData.UsedBy(projectName, netID, apiNet.Name, apiNet.Type, false)
+		} else {
+			usedBy, err = network.UsedBy(s, projectName, netID, apiNet.Name, apiNet.Type, false)
+			if err != nil {
+				return api.Network{}, err
+			}
 		}
 
 		apiNet.UsedBy = project.FilterUsedBy(s.Authorizer, r, usedBy)
