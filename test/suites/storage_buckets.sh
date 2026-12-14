@@ -177,6 +177,15 @@ test_storage_buckets() {
         expiredURL="https://${expiredURL#http://}"
         ! curl -sS -k -f "${expiredURL}" -o /dev/null || false
 
+        # Unsupported sub-resources must be refused and leave the object alone.
+        objectURL="${s3Endpoint}/${bucketPrefix}.foo/${incusTestFile}"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X PUT -d "<Tagging/>" "${objectURL}?tagging" | grep -q "<Code>NotImplemented</Code>"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X DELETE "${objectURL}?tagging" | grep -q "<Code>NotImplemented</Code>"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X DELETE "${objectURL}?versionId=abc" | grep -q "<Code>NotImplemented</Code>"
+        s3cmdrun "${incus_backend}" "${adAccessKey}" "${adSecretKey}" get "s3://${bucketPrefix}.foo/${incusTestFile}" "${incusTestFile}.get"
+        cmp "${incusTestFile}" "${incusTestFile}.get"
+        rm "${incusTestFile}.get"
+
         # Test paginated listing (ListObjects and ListObjectsV2).
         echo "page" > "${incusTestFile}.page"
         for i in 1 2 3; do
