@@ -393,4 +393,21 @@ type InstanceSource struct {
 	//
 	// API extension: instance_allow_inconsistent_copy
 	AllowInconsistent bool `json:"allow_inconsistent" yaml:"allow_inconsistent"`
+
+	// Remote backup to import (for backup)
+	//
+	// API extension: instance_backup_import
+	Backup *BackupSource `json:"backup,omitempty" yaml:"backup,omitempty"`
+
+	// Storage pool to restore the backup to (for backup)
+	// Example: default
+	//
+	// API extension: instance_backup_import
+	Pool string `json:"pool,omitempty" yaml:"pool,omitempty"`
+
+	// Whether to reset the volatile keys like an instance copy (for backup)
+	// Example: false
+	//
+	// API extension: instance_backup_import
+	AsCopy bool `json:"as_copy,omitempty" yaml:"as_copy,omitempty"`
 }
