@@ -64,14 +64,14 @@ test_container_devices_nic_bridged() {
     incus config device remove "${ctName}" eth1
     incus config device remove "${ctName}" eth0
 
-    # Test device name validation (use vlan=1 to avoid trigger instance DNS name conflict detection).
-    incus config device add "${ctName}" loop4 nic network=${brName} vlan=1
+    # Test device name validation (use vlan=2 to avoid trigger instance DNS name conflict detection).
+    incus config device add "${ctName}" loop4 nic network=${brName} vlan=2
     incus config device remove "${ctName}" loop4
-    incus config device add "${ctName}" loop6 nic network=${brName} vlan=1
+    incus config device add "${ctName}" loop6 nic network=${brName} vlan=2
     incus config device remove "${ctName}" loop6
-    ! incus config device add "${ctName}" .invalid nic network=${brName} vlan=1 || false
-    ! incus config device add "${ctName}" ./invalid nic network=${brName} vlan=1 || false
-    ! incus config device add "${ctName}" ../invalid nic network=${brName} vlan=1 || false
+    ! incus config device add "${ctName}" .invalid nic network=${brName} vlan=2 || false
+    ! incus config device add "${ctName}" ./invalid nic network=${brName} vlan=2 || false
+    ! incus config device add "${ctName}" ../invalid nic network=${brName} vlan=2 || false
 
     # Start instance.
     incus start "${ctName}"
