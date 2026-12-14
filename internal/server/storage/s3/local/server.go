@@ -228,6 +228,22 @@ func (s *Server) handleObject(w http.ResponseWriter, r *http.Request, objectKey 
 		return
 	}
 
+	// Refuse other sub-resources rather than treating them as plain object requests.
+	for _, name := range []string{"attributes", "legal-hold", "restore", "retention", "select", "tagging", "torrent"} {
+		_, ok = q[name]
+		if ok {
+			(&s3.Error{Code: s3.ErrorCodeNotImplemented, Message: "Unsupported sub-resource: " + name}).Response(w)
+			return
+		}
+	}
+
+	// Versioning is never enabled, so only the null version exists.
+	versionID := q.Get("versionId")
+	if versionID != "" && versionID != "null" {
+		(&s3.Error{Code: s3.ErrorCodeNotImplemented, Message: "Object versioning isn't supported."}).Response(w)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		s.getObject(w, r, objectKey)
