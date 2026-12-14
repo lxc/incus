@@ -150,12 +150,28 @@ func operationCheckTokenAccess(s *state.State, r *http.Request, op *operations.O
 	return nil
 }
 
+// operationHasResources checks whether the operation lists any resource.
+func operationHasResources(op *operations.Operation) bool {
+	for _, v := range op.Resources() {
+		if len(v) > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
 // operationCheckPermission checks the caller against the permission the
 // operation requires on each of its resources.
 func operationCheckPermission(s *state.State, r *http.Request, op *operations.Operation) error {
 	objectType, entitlement := op.Permission()
 	if objectType == "" {
 		return api.StatusErrorf(http.StatusForbidden, "Operation has no associated permission")
+	}
+
+	// Without resources, there is nothing to check the permission against.
+	if !operationHasResources(op) {
+		return api.StatusErrorf(http.StatusForbidden, "Operation has no associated resource")
 	}
 
 	projectName := op.Project()
@@ -342,7 +358,7 @@ func operationsRecheckAccessTask(d *Daemon) (task.Func, task.Schedule) {
 			var err error
 			if !operationRequestorTrusted(d, op) {
 				err = api.StatusErrorf(http.StatusForbidden, "Requestor is no longer trusted")
-			} else if objectType != "" {
+			} else if objectType != "" && operationHasResources(op) {
 				err = operationCheckPermission(s, r, op)
 			}
 
@@ -376,11 +392,11 @@ func operationCheckCancelAccess(s *state.State, r *http.Request, op *operations.
 	}
 
 	objectType, _ := op.Permission()
-	if objectType != "" {
+	if objectType != "" && operationHasResources(op) {
 		return operationCheckPermission(s, r, op)
 	}
 
-	// Operations without a specific permission can be cancelled by their requestor.
+	// Operations without a specific permission or resource can be cancelled by their requestor.
 	if op.IsSameRequestor(r) {
 		return nil
 	}
@@ -414,6 +430,15 @@ func operationCheckViewAccess(s *state.State, r *http.Request, op *operations.Op
 	}
 
 	if !api.StatusErrorCheck(err, http.StatusForbidden) {
+		return err
+	}
+
+	// Operations without resources can only be followed by their requestor.
+	if !operationHasResources(op) {
+		if op.IsSameRequestor(r) {
+			return nil
+		}
+
 		return err
 	}
 
