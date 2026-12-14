@@ -1879,11 +1879,8 @@ func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string, pa
 	if pause {
 		status, err := m.Status()
 		if err == nil && status == "running" {
-			err = m.Pause()
-			if err != nil {
-				return err
-			}
-
+			// Resume even on failure, as a timed out pause can still take effect.
+			_ = m.Pause()
 			paused = true
 		}
 	}
