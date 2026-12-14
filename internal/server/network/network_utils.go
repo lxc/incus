@@ -138,50 +138,110 @@ func UsedByInstanceDevices(s *state.State, networkProjectName string, networkNam
 	return nil
 }
 
-// UsedBy returns list of API resources using network. Accepts firstOnly argument to indicate that only the first
-// resource using network should be returned. This can help to quickly check if the network is in use.
-func UsedBy(s *state.State, networkProjectName string, networkID int64, networkName string, networkType string, firstOnly bool) ([]string, error) {
-	var err error
-	var usedBy []string
+// UsedByData is a snapshot of the records needed to work out what uses a network.
+type UsedByData struct {
+	peers          map[int64][]*api.NetworkPeer
+	networks       map[string]map[int64]api.Network
+	projects       map[string]*api.Project
+	profiles       []cluster.Profile
+	profileDevices map[int][]cluster.Device
+	instances      []db.InstanceArgs
+	instProjects   map[string]api.Project
+}
 
-	// If managed network being passed in, check if it has any peerings in a created state.
-	if networkID > 0 {
-		var peers map[int64]*api.NetworkPeer
+// LoadUsedByData loads a UsedByData snapshot in a single transaction.
+func LoadUsedByData(ctx context.Context, s *state.State) (*UsedByData, error) {
+	data := &UsedByData{
+		peers:        map[int64][]*api.NetworkPeer{},
+		projects:     map[string]*api.Project{},
+		instProjects: map[string]api.Project{},
+	}
 
-		err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			// Use generated function to get peers.
-			filter := cluster.NetworkPeerFilter{NetworkID: &networkID}
-			dbPeers, err := cluster.GetNetworkPeers(ctx, tx.Tx(), filter)
+	err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		dbPeers, err := cluster.GetNetworkPeers(ctx, tx.Tx())
+		if err != nil {
+			return fmt.Errorf("Failed loading network peer DB objects: %w", err)
+		}
+
+		for _, dbPeer := range dbPeers {
+			peer, err := dbPeer.ToAPI(ctx, tx.Tx())
 			if err != nil {
-				return fmt.Errorf("Failed loading network peer DB objects: %w", err)
+				// Skip the peer, one failing shouldn't stop the whole check.
+				logger.Error("Failed converting network peer DB object to API object", logger.Ctx{"peerID": dbPeer.ID, "err": err})
+				continue
 			}
 
-			// Convert DB objects to API objects and build the map.
-			peers = make(map[int64]*api.NetworkPeer, len(dbPeers))
-			for _, dbPeer := range dbPeers {
-				peer, err := dbPeer.ToAPI(ctx, tx.Tx())
-				if err != nil {
-					// Log the error but continue, as one peer failing shouldn't stop the whole check.
-					logger.Error("Failed converting network peer DB object to API object", logger.Ctx{"peerID": dbPeer.ID, "err": err})
-					continue
-				}
+			data.peers[dbPeer.NetworkID] = append(data.peers[dbPeer.NetworkID], peer)
+		}
 
-				peers[dbPeer.ID] = peer
+		data.networks, err = tx.GetCreatedNetworks(ctx)
+		if err != nil {
+			return fmt.Errorf("Failed to load all networks: %w", err)
+		}
+
+		dbProjects, err := cluster.GetProjects(ctx, tx.Tx())
+		if err != nil {
+			return err
+		}
+
+		for _, dbProject := range dbProjects {
+			apiProject, err := dbProject.ToAPI(ctx, tx.Tx())
+			if err != nil {
+				return err
 			}
+
+			data.projects[dbProject.Name] = apiProject
+		}
+
+		data.profiles, err = cluster.GetProfiles(ctx, tx.Tx())
+		if err != nil {
+			return err
+		}
+
+		data.profileDevices, err = cluster.GetAllProfileDevices(ctx, tx.Tx())
+		if err != nil {
+			return err
+		}
+
+		return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+			data.instProjects[inst.Project] = p
+			data.instances = append(data.instances, inst)
 
 			return nil
 		})
-		if err != nil {
-			return nil, fmt.Errorf("Failed getting network peers: %w", err)
-		}
+	})
+	if err != nil {
+		return nil, err
+	}
 
-		for _, peer := range peers {
+	return data, nil
+}
+
+// UsedBy returns the list of API resources using the network, or only the first if firstOnly is set.
+func UsedBy(s *state.State, networkProjectName string, networkID int64, networkName string, networkType string, firstOnly bool) ([]string, error) {
+	data, err := LoadUsedByData(context.TODO(), s)
+	if err != nil {
+		return nil, err
+	}
+
+	return data.UsedBy(networkProjectName, networkID, networkName, networkType, firstOnly), nil
+}
+
+// UsedBy is the snapshot based version of the package level UsedBy.
+func (d *UsedByData) UsedBy(networkProjectName string, networkID int64, networkName string, networkType string, firstOnly bool) []string {
+	var usedBy []string
+
+	// Check for peerings in a created state.
+	if networkID > 0 {
+		for _, peer := range d.peers[networkID] {
 			if peer.Status == api.NetworkStatusCreated {
 				// Add the target project/network of the peering as using this network.
 				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", peer.TargetNetwork).Project(peer.TargetProject).String())
 
 				if firstOnly {
-					return usedBy, nil
+					return usedBy
 				}
 			}
 		}
@@ -189,18 +249,7 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 
 	// Only networks in the default project can be used as uplinks and failovers. Cheapest to do.
 	if networkProjectName == api.ProjectDefaultName {
-		// Get all managed networks across all projects.
-		var projectNetworks map[string]map[int64]api.Network
-
-		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			projectNetworks, err = tx.GetCreatedNetworks(ctx)
-			return err
-		})
-		if err != nil {
-			return nil, fmt.Errorf("Failed to load all networks: %w", err)
-		}
-
-		for projectName, networks := range projectNetworks {
+		for projectName, networks := range d.networks {
 			for _, network := range networks {
 				if networkName == network.Name && networkProjectName == projectName {
 					continue // Skip ourselves.
@@ -213,125 +262,96 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 					usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", network.Name).Project(projectName).String())
 
 					if firstOnly {
-						return usedBy, nil
+						return usedBy
 					}
 				}
 			}
 		}
 	} else if networkType == "ovn" {
 		// OVN networks outside the default project can be the parent of networks in other projects too.
-		var projectChildren map[string]map[int64]api.Network
+		for projectName, networks := range d.networks {
+			p := d.projects[projectName]
+			if p == nil || project.NetworkProjectForNameFromRecord(p, networkName) != networkProjectName {
+				continue
+			}
 
-		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			projectChildren, err = project.NetworkChildren(ctx, tx, networkProjectName, networkName)
-			return err
-		})
-		if err != nil {
-			return nil, fmt.Errorf("Failed to load child networks: %w", err)
-		}
-
-		for projectName, networks := range projectChildren {
 			for _, network := range networks {
+				if network.Type != "ovn" || network.Config["parent"] != networkName {
+					continue
+				}
+
 				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", network.Name).Project(projectName).String())
 
 				if firstOnly {
-					return usedBy, nil
+					return usedBy
 				}
 			}
 		}
 	}
 
 	// Look for profiles. Next cheapest to do.
-	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		// Get all profiles
-		profiles, err := cluster.GetProfiles(ctx, tx.Tx())
-		if err != nil {
-			return err
+	for _, profile := range d.profiles {
+		profileProject := d.projects[profile.Project]
+		if profileProject == nil {
+			continue
 		}
 
-		// Get all the profile devices.
-		profileDevices, err := cluster.GetAllProfileDevices(ctx, tx.Tx())
-		if err != nil {
-			return err
+		devices := map[string]cluster.Device{}
+		for _, dev := range d.profileDevices[profile.ID] {
+			devices[dev.Name] = dev
 		}
 
-		for _, profile := range profiles {
-			profileProject, err := cluster.GetProject(ctx, tx.Tx(), profile.Project)
-			if err != nil {
-				return err
-			}
+		if usedByProfileDevices(devices, profileProject, networkProjectName, networkName, networkType) {
+			usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(profile.Project).String())
 
-			apiProfileProject, err := profileProject.ToAPI(ctx, tx.Tx())
-			if err != nil {
-				return err
-			}
-
-			devices := map[string]cluster.Device{}
-			for _, dev := range profileDevices[profile.ID] {
-				devices[dev.Name] = dev
-			}
-
-			inUse, err := usedByProfileDevices(s, devices, apiProfileProject, networkProjectName, networkName, networkType)
-			if err != nil {
-				return err
-			}
-
-			if inUse {
-				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(profile.Project).String())
-
-				if firstOnly {
-					return nil
-				}
+			if firstOnly {
+				return usedBy
 			}
 		}
-
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 
 	// Check if any instance devices use this network.
-	err = UsedByInstanceDevices(s, networkProjectName, networkName, networkType, func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
-		usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).String())
+	for _, inst := range d.instances {
+		p := d.instProjects[inst.Project]
 
-		if firstOnly {
-			// No need to consider other devices.
-			return db.ErrInstanceListStop
+		// Skip instances whose effective network project doesn't match.
+		if project.NetworkProjectForNameFromRecord(&p, networkName) != networkProjectName {
+			continue
 		}
 
-		return nil
-	})
-	if err != nil {
-		if errors.Is(err, db.ErrInstanceListStop) {
-			return usedBy, nil
-		}
+		for _, devConfig := range db.ExpandInstanceDevices(inst.Devices.Clone(), inst.Profiles) {
+			if DeviceUsesNetwork(networkName, networkType, devConfig) {
+				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).String())
 
-		return nil, err
+				if firstOnly {
+					return usedBy
+				}
+			}
+		}
 	}
 
-	return usedBy, nil
+	return usedBy
 }
 
 // usedByProfileDevices indicates if network is referenced by a profile's NIC devices.
 // Checks if the device's parent, network or failover properties match the network name.
-func usedByProfileDevices(s *state.State, profileDevices map[string]cluster.Device, profileProject *api.Project, networkProjectName string, networkName string, networkType string) (bool, error) {
+func usedByProfileDevices(profileDevices map[string]cluster.Device, profileProject *api.Project, networkProjectName string, networkName string, networkType string) bool {
 	// Get the translated network project name from the profiles's project.
 
 	// Skip profiles who's translated network project doesn't match the requested network's project.
 	// Because its devices can't be using this network.
 	profileNetworkProjectName := project.NetworkProjectForNameFromRecord(profileProject, networkName)
 	if networkProjectName != profileNetworkProjectName {
-		return false, nil
+		return false
 	}
 
 	for _, d := range deviceConfig.NewDevices(cluster.DevicesToAPI(profileDevices)) {
 		if DeviceUsesNetwork(networkName, networkType, d) {
-			return true, nil
+			return true
 		}
 	}
 
-	return false, nil
+	return false
 }
 
 // DeviceUsesNetwork inspects a device's config to find references for a network being used.
