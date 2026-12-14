@@ -17,6 +17,25 @@ cpu_vm_wait_count() {
     return 1
 }
 
+cpu_vm_wait_metrics() {
+    # Wait for the VM's effective CPU count in the metrics, which are cached for 8s.
+    # shellcheck disable=2039,3043
+    local vmName expected i
+    vmName="${1}"
+    expected="${2}"
+
+    for i in $(seq 30); do
+        if incus query /1.0/metrics | grep -qxF "incus_cpu_effective_total{name=\"${vmName}\",project=\"default\",type=\"virtual-machine\"} ${expected}"; then
+            return 0
+        fi
+
+        sleep 1
+    done
+
+    echo "VM ${vmName} effective CPU count in the metrics didn't reach ${expected} after ${i}s"
+    return 1
+}
+
 test_cpu_vm() {
     if [ -n "${INCUS_OFFLINE:-}" ]; then
         echo "==> SKIP: External connectivity needed to pull test image"
@@ -60,6 +79,7 @@ test_cpu_vm() {
 
     # VMs should have only 1 CPU per default
     cpu_vm_wait_count v1 1
+    cpu_vm_wait_metrics v1 1
 
     # Set valid CPU limits (low to high)
     for i in $(seq 2 "${cpuCount}"); do
