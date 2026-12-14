@@ -2791,6 +2791,16 @@
 			"cloud-init": {
 				"keys": [
 					{
+						"cloud-init.dmi-hint": {
+							"condition": "virtual machine",
+							"defaultdesc": "`auto`",
+							"liveupdate": "no",
+							"longdesc": "Sets the `SMBIOS` system serial to `ds=nocloud`, so `cloud-init` enables its `NoCloud` data source on boots where the agent hasn't written the seed yet.\n\nValid values are: `auto` (only when the image templates a `cloud-init` seed), `true` or `false`",
+							"shortdesc": "Whether to advertise the `NoCloud` data source through `SMBIOS`",
+							"type": "string"
+						}
+					},
+					{
 						"cloud-init.network-config": {
 							"condition": "If supported by image",
 							"defaultdesc": "`DHCP on eth0`",
