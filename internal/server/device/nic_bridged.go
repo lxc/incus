@@ -844,6 +844,9 @@ func (d *nicBridged) checkAddressConflict() error {
 		filters = append(filters, cluster.InstanceFilter{ID: &id})
 	}
 
+	defaultVLAN := nicBridgedDefaultVLAN(networkName)
+	ourVLANs := nicBridgedVLANs(d.config, defaultVLAN)
+
 	// Bridge networks are always in the default project.
 	return network.UsedByInstanceDevices(d.state, api.ProjectDefaultName, networkName, "bridge", func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
 		// Skip our own device. This avoids triggering duplicate device errors during
@@ -874,11 +877,9 @@ func (d *nicBridged) checkAddressConflict() error {
 			}
 		}
 
-		// Skip NICs connected to other VLANs (not perfect though as one NIC could
-		// explicitly specify the default untagged VLAN and these would be connected to
-		// same L2 even though the values are different, and there is a different default
-		// value for native and openvswith parent bridges).
-		if d.config["vlan"] != nicConfig["vlan"] {
+		// Skip NICs which don't share a VLAN with ours.
+		vlans := nicBridgedVLANs(nicConfig, defaultVLAN)
+		if ourVLANs != nil && vlans != nil && !slices.ContainsFunc(vlans, func(vlan int) bool { return slices.Contains(ourVLANs, vlan) }) {
 			return nil
 		}
 
@@ -918,6 +919,70 @@ func (d *nicBridged) checkAddressConflict() error {
 
 		return nil
 	}, filters...)
+}
+
+// nicBridgedDefaultVLAN returns the VLAN of bridge ports not setting one (-1 if not limited to one).
+func nicBridgedDefaultVLAN(bridgeName string) int {
+	if !network.IsNativeBridge(bridgeName) {
+		return -1
+	}
+
+	status, err := network.BridgeVLANFilteringStatus(bridgeName)
+	if err != nil || status != "1" {
+		return -1
+	}
+
+	pvid, err := network.BridgeVLANDefaultPVID(bridgeName)
+	if err != nil {
+		return -1
+	}
+
+	vlanID, err := strconv.Atoi(pvid)
+	if err != nil {
+		return -1
+	}
+
+	return vlanID
+}
+
+// nicBridgedVLANs returns the VLANs a bridged NIC is part of (nil for all of them).
+func nicBridgedVLANs(config map[string]string, defaultVLAN int) []int {
+	vlans := []int{}
+
+	switch config["vlan"] {
+	case "none":
+	case "":
+		if defaultVLAN < 0 {
+			return nil
+		}
+
+		vlans = append(vlans, defaultVLAN)
+	default:
+		vlanID, err := strconv.Atoi(config["vlan"])
+		if err != nil {
+			return nil
+		}
+
+		vlans = append(vlans, vlanID)
+	}
+
+	tagged, err := networkVLANListExpand(util.SplitNTrimSpace(config["vlan.tagged"], ",", -1, true))
+	if err != nil {
+		return nil
+	}
+
+	vlans = append(vlans, tagged...)
+
+	if config["vlan.ingress"] != "" {
+		vlanID, err := strconv.Atoi(config["vlan.ingress"])
+		if err != nil {
+			return nil
+		}
+
+		vlans = append(vlans, vlanID)
+	}
+
+	return vlans
 }
 
 // validateEnvironment checks the runtime environment for correctness.
