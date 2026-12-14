@@ -319,11 +319,11 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 		if d.config["variant"] == "mlx5" {
 			driver = pcidev.DriverVFIOMLX5
 		}
+	}
 
-		err = linux.LoadModule(driver)
-		if err != nil {
-			return nil, fmt.Errorf("Error loading %q module: %w", driver, err)
-		}
+	err = linux.LoadModule(driver)
+	if err != nil {
+		return nil, fmt.Errorf("Error loading %q module: %w", driver, err)
 	}
 
 	parent := d.config["parent"]
@@ -352,14 +352,14 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	// Find free VF exclusively.
 	network.SRIOVVirtualFunctionMutex.Lock()
-	vfDev, vfID, err := network.SRIOVFindFreeVirtualFunction(d.state, parent)
+	vfDev, vfID, vfPCIDev, err := network.SRIOVFindFreeVirtualFunction(d.state, parent)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
 	}
 
 	// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-	vfPCIDev, pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, parent, vfDev, vfID, saveData, driver)
+	pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, parent, vfDev, vfID, saveData, driver)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
