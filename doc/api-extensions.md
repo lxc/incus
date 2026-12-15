@@ -3725,3 +3725,14 @@ NICs get one address per family, assigned from the subnets if not configured and
 
 For virtual machines, the NIC's addresses are handed out over DHCP as a `/32` and over DHCPv6 as a `/128` behind the host-side gateways.
 This is controlled by the new `ipv4.dhcp` and `ipv6.dhcp` keys, with `dns.nameservers` setting the advertised DNS servers.
+
+## `api_fragments_devices`
+
+Extends the URL fragments introduced by `api_fragments` to `used_by` entries of networks and storage volumes.
+A fragment is now either a configuration key or `devices/<device name>/<configuration key>`, referring to a configuration key of a device.
+
+For example, `/1.0/instances/c1#devices/eth0/network` means that the `network` key of the `eth0` device of instance `c1` references the object.
+Networks referencing another network through their own configuration get a configuration key fragment, such as `/1.0/networks/ovn1#network`.
+
+Each referencing object is still listed only once.
+When an object references the same network or storage volume more than once (for example through two NICs), its entry has no fragment.
