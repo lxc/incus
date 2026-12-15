@@ -4810,8 +4810,11 @@ func (b *backend) UnmountInstanceSnapshot(inst instance.Instance, op *operations
 	}
 
 	_, err = b.driver.UnmountVolumeSnapshot(vol, op)
+	if err != nil && !errors.Is(err, drivers.ErrInUse) {
+		return err
+	}
 
-	return err
+	return nil
 }
 
 // errImageCloneSourceAborted indicates that the cluster member creating the image volume gave up
