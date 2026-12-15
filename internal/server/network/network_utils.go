@@ -209,8 +209,12 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 				// The network's config references the network we are searching for. Either by
 				// directly referencing our network or by referencing our interface as its parent
 				// or failover.
-				if network.Config["network"] == networkName || network.Config["parent"] == networkName || network.Config["failover"] == networkName {
-					usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", network.Name).Project(projectName).String())
+				for _, key := range []string{"network", "parent", "failover"} {
+					if network.Config[key] != networkName {
+						continue
+					}
+
+					usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", network.Name).Project(projectName).Fragment(key).String())
 
 					if firstOnly {
 						return usedBy, nil
@@ -232,7 +236,7 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 
 		for projectName, networks := range projectChildren {
 			for _, network := range networks {
-				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", network.Name).Project(projectName).String())
+				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "networks", network.Name).Project(projectName).Fragment("parent").String())
 
 				if firstOnly {
 					return usedBy, nil
@@ -271,13 +275,13 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 				devices[dev.Name] = dev
 			}
 
-			inUse, err := usedByProfileDevices(s, devices, apiProfileProject, networkProjectName, networkName, networkType)
+			fragments, err := usedByProfileDevices(s, devices, apiProfileProject, networkProjectName, networkName, networkType)
 			if err != nil {
 				return err
 			}
 
-			if inUse {
-				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(profile.Project).String())
+			for _, fragment := range fragments {
+				usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(profile.Project).Fragment(fragment).String())
 
 				if firstOnly {
 					return nil
@@ -293,7 +297,8 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 
 	// Check if any instance devices use this network.
 	err = UsedByInstanceDevices(s, networkProjectName, networkName, networkType, func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
-		usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).String())
+		fragment := project.DeviceUsedByFragment(nicName, DeviceNetworkKey(networkName, networkType, nicConfig))
+		usedBy = append(usedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).Fragment(fragment).String())
 
 		if firstOnly {
 			// No need to consider other devices.
@@ -313,51 +318,60 @@ func UsedBy(s *state.State, networkProjectName string, networkID int64, networkN
 	return usedBy, nil
 }
 
-// usedByProfileDevices indicates if network is referenced by a profile's NIC devices.
+// usedByProfileDevices returns the used-by fragments of a profile's NIC devices referencing the network.
 // Checks if the device's parent, network or failover properties match the network name.
-func usedByProfileDevices(s *state.State, profileDevices map[string]cluster.Device, profileProject *api.Project, networkProjectName string, networkName string, networkType string) (bool, error) {
+func usedByProfileDevices(s *state.State, profileDevices map[string]cluster.Device, profileProject *api.Project, networkProjectName string, networkName string, networkType string) ([]string, error) {
 	// Get the translated network project name from the profiles's project.
 
 	// Skip profiles who's translated network project doesn't match the requested network's project.
 	// Because its devices can't be using this network.
 	profileNetworkProjectName := project.NetworkProjectForNameFromRecord(profileProject, networkName)
 	if networkProjectName != profileNetworkProjectName {
-		return false, nil
+		return nil, nil
 	}
 
-	for _, d := range deviceConfig.NewDevices(cluster.DevicesToAPI(profileDevices)) {
-		if DeviceUsesNetwork(networkName, networkType, d) {
-			return true, nil
+	fragments := []string{}
+	for devName, d := range deviceConfig.NewDevices(cluster.DevicesToAPI(profileDevices)) {
+		key := DeviceNetworkKey(networkName, networkType, d)
+		if key != "" {
+			fragments = append(fragments, project.DeviceUsedByFragment(devName, key))
 		}
 	}
 
-	return false, nil
+	slices.Sort(fragments)
+
+	return fragments, nil
 }
 
 // DeviceUsesNetwork inspects a device's config to find references for a network being used.
 func DeviceUsesNetwork(networkName string, networkType string, d deviceConfig.Device) bool {
+	return DeviceNetworkKey(networkName, networkType, d) != ""
+}
+
+// DeviceNetworkKey returns the device configuration key referencing the network, if any.
+func DeviceNetworkKey(networkName string, networkType string, d deviceConfig.Device) string {
 	if d["type"] != "nic" {
-		return false
+		return ""
 	}
 
 	if d["network"] != "" && d["network"] == networkName {
-		return true
+		return "network"
 	}
 
 	if d["failover"] != "" && d["failover"] == networkName {
-		return true
+		return "failover"
 	}
 
 	// OVN networks can only use managed networks.
 	if networkType == "ovn" {
-		return false
+		return ""
 	}
 
 	if d["parent"] != "" && GetHostDevice(d["parent"], d["vlan"]) == networkName {
-		return true
+		return "parent"
 	}
 
-	return false
+	return ""
 }
 
 // GetDevMTU retrieves the current MTU setting for a named network device.
