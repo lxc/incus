@@ -36,8 +36,11 @@ Attacker-controlled:
 
 Trusted: the host root user and members of the `incus-admin` group (anyone who can
 reach the local Unix socket has full control, by design), the other members of a
-cluster, the storage backends (ZFS, Btrfs, LVM, Ceph, LINSTOR), the kernel, QEMU and
-liblxc, and server configuration set by an administrator.
+cluster and anyone holding a cluster join token, the storage backends (ZFS, Btrfs,
+LVM, Ceph, LINSTOR), the kernel, QEMU and liblxc, and server configuration set by an
+administrator. That configuration includes project configuration, the host's user
+database (who is in the `incus` group and what their home directory is), the image
+servers a project is allowed to use, and the networks an administrator chose to peer.
 
 ## Components that matter most / least
 
@@ -101,7 +104,14 @@ Severity follows the attacker's starting position:
   another project; network filtering or ACL bypass that only affects the instance's own
   segment.
 - **Low**: issues requiring an administrator's cooperation, non-default configuration
-  that the documentation already calls unsafe, or a purely theoretical path.
+  that the documentation already calls unsafe, or a purely theoretical path. Missing
+  defense in depth with no way to reach it (a check that could be stricter, a value
+  that is validated later than it could be) belongs here as hardening, if anywhere.
+
+Rate what the attacker gains over what the configuration already grants. A restricted
+client that could already do the same thing through a documented feature has gained
+nothing, and denial of service against the attacker's own instances or project is not
+a finding.
 
 Not vulnerabilities:
 
@@ -116,6 +126,65 @@ Not vulnerabilities:
 - Bugs in the kernel, QEMU, liblxc, OVN or other dependencies without an Incus-specific
   path. Report dependency-caused findings separately and explain how Incus reaches them.
 
+## Intended behavior that is not a vulnerability
+
+These have all been reported before and were closed as working as designed. Don't report
+them again, and don't report variations that rest on the same assumption.
+
+- **`restricted.devices.<type>` gates the Incus device type and nothing else.**
+  `restricted.devices.usb=block` forbids devices of `type=usb`; it makes no promise about
+  USB hardware. Reaching the same hardware through another device type that the project
+  allows (a `/dev/bus/usb` node through `unix-hotplug` or `unix-char`, a USB controller
+  through `pci`) is not a bypass. The same goes for every other pair of device types.
+- **Setting a `restricted.*` key to `allow` is an explicit opt-in to whatever that
+  feature can do.** Several of them hand out access to the host by their nature:
+  `restricted.devices.disk=allow` without `restricted.devices.disk.paths`,
+  `restricted.devices.unix-char`, `unix-block` and `unix-hotplug`,
+  `restricted.devices.proxy=allow` (a proxy device can connect to any address or Unix
+  socket the host can reach, including the Incus socket), `restricted.devices.nic=allow`,
+  `restricted.containers.privilege=allow`, `restricted.containers.lowlevel=allow` and
+  `restricted.virtual-machines.lowlevel=allow`. Only report what a project can do with
+  the key at its default or at a value documented as safe (`block`, `managed`,
+  `unprivileged`, `isolated`).
+- **Projects with a `features.*` key turned off share the default project's objects.**
+  With `features.profiles`, `features.images`, `features.storage.volumes`,
+  `features.storage.buckets`, `features.networks` or `features.networks.zones` set to
+  `false`, the project's users read and change the default project's profiles, images,
+  volumes and so on. That is what the setting means, not a cross-project access.
+- **OVN network peering is a trust relationship.** Both sides create the peering on
+  purpose, and distributing the peer's subnets and external routes across it is the
+  feature. A peer announcing more than the other side expected is not a route hijack.
+- **A bridge without filtering is a plain layer 2 segment.** Instances on a managed
+  bridge can spoof MAC and IP addresses of other instances on that bridge unless their
+  NIC sets `security.mac_filtering`, `security.ipv4_filtering` and
+  `security.ipv6_filtering`. Stateful ACLs, DHCP leases, DNS records and BGP
+  announcements all rely on that filtering for untrusted instances, as documented.
+  Report a way around the filtering once it is enabled, not its absence.
+- **Image servers are trusted to serve images.** Downloads follow HTTP redirects to
+  any host, which the public image server depends on, and `restricted.images.servers`
+  limits which servers a project may name, not where those servers send the client.
+  A server able to redirect a download could serve a bad image directly.
+- **Users inside an instance can interfere with file operations on paths they own.**
+  `incus file push`, `pull` and `mount`, templates and other operator-triggered file
+  operations run as root inside the instance. An unprivileged user in the guest racing
+  them on a path that user controls can gain privileges or damage files inside that
+  instance, or inside a custom volume shared between instances. That is only a
+  vulnerability when it reaches the host or data the instance has no access to.
+- **`incus-user` trusts the host's account database.** Group membership, UIDs and
+  home directories come from the administrator. An account with an unusual home
+  directory (`/`, empty, someone else's) is an administrator's choice.
+- **The `incus` command line tool trusts its own user.** Arguments, remote names,
+  aliases, local configuration files and environment variables come from the person
+  running it. What a remote server sends back to the client is untrusted; what the
+  user types is not.
+- **`--debug` and `--verbose` are not production settings.** Extra buffering, logging
+  or slower paths that only exist when the daemon runs in debug mode are not findings.
+- **Bugs that cross no boundary are bugs.** Slow instance start or stop, quadratic
+  loops over an instance's own devices, a limit that is rounded differently than
+  documented, wrong cleanup of the attacker's own resources and similar issues only
+  hurt the instance or project that triggers them. Report them as ordinary bugs,
+  clearly labeled as not security relevant, or leave them out.
+
 ## Reports and patches
 
 Name the scanned commit, the attacker's position, the configuration needed, the entry
@@ -123,4 +192,8 @@ point and the full path to the impact. Include a deterministic reproducer, expec
 versus actual behavior, and a focused patch with a regression test where the Go unit
 tests can hold one. Follow `AGENTS.md` for code style: short one-line comments, no
 single-line define-and-test `if`, `gofumpt` formatting. Deduplicate reports that share
-a root cause.
+a root cause: one report for a missing check, listing every entry point that reaches
+it, rather than one report per entry point. State which steps of the path were run and
+which were only read from the code, and don't claim an impact that the reproducer did
+not show. For each `restricted.*` or `security.*` key the path depends on, give the
+value it needs and say whether that is the default.
