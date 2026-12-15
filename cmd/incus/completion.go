@@ -753,7 +753,7 @@ func (g *cmdGlobal) cmpNetworkInstances(networkName string) ([]string, cobra.She
 
 	var results []string
 	for _, i := range network.UsedBy {
-		r := regexp.MustCompile(`/1.0/instances/(.*)`)
+		r := regexp.MustCompile(`/1.0/instances/([^?#]+)`)
 		match := r.FindStringSubmatch(i)
 
 		if len(match) == 2 {
@@ -781,7 +781,7 @@ func (g *cmdGlobal) cmpNetworkProfiles(networkName string) ([]string, cobra.Shel
 
 	var results []string
 	for _, i := range network.UsedBy {
-		r := regexp.MustCompile(`/1.0/profiles/(.*)`)
+		r := regexp.MustCompile(`/1.0/profiles/([^?#]+)`)
 		match := r.FindStringSubmatch(i)
 
 		if len(match) == 2 {
@@ -1252,7 +1252,7 @@ func (g *cmdGlobal) cmpStoragePoolVolumeInstances(poolName string, volumeName st
 
 	var results []string
 	for _, i := range volume.UsedBy {
-		r := regexp.MustCompile(`/1.0/instances/(.*)`)
+		r := regexp.MustCompile(`/1.0/instances/([^?#]+)`)
 		match := r.FindStringSubmatch(i)
 
 		if len(match) == 2 {
@@ -1287,7 +1287,7 @@ func (g *cmdGlobal) cmpStoragePoolVolumeProfiles(poolName string, volumeName str
 
 	var results []string
 	for _, i := range volume.UsedBy {
-		r := regexp.MustCompile(`/1.0/profiles/(.*)`)
+		r := regexp.MustCompile(`/1.0/profiles/([^?#]+)`)
 		match := r.FindStringSubmatch(i)
 
 		if len(match) == 2 {
