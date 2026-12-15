@@ -48,6 +48,21 @@ test_network() {
     [ -s "${INCUS_DIR}/networks/inct$$/dnsmasq.pid" ]
     incus network delete inct$$
 
+    # Test that used_by points at the device referencing the network
+    incus network create inct$$ ipv4.address=none ipv6.address=none dns.mode=none
+    incus profile create inct$$
+    incus profile device add inct$$ eth0 nic network=inct$$
+    incus config device add nettest eth0 nic network=inct$$
+    [ "$(incus query "/1.0/networks/inct$$" | jq -r '.used_by | sort | join(" ")')" = "/1.0/instances/nettest#devices/eth0/network /1.0/profiles/inct$$#devices/eth0/network" ]
+
+    # An instance referencing the network from two devices is listed once, without a fragment
+    incus config device add nettest eth1 nic network=inct$$
+    [ "$(incus query "/1.0/networks/inct$$" | jq -r '.used_by | sort | join(" ")')" = "/1.0/instances/nettest /1.0/profiles/inct$$#devices/eth0/network" ]
+    incus config device remove nettest eth0
+    incus config device remove nettest eth1
+    incus profile delete inct$$
+    incus network delete inct$$
+
     # Test that an explicit default MTU isn't raised by a larger external interface
     ip link add "inct$$ext" mtu 9000 type dummy
     incus network create inct$$ ipv4.address=none ipv6.address=none bridge.mtu=1500 bridge.external_interfaces="inct$$ext"

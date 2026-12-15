@@ -498,7 +498,7 @@ test_projects_storage() {
     incus profile device add volprofile vol disk pool="${pool}" source=vol path=/mnt/vol
     incus profile create volprofile --project default
     incus profile device add volprofile vol disk pool="${pool}" source=vol path=/mnt/vol --project default
-    expected="/1.0/profiles/volprofile /1.0/profiles/volprofile?project=foo"
+    expected="/1.0/profiles/volprofile#devices/vol/source /1.0/profiles/volprofile?project=foo#devices/vol/source"
     [ "$(incus query "/1.0/storage-pools/${pool}/volumes/custom/vol?project=foo" | jq -r '.used_by | sort | join(" ")')" = "${expected}" ]
     [ "$(incus query "/1.0/storage-pools/${pool}/volumes/custom/vol?project=default" | jq -r '.used_by | sort | join(" ")')" = "${expected}" ]
     [ "$(incus query "/1.0/storage-pools/${pool}/volumes?recursion=1&all-projects=true" | jq -r '.[] | select(.type == "custom" and .name == "vol") | .used_by | sort | join(" ")')" = "${expected}" ]
