@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	ovsModel "github.com/ovn-kubernetes/libovsdb/model"
 	"github.com/ovn-kubernetes/libovsdb/ovsdb"
@@ -75,6 +77,41 @@ func (o *SB) GetLogicalSwitchPortChassis(ctx context.Context, portName OVNSwitch
 	}
 
 	return chassis.Name, nil
+}
+
+// WaitForDatapaths waits for northd to have created the datapaths of the named logical switches and routers.
+func (o *SB) WaitForDatapaths(ctx context.Context, names ...string) error {
+	missing := names
+
+	for {
+		if ctx.Err() != nil {
+			return fmt.Errorf("OVN northd didn't create a datapath for %s (check the ovn-northd log)", strings.Join(missing, ", "))
+		}
+
+		datapaths := []ovnSB.DatapathBinding{}
+
+		err := o.client.WhereCache(func(dp *ovnSB.DatapathBinding) bool {
+			return slices.Contains(names, dp.ExternalIDs["name"])
+		}).List(ctx, &datapaths)
+		if err != nil {
+			return err
+		}
+
+		missing = slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+			return slices.ContainsFunc(datapaths, func(dp ovnSB.DatapathBinding) bool {
+				return dp.ExternalIDs["name"] == name
+			})
+		})
+
+		if len(missing) == 0 {
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // DeleteMACBindings deletes the dynamic MAC bindings for the provided IPs on the specified logical port.
