@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -1771,6 +1772,10 @@ func (m *Monitor) blockJobDismiss(jobID string) error {
 func (m *Monitor) blockJobWait(jobID string, waitReady bool, exitOnNotFound bool) (bool, error) {
 	queryDeadline := time.Now().Add(2 * time.Minute)
 
+	// Job events cut the wait short, polling covers any missed one.
+	chEvent, cancel := m.listenForEvent(EventJobStatusChange)
+	defer cancel()
+
 	// Poll quickly at first, as most jobs settle within milliseconds, then back off to once a second.
 	interval := 10 * time.Millisecond
 
@@ -1833,7 +1838,23 @@ func (m *Monitor) blockJobWait(jobID string, waitReady bool, exitOnNotFound bool
 			return true, nil
 		}
 
-		time.Sleep(interval)
+		timer := time.NewTimer(interval)
+
+		for waiting := true; waiting; {
+			select {
+			case data := <-chEvent:
+				status, ok := data["status"].(string)
+				if ok && data["id"] == jobID && slices.Contains([]string{"ready", "concluded", "null"}, status) {
+					waiting = false
+				}
+
+			case <-timer.C:
+				waiting = false
+			}
+		}
+
+		timer.Stop()
+
 		interval = min(interval*2, time.Second)
 	}
 }
