@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/lxc/incus/v7/internal/linux"
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	pcidev "github.com/lxc/incus/v7/internal/server/device/pci"
 	"github.com/lxc/incus/v7/internal/server/instance"
@@ -313,17 +312,12 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	saveData := make(map[string]string)
 
-	// If VM, then try and load the relevant module first.
-	driver := pcidev.DriverVFIOGeneric
+	driver := pcidev.DriverKeep
 	if d.inst.Type() == instancetype.VM {
+		driver = pcidev.DriverVFIOGeneric
 		if d.config["variant"] == "mlx5" {
 			driver = pcidev.DriverVFIOMLX5
 		}
-	}
-
-	err = linux.LoadModule(driver)
-	if err != nil {
-		return nil, fmt.Errorf("Error loading %q module: %w", driver, err)
 	}
 
 	parent := d.config["parent"]

@@ -245,7 +245,7 @@ func CheckIOMMUNeighbors(iommuGroup uint64, address string) error {
 				return fmt.Errorf("Failed to get neighbor PCI device info for %q: %w", neighborAddress, err)
 			}
 
-			if !slices.Contains([]string{"", "pci-stub", "pcieport", DriverVFIOGeneric}, neighborDev.Driver) && !strings.HasSuffix(neighborDev.Driver, "_vfio_pci") {
+			if !slices.Contains([]string{"pci-stub", "pcieport", DriverUnbound, DriverVFIOGeneric}, neighborDev.Driver) && !strings.HasSuffix(neighborDev.Driver, "_vfio_pci") {
 				boundNeighbors = append(boundNeighbors, neighborAddress+" (bound to "+neighborDev.Driver+")")
 			}
 		}

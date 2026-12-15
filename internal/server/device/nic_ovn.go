@@ -946,12 +946,9 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 				return nil, errors.New("SR-IOV acceleration requires hardware offloading be enabled in OVS")
 			}
 
-			// If VM, then try and load the vfio-pci module first.
+			driver := pcidev.DriverKeep
 			if d.inst.Type() == instancetype.VM {
-				err := linux.LoadModule(pcidev.DriverVFIOGeneric)
-				if err != nil {
-					return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVFIOGeneric, err)
-				}
+				driver = pcidev.DriverVFIOGeneric
 			}
 
 			integrationBridge := d.state.GlobalConfig.NetworkOVNIntegrationBridge()
@@ -967,7 +964,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, pcidev.DriverVFIOGeneric)
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, driver)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed setting up VF: %w", err)
