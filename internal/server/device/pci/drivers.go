@@ -10,6 +10,9 @@ const (
 	// DriverUnbound corresponds to an unbound device.
 	DriverUnbound = ""
 
+	// DriverAny represents the absence of preference for any driver (used in the VF counting logic).
+	DriverAny = "(any)"
+
 	// DriverKeep instructs to keep the bound host driver.
 	DriverKeep = "(keep)"
 
