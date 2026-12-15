@@ -3340,6 +3340,9 @@ func (n *ovn) setup(update bool) error {
 	// Record updated config so we can store back into DB and n.config variable.
 	updatedConfig := make(map[string]string)
 
+	// Logical switches and routers getting created.
+	var datapaths []string
+
 	// Load the project to get uplink network restrictions.
 	var p *api.Project
 	var projectID int64
@@ -3479,6 +3482,8 @@ func (n *ovn) setup(update bool) error {
 			return fmt.Errorf("Failed adding router: %w", err)
 		}
 
+		datapaths = append(datapaths, string(n.getRouterName()))
+
 		if !update {
 			reverter.Add(func() { _ = n.ovnnb.DeleteLogicalRouter(context.TODO(), n.getRouterName()) })
 		}
@@ -3516,6 +3521,8 @@ func (n *ovn) setup(update bool) error {
 		if err != nil {
 			return fmt.Errorf("Failed adding external switch: %w", err)
 		}
+
+		datapaths = append(datapaths, string(n.getExtSwitchName()))
 
 		if !update {
 			reverter.Add(func() { _ = n.ovnnb.DeleteLogicalSwitch(context.TODO(), n.getExtSwitchName()) })
@@ -3706,6 +3713,8 @@ func (n *ovn) setup(update bool) error {
 	if err != nil {
 		return fmt.Errorf("Failed adding internal switch: %w", err)
 	}
+
+	datapaths = append(datapaths, string(n.getIntSwitchName()))
 
 	if !update {
 		reverter.Add(func() { _ = n.ovnnb.DeleteLogicalSwitch(context.TODO(), n.getIntSwitchName()) })
@@ -4168,6 +4177,17 @@ func (n *ovn) setup(update bool) error {
 		}
 
 		reverter.Add(cleanup)
+	}
+
+	// Check that northd picked up the new network.
+	if !update {
+		ctx, cancel := context.WithTimeout(context.TODO(), 30*time.Second)
+		defer cancel()
+
+		err = n.ovnsb.WaitForDatapaths(ctx, datapaths...)
+		if err != nil {
+			return err
+		}
 	}
 
 	reverter.Success()
