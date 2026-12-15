@@ -346,7 +346,7 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	// Find free VF exclusively.
 	network.SRIOVVirtualFunctionMutex.Lock()
-	vfDev, vfID, vfPCIDev, err := network.SRIOVFindFreeVirtualFunction(d.state, parent)
+	vfDev, vfID, vfPCIDev, err := network.SRIOVFindFreeVirtualFunction(d.state, parent, driver)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
@@ -512,7 +512,7 @@ func (d *nicSRIOV) findParent() (string, error) {
 
 		network.SRIOVVirtualFunctionMutex.Lock()
 		for _, port := range nic.Ports {
-			freeVf, totalVf, err := network.SRIOVCountFreeVirtualFunctions(d.state, port.ID)
+			freeVf, totalVf, err := network.SRIOVCountFreeVirtualFunctions(d.state, port.ID, d.inst.Type())
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return "", err

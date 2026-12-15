@@ -957,7 +957,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			network.SRIOVVirtualFunctionMutex.Lock()
 			var vfParent, vfRepresentor, vfDev string
 			var vfID int
-			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge)
+			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge, driver)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed finding a suitable free virtual function on %q: %w", integrationBridge, err)
@@ -1020,14 +1020,14 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			network.SRIOVVirtualFunctionMutex.Lock()
 			var vfParent, vfRepresentor, vfDev string
 			var vfID int
-			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge)
+			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge, pcidev.DriverKeep)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed finding a suitable free virtual function on %q: %w", integrationBridge, err)
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, pcidev.DriverVFIOGeneric)
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, pcidev.DriverKeep)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
@@ -1525,10 +1525,12 @@ func (d *nicOVN) postStop() error {
 
 		network.SRIOVVirtualFunctionMutex.Unlock()
 
-		link := &ip.Link{Name: d.config["host_name"]}
-		err = link.SetDown()
-		if err != nil {
-			return fmt.Errorf("Failed to bring down the host interface %s: %w", d.config["host_name"], err)
+		if d.config["host_name"] != "" {
+			link := &ip.Link{Name: d.config["host_name"]}
+			err = link.SetDown()
+			if err != nil {
+				return fmt.Errorf("Failed to bring down the host interface %s: %w", d.config["host_name"], err)
+			}
 		}
 	} else if d.config["acceleration"] == pcidev.AccelerationVDPA {
 		// Retrieve the last state vDPA device name.
