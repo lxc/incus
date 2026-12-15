@@ -67,6 +67,12 @@ test_network_ovn_basic() {
     sleep 2
     incus network list | grep ovn-virtual-network
 
+    echo "==> Check network creation fails when northd doesn't create the datapaths"
+    ovn-appctl -t ovn-northd pause
+    ! incus network create ovn-no-datapath --type=ovn || false
+    ovn-appctl -t ovn-northd resume
+    ! incus network show ovn-no-datapath || false
+
     echo "==> Check the network is still listed when OVN can't be reached"
     ovnRemote="$(ovs-vsctl get open_vswitch . external_ids:ovn-remote)"
     ovs-vsctl remove open_vswitch . external_ids ovn-remote
