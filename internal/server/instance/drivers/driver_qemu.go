@@ -3429,6 +3429,11 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		"panic":    "exit-failure",
 	}
 
+	// Guests with encrypted CPU state can't be reset, have them go through a full restart instead.
+	if d.sevEncryptedState() {
+		actions["reboot"] = "shutdown"
+	}
+
 	err = monitor.SetAction(actions)
 	if err != nil {
 		err = fmt.Errorf("Failed setting reboot action: %w", err)
