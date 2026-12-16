@@ -5831,7 +5831,15 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 			roPath: firmware.Code,
 		}
 
-		if firmware.Vars != "" {
+		if firmware.Vars == "" {
+			// Unified firmware images (e.g. AMD SEV) are loaded as a ROM.
+			for i := range conf {
+				if conf[i].Name == "machine" {
+					conf[i].Entries["firmware"] = firmware.Code
+					break
+				}
+			}
+		} else {
 			// Open the UEFI NVRAM file and pass it via file descriptor to QEMU.
 			// This is so the QEMU process can still read/write the file after it has dropped its user privs.
 			nvRAMPath, err := d.nvramRunPath()
@@ -5848,9 +5856,9 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 
 				driveFirmwareOpts.nvramFDs = append(driveFirmwareOpts.nvramFDs, d.addFileDescriptor(fdFiles, nvRAMFile))
 			}
-		}
 
-		conf = append(conf, qemuDriveFirmware(&driveFirmwareOpts)...)
+			conf = append(conf, qemuDriveFirmware(&driveFirmwareOpts)...)
+		}
 	}
 
 	// QMP socket. Reference it through a short /proc/self/fd path to handle

@@ -796,31 +796,28 @@ func qemuDriveFirmware(opts *qemuDriveFirmwareOpts) []cfg.Section {
 		},
 	}}
 
-	// Unified firmware images (e.g. AMD SEV) carry their own variable store and have no writable drive.
-	if len(opts.nvramFDs) > 0 {
-		// The file is passed as an fdset so QEMU duplicates a descriptor rather than re-opening the path.
-		for _, fd := range opts.nvramFDs {
-			sections = append(sections, cfg.Section{
-				Name:    "add-fd",
-				Comment: "Firmware settings file descriptor",
-				Entries: map[string]string{
-					"fd":  strconv.Itoa(fd),
-					"set": "0",
-				},
-			})
-		}
-
+	// The file is passed as an fdset so QEMU duplicates a descriptor rather than re-opening the path.
+	for _, fd := range opts.nvramFDs {
 		sections = append(sections, cfg.Section{
-			Name:    "drive",
-			Comment: "Firmware settings (writable)",
+			Name:    "add-fd",
+			Comment: "Firmware settings file descriptor",
 			Entries: map[string]string{
-				"file":   "/dev/fdset/0",
-				"if":     "pflash",
-				"format": "raw",
-				"unit":   "1",
+				"fd":  strconv.Itoa(fd),
+				"set": "0",
 			},
 		})
 	}
+
+	sections = append(sections, cfg.Section{
+		Name:    "drive",
+		Comment: "Firmware settings (writable)",
+		Entries: map[string]string{
+			"file":   "/dev/fdset/0",
+			"if":     "pflash",
+			"format": "raw",
+			"unit":   "1",
+		},
+	})
 
 	return sections
 }
