@@ -2550,7 +2550,7 @@ test_security_regression_bridge_unwanted_frames() {
         done
 
         # Frames that are neither ARP nor IP must be dropped before anything is accepted.
-        droppos="$(printf '%s\n' "${block}" | grep -n 'ether type != {' | head -1 | cut -d: -f1)"
+        droppos="$(printf '%s\n' "${block}" | grep -n 'meta protocol != {' | head -1 | cut -d: -f1)"
         accpos="$(printf '%s\n' "${block}" | grep -n ' accept$' | head -1 | cut -d: -f1)"
         if [ -z "${droppos}" ] || [ -z "${accpos}" ] || [ "${accpos}" -lt "${droppos}" ]; then
             echo "FAIL: chain ${chain} accepts frames (line ${accpos}) before dropping the non ARP/IP ones (line ${droppos})" >&2
@@ -2579,7 +2579,7 @@ test_security_regression_bridge_unwanted_frames() {
             i=$((i + 1))
         done
 
-        if ! printf '%s\n' "${block}" | grep -q 'ether type != {'; then
+        if ! printf '%s\n' "${block}" | grep -q 'meta protocol != {'; then
             echo "FAIL: chain ${chain} doesn't drop the non ARP/IP frames of a NIC with IPv4 blocked" >&2
             printf '  chain: %s\n' "${block}" >&2
             rc=1

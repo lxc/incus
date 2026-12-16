@@ -500,9 +500,9 @@ test_container_devices_nic_bridged_filtering() {
 
     # When IPv{n} addresses are "none", every packet should be dropped.
     for table in "in" "fwd"; do
-        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" ether type 0x0806 drop" # ARP
-        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" ether type 0x0800 drop" # IPv4
-        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" ether type 0x86dd drop" # IPv6
+        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" meta protocol 0x0806 drop" # ARP
+        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" meta protocol 0x0800 drop" # IPv4
+        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" meta protocol 0x86dd drop" # IPv6
     done
 
     incus delete -f "${ctPrefix}A"
@@ -688,9 +688,9 @@ test_container_devices_nic_bridged_filtering() {
     ctAHost=$(incus config get "${ctPrefix}A" volatile.eth0.host_name)
 
     for table in "in" "fwd"; do
-        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" ether type 0x0806 drop" # ARP
-        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" ether type 0x0800 drop" # IPv4
-        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" ether type 0x86dd drop" # IPv6
+        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" meta protocol 0x0806 drop" # ARP
+        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" meta protocol 0x0800 drop" # IPv4
+        nft -nn list chain bridge incus "${table}.${ctPrefix}A.eth0" | grep -e "iifname \"${ctAHost}\" meta protocol 0x86dd drop" # IPv6
     done
 
     # Delete container and check filters are cleaned up.
