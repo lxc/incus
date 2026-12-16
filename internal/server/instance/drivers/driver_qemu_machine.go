@@ -544,6 +544,11 @@ func (d *qemu) memoryTopology(bs *qemuBootState) (*qemuMemoryTopology, error) {
 
 				maxMemoryBytes = totalMemory
 			}
+
+			// The AMD SEV firmware fails to boot with a larger hotplug range.
+			if util.IsTrue(d.expandedConfig["security.sev"]) {
+				maxMemoryBytes = min(maxMemoryBytes, 512*1024*1024*1024)
+			}
 		}
 
 		// Allow the user to go past any expected limit.
