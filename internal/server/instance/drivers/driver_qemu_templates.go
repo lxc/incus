@@ -494,6 +494,7 @@ type qemuSevOpts struct {
 	policy          string
 	dhCertFD        string
 	sessionDataFD   string
+	snp             bool
 }
 
 func qemuSEV(opts *qemuSevOpts) []cfg.Section {
@@ -507,6 +508,10 @@ func qemuSEV(opts *qemuSevOpts) []cfg.Section {
 	if opts.dhCertFD != "" && opts.sessionDataFD != "" {
 		entries["dh-cert-file"] = opts.dhCertFD
 		entries["session-file"] = opts.sessionDataFD
+	}
+
+	if opts.snp {
+		entries["qom-type"] = "sev-snp-guest"
 	}
 
 	return []cfg.Section{{
