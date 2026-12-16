@@ -488,6 +488,11 @@ func (d *qemu) memoryTopology(bs *qemuBootState) (*qemuMemoryTopology, error) {
 	limitsMemoryHotplug := d.expandedConfig["limits.memory.hotplug"]
 	memoryHotplugEnabled := !util.IsFalse(limitsMemoryHotplug)
 
+	// SEV-SNP guests terminate when memory gets added.
+	if util.IsTrue(d.expandedConfig["security.sev"]) && util.IsTrue(d.expandedConfig["security.sev.policy.snp"]) {
+		memoryHotplugEnabled = false
+	}
+
 	if d.GuestOS() == osinfo.FreeBSD {
 		memoryHotplugEnabled = false
 
