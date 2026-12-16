@@ -5055,6 +5055,12 @@ func (n *ovn) Start() error {
 		return fmt.Errorf("Failed applying BGP prefixes for load balancers: %w", err)
 	}
 
+	// Work around ovn-northd treating ic-vxlan_mode=false as VXLAN mode.
+	err = n.ovnnb.ClearICVXLANMode(context.TODO())
+	if err != nil {
+		n.logger.Warn("Failed clearing ic-vxlan_mode", logger.Ctx{"err": err})
+	}
+
 	// Setup event handler for monitored services.
 	handler := networkOVN.EventHandler{
 		Tables: []string{"Service_Monitor", "Port_Binding"},
@@ -9382,6 +9388,12 @@ func (n *ovn) remotePeerCreate(peer api.NetworkPeersPost) error {
 
 	if !found {
 		return errors.New("New transit switch didn't appear within 10s")
+	}
+
+	// Work around ovn-northd treating ic-vxlan_mode=false as VXLAN mode.
+	err = n.ovnnb.ClearICVXLANMode(ctx)
+	if err != nil {
+		return err
 	}
 
 	// Get router MAC address.
