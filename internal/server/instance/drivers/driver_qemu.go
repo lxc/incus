@@ -9415,6 +9415,10 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 
 		// Check only keys that support live update have changed.
 		for _, key := range changedConfig {
+			if key == "limits.cpu" && d.sevEncryptedState() {
+				return errors.New("CPU hotplug isn't supported with AMD SEV-ES or SEV-SNP")
+			}
+
 			if !isLiveUpdatable(key) {
 				return fmt.Errorf("Key %q cannot be updated when VM is running", key)
 			}
@@ -14942,7 +14946,21 @@ func (d *qemu) resetSupportThreadsAffinity(monitor *qmp.Monitor, pid int) error 
 	return nil
 }
 
+// sevEncryptedState returns whether the CPU state of the VM is encrypted (AMD SEV-ES or SEV-SNP).
+func (d *qemu) sevEncryptedState() bool {
+	if !util.IsTrue(d.expandedConfig["security.sev"]) {
+		return false
+	}
+
+	return util.IsTrue(d.expandedConfig["security.sev.policy.es"]) || util.IsTrue(d.expandedConfig["security.sev.policy.snp"])
+}
+
 func (d *qemu) architectureSupportsCPUHotplug() bool {
+	// CPUs can't be added once the CPU state is encrypted.
+	if d.sevEncryptedState() {
+		return false
+	}
+
 	// Check supported features.
 	info := DriverStatuses()[instancetype.VM].Info
 	_, found := info.Features["cpu_hotplug"]
