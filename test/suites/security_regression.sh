@@ -2610,7 +2610,7 @@ test_security_regression_bridge_antispoof() {
         return
     fi
 
-    if ! printf '%s\n' "${block}" | grep -q 'ether type arp accept'; then
+    if ! printf '%s\n' "${block}" | grep -q 'meta protocol arp accept'; then
         echo "FAIL: 'arp accept' rule not found in chain ${chain}" >&2
         printf '  chain: %s\n' "${block}" >&2
         incus delete -f "${inst}" 2>/dev/null || true
@@ -2623,7 +2623,7 @@ test_security_regression_bridge_antispoof() {
     # The MAC anti-spoof drop must come before the blanket arp accept, otherwise a
     # spoofed-MAC ARP frame is accepted before it can be dropped.
     macpos="$(printf '%s\n' "${block}" | grep -n 'ether saddr != ' | head -1 | cut -d: -f1)"
-    arppos="$(printf '%s\n' "${block}" | grep -n 'ether type arp accept' | head -1 | cut -d: -f1)"
+    arppos="$(printf '%s\n' "${block}" | grep -n 'meta protocol arp accept' | head -1 | cut -d: -f1)"
 
     if [ "${arppos}" -lt "${macpos}" ]; then
         echo "FAIL: 'arp accept' (line ${arppos}) precedes the MAC anti-spoof drop (line ${macpos}); ARP spoofing is possible" >&2
