@@ -3571,6 +3571,31 @@ func (d *qemu) setupSEV(fdFiles *[]*os.File) (*qemuSevOpts, error) {
 	cbitpos := sevCapabilities.CBitPos
 	reducedPhysBits := sevCapabilities.ReducedPhysBits
 
+	sevOpts := &qemuSevOpts{}
+	sevOpts.cbitpos = cbitpos
+	sevOpts.reducedPhysBits = reducedPhysBits
+
+	if util.IsTrue(d.expandedConfig["security.sev.policy.snp"]) {
+		_, sevSNP := info.Features["sev-snp"]
+		if !sevSNP {
+			return nil, errors.New("AMD SEV-SNP is not supported by the host")
+		}
+
+		if util.IsTrue(d.expandedConfig["security.sev.policy.es"]) {
+			return nil, errors.New("AMD SEV-SNP can't be combined with the SEV-ES policy")
+		}
+
+		if d.expandedConfig["security.sev.session.dh"] != "" || d.expandedConfig["security.sev.session.data"] != "" {
+			return nil, errors.New("AMD SEV-SNP doesn't support session keys")
+		}
+
+		// Allow SMT and set the mandatory reserved bit.
+		sevOpts.snp = true
+		sevOpts.policy = "0x30000"
+
+		return sevOpts, nil
+	}
+
 	// Write user's dh-cert and session-data to file descriptors.
 	var dhCertFD, sessionDataFD int
 	if d.expandedConfig["security.sev.session.dh"] != "" {
@@ -3611,9 +3636,6 @@ func (d *qemu) setupSEV(fdFiles *[]*os.File) (*qemuSevOpts, error) {
 		sessionDataFD = d.addFileDescriptor(fdFiles, sessionData)
 	}
 
-	sevOpts := &qemuSevOpts{}
-	sevOpts.cbitpos = cbitpos
-	sevOpts.reducedPhysBits = reducedPhysBits
 	if dhCertFD > 0 && sessionDataFD > 0 {
 		sevOpts.dhCertFD = fmt.Sprintf("/proc/self/fd/%d", dhCertFD)
 		sevOpts.sessionDataFD = fmt.Sprintf("/proc/self/fd/%d", sessionDataFD)
@@ -14427,6 +14449,14 @@ func (d *qemu) checkFeatures(hostArch int, qemuPath string) (map[string]any, err
 					logger.Debug("Failed querying SEV-ES capability during VM feature check", logger.Ctx{"err": err})
 				} else if strings.TrimSpace(string(sevES)) == "Y" {
 					features["sev-es"] = struct{}{}
+				}
+
+				// Check if SEV-SNP guests can be created (KVM_X86_SNP_VM in KVM_CAP_VM_TYPES).
+				vmTypes, err := linux.KVMCheckExtension(235)
+				if err != nil {
+					logger.Debug("Failed querying SEV-SNP capability during VM feature check", logger.Ctx{"err": err})
+				} else if vmTypes&(1<<4) != 0 {
+					features["sev-snp"] = struct{}{}
 				}
 			}
 		}
