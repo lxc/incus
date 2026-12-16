@@ -3324,6 +3324,15 @@ Override the SELinux file type used for labeling instance storage.
 
 ```
 
+```{config:option} security.sev.policy.snp instance-security
+:condition: "virtual machine"
+:defaultdesc: "`false`"
+:liveupdate: "no"
+:shortdesc: "Whether AMD SEV-SNP (SEV Secure Nested Paging) is enabled for this VM"
+:type: "bool"
+
+```
+
 ```{config:option} security.sev.session.data instance-security
 :condition: "virtual machine"
 :defaultdesc: "`true`"

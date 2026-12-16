@@ -305,6 +305,7 @@ SMTP
 Snapcraft
 snapshotted
 SNAT
+SNP
 SOA
 Solaris
 SPAs
