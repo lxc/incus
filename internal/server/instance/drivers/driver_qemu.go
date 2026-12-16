@@ -3407,10 +3407,13 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 	// for it to rebuild its boot config and to take into account the devices bootindex settings.
 	// This also means we cannot start the QEMU process with the -no-reboot flag, so we set the same reboot
 	// action below after this call.
-	err = monitor.Reset()
-	if err != nil {
-		err = fmt.Errorf("Failed resetting VM: %w", err)
-		return err
+	// SEV-ES guests can't be reset as their CPU state is already encrypted at this point.
+	if !util.IsTrue(d.expandedConfig["security.sev"]) || !util.IsTrue(d.expandedConfig["security.sev.policy.es"]) {
+		err = monitor.Reset()
+		if err != nil {
+			err = fmt.Errorf("Failed resetting VM: %w", err)
+			return err
+		}
 	}
 
 	// Set our default actions. Those can still be overridden in the event handler when Incus is running.
