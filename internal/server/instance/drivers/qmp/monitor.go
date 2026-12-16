@@ -65,6 +65,9 @@ var EventRTCChange = "RTC_CHANGE"
 // EventMigration is the event sent on migration status changes.
 var EventMigration = "MIGRATION"
 
+// EventJobStatusChange is the event sent when a job changes state.
+var EventJobStatusChange = "JOB_STATUS_CHANGE"
+
 // EventBlockWriteThreshold is the event sent when a write goes past a block node's write threshold.
 var EventBlockWriteThreshold = "BLOCK_WRITE_THRESHOLD"
 
