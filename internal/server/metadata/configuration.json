@@ -3664,6 +3664,16 @@
 						}
 					},
 					{
+						"security.sev.policy.snp": {
+							"condition": "virtual machine",
+							"defaultdesc": "`false`",
+							"liveupdate": "no",
+							"longdesc": "",
+							"shortdesc": "Whether AMD SEV-SNP (SEV Secure Nested Paging) is enabled for this VM",
+							"type": "bool"
+						}
+					},
+					{
 						"security.sev.session.data": {
 							"condition": "virtual machine",
 							"defaultdesc": "`true`",
