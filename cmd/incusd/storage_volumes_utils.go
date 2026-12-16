@@ -159,7 +159,10 @@ func storagePoolVolumeUsedByGet(s *state.State, requestProjectName string, poolN
 	// Pass false to expandDevices, as we only want to see instances directly using a volume, rather than their
 	// profiles using a volume.
 	err = storagePools.VolumeUsedByInstanceDevices(s, poolName, vol.Project, &vol.StorageVolume, false, func(inst db.InstanceArgs, p api.Project, usedByDevices []string) error {
-		volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).String())
+		for _, devName := range usedByDevices {
+			volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "instances", inst.Name).Project(inst.Project).Fragment(project.DeviceUsedByFragment(devName, "source")).String())
+		}
+
 		return nil
 	})
 	if err != nil {
@@ -168,14 +171,18 @@ func storagePoolVolumeUsedByGet(s *state.State, requestProjectName string, poolN
 
 	// Match profiles against the volume's own project, the request project may be empty or a non-storage one.
 	err = storagePools.VolumeUsedByProfileDevices(s, poolName, vol.Project, &vol.StorageVolume, func(profileID int64, profile api.Profile, p api.Project, usedByDevices []string) error {
-		volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(p.Name).String())
+		for _, devName := range usedByDevices {
+			volumeUsedBy = append(volumeUsedBy, api.NewURL().Path(version.APIVersion, "profiles", profile.Name).Project(p.Name).Fragment(project.DeviceUsedByFragment(devName, "source")).String())
+		}
+
 		return nil
 	})
 	if err != nil {
 		return []string{}, err
 	}
 
-	return volumeUsedBy, nil
+	// Return a single entry per object, keeping the fragment only for objects referencing the volume once.
+	return project.SummarizeUsedBy(volumeUsedBy), nil
 }
 
 func storagePoolVolumeBackupLoadByName(ctx context.Context, s *state.State, projectName, poolName, backupName string) (*backup.VolumeBackup, error) {
