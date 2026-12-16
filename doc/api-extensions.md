@@ -3729,3 +3729,7 @@ This is controlled by the new `ipv4.dhcp` and `ipv6.dhcp` keys, with `dns.namese
 ## `logging_loki_tenant`
 
 Adds a new `logging.NAME.target.tenant` server configuration key to set the tenant ID (`X-Scope-OrgID` header) used when sending events to a multi-tenant Loki server.
+
+## `amd_sev_snp`
+
+Adds support for AMD SEV-SNP (Secure Nested Paging) for virtual machines through the new `security.sev.policy.snp` configuration key.
