@@ -1477,6 +1477,16 @@ var InstanceConfigKeysVM = map[string]func(value string) error{
 	//  shortdesc: Whether AMD SEV-ES (SEV Encrypted State) is enabled for this VM
 	"security.sev.policy.es": validate.Optional(validate.IsBool),
 
+	// gendoc:generate(entity=instance, group=security, key=security.sev.policy.snp)
+	//
+	// ---
+	//  type: bool
+	//  defaultdesc: `false`
+	//  liveupdate: no
+	//  condition: virtual machine
+	//  shortdesc: Whether AMD SEV-SNP (SEV Secure Nested Paging) is enabled for this VM
+	"security.sev.policy.snp": validate.Optional(validate.IsBool),
+
 	// gendoc:generate(entity=instance, group=security, key=security.sev.session.dh)
 	//
 	// ---
