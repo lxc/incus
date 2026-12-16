@@ -273,6 +273,7 @@ type MigrateArgs struct {
 	StateConn             func(ctx context.Context) (io.ReadWriteCloser, error)
 	StateConnExtra        func(ctx context.Context, count int) ([]io.ReadWriteCloser, error) // Extra state connections, nil when this side can't provide them.
 	FilesystemConn        func(ctx context.Context) (io.ReadWriteCloser, error)
+	FilesystemConnExtra   func(ctx context.Context, count int) ([]io.ReadWriteCloser, error) // Extra disk transfer connections, nil when this side can't provide them.
 	Snapshots             bool
 	Live                  bool
 	Disconnect            func()
