@@ -130,6 +130,7 @@ func NewSB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 	// Set up monitor for the tables we use.
 	monitorCookie, err := ovn.Monitor(ctx, ovn.NewMonitor(
 		ovsdbClient.WithTable(&ovnSB.Chassis{}),
+		ovsdbClient.WithTable(&ovnSB.DatapathBinding{}),
 		ovsdbClient.WithTable(&ovnSB.PortBinding{}),
 		ovsdbClient.WithTable(&ovnSB.ServiceMonitor{}),
 	))

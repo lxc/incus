@@ -603,14 +603,20 @@ func shrinkFileSystem(fsType string, devPath string, vol Volume, byteSize int64,
 			return nil
 		}, true, nil)
 	case "btrfs":
-		return vol.MountTask(func(mountPath string, op *operations.Operation) error {
-			_, err := subprocess.RunCommand("btrfs", "filesystem", "resize", strSize, mountPath)
-			if err != nil {
-				return err
-			}
+		err := vol.driver.MountVolume(vol, nil)
+		if err != nil {
+			return err
+		}
 
-			return nil
-		}, nil)
+		_, taskErr := subprocess.RunCommand("btrfs", "filesystem", "resize", strSize, vol.MountPath())
+
+		// Keep the block device as the caller resizes it next.
+		_, err = vol.driver.UnmountVolume(vol, true, nil)
+		if taskErr != nil {
+			return taskErr
+		}
+
+		return err
 	}
 
 	return fmt.Errorf("Unrecognised filesystem type %q", fsType)
