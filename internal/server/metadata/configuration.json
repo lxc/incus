@@ -7110,6 +7110,14 @@
 						}
 					},
 					{
+						"logging.NAME.target.tenant": {
+							"longdesc": "The tenant ID is sent to the Loki server through the `X-Scope-OrgID` header.",
+							"scope": "global",
+							"shortdesc": "Tenant ID to use for Loki events",
+							"type": "string"
+						}
+					},
+					{
 						"logging.NAME.target.type": {
 							"longdesc": "",
 							"scope": "global",
