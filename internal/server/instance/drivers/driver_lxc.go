@@ -9957,6 +9957,7 @@ func (d *lxc) getFSStats() (*metrics.MetricSet, error) {
 		}
 
 		var statfs *unix.Statfs_t
+		var usage *storagePools.VolumeUsage
 		labels := make(map[string]string)
 		realDev := ""
 
@@ -9992,7 +9993,21 @@ func (d *lxc) getFSStats() (*metrics.MetricSet, error) {
 
 			// Check if we have actual mount-specific information.
 			if statfs.Type == poolStatfs.Type && statfs.Blocks == poolStatfs.Blocks && statfs.Bfree == poolStatfs.Bfree && statfs.Bavail == poolStatfs.Bavail {
-				continue
+				// Fallback to the volume quota and usage.
+				pool, err := storagePools.LoadByName(d.state, dev["pool"])
+				if err != nil {
+					continue
+				}
+
+				if dev["source"] != "" {
+					usage, err = pool.GetCustomVolumeUsage(d.project.Name, dev["source"])
+				} else {
+					usage, err = pool.GetInstanceUsage(d)
+				}
+
+				if err != nil || usage.Total <= 0 || usage.Used < 0 {
+					continue
+				}
 			}
 
 			// Check if mountPath is in mountMap
@@ -10010,6 +10025,16 @@ func (d *lxc) getFSStats() (*metrics.MetricSet, error) {
 
 			if !isMounted {
 				realDev = dev["source"]
+			}
+
+			// Volumes without their own mount are on the pool's device.
+			if usage != nil {
+				for mountDev, mountInfo := range mountMap {
+					if mountInfo.Mountpoint == internalUtil.VarPath("storage-pools", dev["pool"]) {
+						realDev = mountDev
+						break
+					}
+				}
 			}
 		} else {
 			// Skip special disks.
@@ -10075,9 +10100,19 @@ func (d *lxc) getFSStats() (*metrics.MetricSet, error) {
 
 		// Add sample
 		statfsBsize := uint64(statfs.Bsize)
-		out.AddSamples(metrics.FilesystemSizeBytes, metrics.Sample{Value: float64(statfs.Blocks * statfsBsize), Labels: labels})
-		out.AddSamples(metrics.FilesystemAvailBytes, metrics.Sample{Value: float64(statfs.Bavail * statfsBsize), Labels: labels})
-		out.AddSamples(metrics.FilesystemFreeBytes, metrics.Sample{Value: float64(statfs.Bfree * statfsBsize), Labels: labels})
+		size := float64(statfs.Blocks * statfsBsize)
+		avail := float64(statfs.Bavail * statfsBsize)
+		free := float64(statfs.Bfree * statfsBsize)
+
+		if usage != nil {
+			size = float64(usage.Total)
+			free = float64(max(usage.Total-usage.Used, 0))
+			avail = free
+		}
+
+		out.AddSamples(metrics.FilesystemSizeBytes, metrics.Sample{Value: size, Labels: labels})
+		out.AddSamples(metrics.FilesystemAvailBytes, metrics.Sample{Value: avail, Labels: labels})
+		out.AddSamples(metrics.FilesystemFreeBytes, metrics.Sample{Value: free, Labels: labels})
 	}
 
 	return out, nil
