@@ -3407,10 +3407,13 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 	// for it to rebuild its boot config and to take into account the devices bootindex settings.
 	// This also means we cannot start the QEMU process with the -no-reboot flag, so we set the same reboot
 	// action below after this call.
-	err = monitor.Reset()
-	if err != nil {
-		err = fmt.Errorf("Failed resetting VM: %w", err)
-		return err
+	// SEV-ES guests can't be reset as their CPU state is already encrypted at this point.
+	if !util.IsTrue(d.expandedConfig["security.sev"]) || !util.IsTrue(d.expandedConfig["security.sev.policy.es"]) {
+		err = monitor.Reset()
+		if err != nil {
+			err = fmt.Errorf("Failed resetting VM: %w", err)
+			return err
+		}
 	}
 
 	// Set our default actions. Those can still be overridden in the event handler when Incus is running.
@@ -3418,6 +3421,11 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		"shutdown": "poweroff",
 		"reboot":   "reset",
 		"panic":    "exit-failure",
+	}
+
+	// Guests with encrypted CPU state can't be reset, have them go through a full restart instead.
+	if d.sevEncryptedState() {
+		actions["reboot"] = "shutdown"
 	}
 
 	err = monitor.SetAction(actions)
@@ -3562,6 +3570,31 @@ func (d *qemu) setupSEV(fdFiles *[]*os.File) (*qemuSevOpts, error) {
 	cbitpos := sevCapabilities.CBitPos
 	reducedPhysBits := sevCapabilities.ReducedPhysBits
 
+	sevOpts := &qemuSevOpts{}
+	sevOpts.cbitpos = cbitpos
+	sevOpts.reducedPhysBits = reducedPhysBits
+
+	if util.IsTrue(d.expandedConfig["security.sev.policy.snp"]) {
+		_, sevSNP := info.Features["sev-snp"]
+		if !sevSNP {
+			return nil, errors.New("AMD SEV-SNP is not supported by the host")
+		}
+
+		if util.IsTrue(d.expandedConfig["security.sev.policy.es"]) {
+			return nil, errors.New("AMD SEV-SNP can't be combined with the SEV-ES policy")
+		}
+
+		if d.expandedConfig["security.sev.session.dh"] != "" || d.expandedConfig["security.sev.session.data"] != "" {
+			return nil, errors.New("AMD SEV-SNP doesn't support session keys")
+		}
+
+		// Allow SMT and set the mandatory reserved bit.
+		sevOpts.snp = true
+		sevOpts.policy = "0x30000"
+
+		return sevOpts, nil
+	}
+
 	// Write user's dh-cert and session-data to file descriptors.
 	var dhCertFD, sessionDataFD int
 	if d.expandedConfig["security.sev.session.dh"] != "" {
@@ -3602,9 +3635,6 @@ func (d *qemu) setupSEV(fdFiles *[]*os.File) (*qemuSevOpts, error) {
 		sessionDataFD = d.addFileDescriptor(fdFiles, sessionData)
 	}
 
-	sevOpts := &qemuSevOpts{}
-	sevOpts.cbitpos = cbitpos
-	sevOpts.reducedPhysBits = reducedPhysBits
 	if dhCertFD > 0 && sessionDataFD > 0 {
 		sevOpts.dhCertFD = fmt.Sprintf("/proc/self/fd/%d", dhCertFD)
 		sevOpts.sessionDataFD = fmt.Sprintf("/proc/self/fd/%d", sessionDataFD)
@@ -5820,7 +5850,15 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 			roPath: firmware.Code,
 		}
 
-		if firmware.Vars != "" {
+		if firmware.Vars == "" {
+			// Unified firmware images (e.g. AMD SEV) are loaded as a ROM.
+			for i := range conf {
+				if conf[i].Name == "machine" {
+					conf[i].Entries["firmware"] = firmware.Code
+					break
+				}
+			}
+		} else {
 			// Open the UEFI NVRAM file and pass it via file descriptor to QEMU.
 			// This is so the QEMU process can still read/write the file after it has dropped its user privs.
 			nvRAMPath, err := d.nvramRunPath()
@@ -5837,9 +5875,9 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 
 				driveFirmwareOpts.nvramFDs = append(driveFirmwareOpts.nvramFDs, d.addFileDescriptor(fdFiles, nvRAMFile))
 			}
-		}
 
-		conf = append(conf, qemuDriveFirmware(&driveFirmwareOpts)...)
+			conf = append(conf, qemuDriveFirmware(&driveFirmwareOpts)...)
+		}
 	}
 
 	// QMP socket. Reference it through a short /proc/self/fd path to handle
@@ -9371,6 +9409,10 @@ func (d *qemu) Update(args db.InstanceArgs, userRequested bool) error {
 
 		// Check only keys that support live update have changed.
 		for _, key := range changedConfig {
+			if key == "limits.cpu" && d.sevEncryptedState() {
+				return errors.New("CPU hotplug isn't supported with AMD SEV-ES or SEV-SNP")
+			}
+
 			if !isLiveUpdatable(key) {
 				return fmt.Errorf("Key %q cannot be updated when VM is running", key)
 			}
@@ -9673,6 +9715,10 @@ func (d *qemu) updateMemoryLimit(newLimit string) error {
 	if curSizeMB == newSizeMB {
 		return nil
 	} else if baseSizeMB < newSizeMB {
+		if util.IsTrue(d.expandedConfig["security.sev"]) && util.IsTrue(d.expandedConfig["security.sev.policy.snp"]) {
+			return errors.New("Memory hotplug isn't supported with AMD SEV-SNP")
+		}
+
 		if util.IsFalse(d.expandedConfig["limits.memory.hotplug"]) || slices.Contains([]osinfo.OSType{osinfo.FreeBSD, osinfo.NetBSD}, d.GuestOS()) {
 			return fmt.Errorf("Memory hotplug feature is disabled")
 		}
@@ -14386,25 +14432,26 @@ func (d *qemu) checkFeatures(hostArch int, qemuPath string) (map[string]any, err
 			features["sme"] = struct{}{} // codespell:ignore sme
 		}
 
-		// Check if SEV/SEV-ES are enabled
-		sev, err := os.ReadFile("/sys/module/kvm_amd/parameters/sev")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		} else if strings.TrimSpace(string(sev)) == "Y" {
-			// Host supports SEV, check if QEMU supports it as well.
+		// Check which SEV guest types can be created (KVM_CAP_VM_TYPES).
+		vmTypes, err := linux.KVMCheckExtension(235)
+		if err != nil {
+			logger.Debug("Failed querying SEV support during VM feature check", logger.Ctx{"err": err})
+		} else if vmTypes&(1<<2) != 0 {
+			// Host supports SEV (KVM_X86_SEV_VM), check if QEMU supports it as well.
 			capabilities, err := monitor.SEVCapabilities()
 			if err != nil {
 				logger.Debug("Failed querying SEV capability during VM feature check", logger.Ctx{"err": err})
 			} else {
 				features["sev"] = capabilities
 
-				// If SEV is enabled on host and supported by QEMU,
-				// check if the SEV-ES extension is enabled.
-				sevES, err := os.ReadFile("/sys/module/kvm_amd/parameters/sev_es")
-				if err != nil {
-					logger.Debug("Failed querying SEV-ES capability during VM feature check", logger.Ctx{"err": err})
-				} else if strings.TrimSpace(string(sevES)) == "Y" {
+				// Check for SEV-ES (KVM_X86_SEV_ES_VM).
+				if vmTypes&(1<<3) != 0 {
 					features["sev-es"] = struct{}{}
+				}
+
+				// Check for SEV-SNP (KVM_X86_SNP_VM).
+				if vmTypes&(1<<4) != 0 {
+					features["sev-snp"] = struct{}{}
 				}
 			}
 		}
@@ -14897,7 +14944,21 @@ func (d *qemu) resetSupportThreadsAffinity(monitor *qmp.Monitor, pid int) error 
 	return nil
 }
 
+// sevEncryptedState returns whether the CPU state of the VM is encrypted (AMD SEV-ES or SEV-SNP).
+func (d *qemu) sevEncryptedState() bool {
+	if !util.IsTrue(d.expandedConfig["security.sev"]) {
+		return false
+	}
+
+	return util.IsTrue(d.expandedConfig["security.sev.policy.es"]) || util.IsTrue(d.expandedConfig["security.sev.policy.snp"])
+}
+
 func (d *qemu) architectureSupportsCPUHotplug() bool {
+	// CPUs can't be added once the CPU state is encrypted.
+	if d.sevEncryptedState() {
+		return false
+	}
+
 	// Check supported features.
 	info := DriverStatuses()[instancetype.VM].Info
 	_, found := info.Features["cpu_hotplug"]

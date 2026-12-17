@@ -619,6 +619,7 @@ var APIExtensions = []string{
 	"authorization_view_sensitive",
 	"network_type_routed",
 	"logging_loki_tenant",
+	"amd_sev_snp",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
