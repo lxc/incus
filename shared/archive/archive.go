@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
@@ -23,6 +24,13 @@ import (
 
 // RunWrapper is an optional function that's used to wrap rsync, useful for confinement like AppArmor.
 var RunWrapper func(cmd *exec.Cmd, output string, allowedCmds []string) (func(), error)
+
+// unsquashfsXattrsInclude returns whether unsquashfs supports filtering xattrs (4.6 and later).
+var unsquashfsXattrsInclude = sync.OnceValue(func() bool {
+	out, _ := exec.Command("unsquashfs", "-help-all").CombinedOutput()
+
+	return bytes.Contains(out, []byte("-xattrs-include"))
+})
 
 // maxErrorOutput is how much of a command's error output is kept, the archive controls how much there is.
 const maxErrorOutput = 1024 * 1024
@@ -259,6 +267,9 @@ func Unpack(file string, path string, blockBackend bool, maxMemory int64, tracke
 		if linux.IsNFS(path) {
 			logger.Warn("Unpack: destination path is NFS, disabling non-user xatttr unpacking", logger.Ctx{"file": file, "command": command, "extension": extension, "path": path, "args": args})
 
+			args = append(args, "-user-xattrs")
+		} else if !unsquashfsXattrsInclude() {
+			// Older versions can't filter xattrs, so file capabilities are lost.
 			args = append(args, "-user-xattrs")
 		} else {
 			// Only extract xattrs that the AppArmor profile lets unsquashfs set.
