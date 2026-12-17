@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-17 17:01-0500\n"
+"POT-Creation-Date: 2026-12-17 19:03-0500\n"
 "PO-Revision-Date: 2026-11-24 19:14+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/incus/cli/sv/>\n"
@@ -106,7 +106,7 @@ msgstr ""
 "### config:\n"
 "###   size: \"61203283968\""
 
-#: cmd/incus/low_level.go:454
+#: cmd/incus/low_level.go:455
 #, fuzzy
 msgid ""
 "### This is a YAML representation of the UEFI variable.\n"
@@ -637,9 +637,9 @@ msgstr ""
 msgid "%d (id: %d, online: %v, NUMA node: %v)"
 msgstr "%d (id: %d, online: %v, NUMA-nod: %v)"
 
-#: cmd/incus/file.go:360 cmd/incus/file.go:980
+#: cmd/incus/file.go:360 cmd/incus/file.go:986
 #: cmd/incus/storage_volume_file.go:342 cmd/incus/storage_volume_file.go:1106
-#: cmd/incus/utils_sftp.go:517
+#: cmd/incus/utils_sftp.go:549
 #, c-format
 msgid "%d%% (%s/s)"
 msgstr ""
@@ -669,9 +669,9 @@ msgstr "%s (%d fler)"
 msgid "%s (%s) (%d available)"
 msgstr "%s (%s) (%d tillgänglig)"
 
-#: cmd/incus/file.go:720 cmd/incus/file.go:982
+#: cmd/incus/file.go:726 cmd/incus/file.go:988
 #: cmd/incus/storage_volume_file.go:868 cmd/incus/storage_volume_file.go:1108
-#: cmd/incus/utils_sftp.go:361
+#: cmd/incus/utils_sftp.go:393
 #, fuzzy, c-format
 msgid "%s (%s/s)"
 msgstr "MAD: %s (%s)"
@@ -686,8 +686,8 @@ msgstr "%s (backend=%q, källa=%q)"
 msgid "%s from %s"
 msgstr "Drar ner %s från %s: %%s"
 
-#: cmd/incus/file.go:856 cmd/incus/storage_volume_file.go:994
-#: cmd/incus/utils_copy.go:108 cmd/incus/utils_sftp.go:597
+#: cmd/incus/file.go:862 cmd/incus/storage_volume_file.go:994
+#: cmd/incus/utils_copy.go:108 cmd/incus/utils_sftp.go:629
 #, c-format
 msgid "%s is not a directory"
 msgstr "%s är inte en katalog"
@@ -707,12 +707,12 @@ msgstr "Alias: %s"
 msgid "%s; did you forget a space in %s?\n"
 msgstr ""
 
-#: cmd/incus/utils_sftp.go:451
+#: cmd/incus/utils_sftp.go:483
 #, c-format
 msgid "'%s' isn't a supported file type"
 msgstr "'%s' är inte en filtyp som stöds"
 
-#: cmd/incus/low_level.go:711
+#: cmd/incus/low_level.go:712
 msgid "(binary data)"
 msgstr "(binär data)"
 
@@ -721,17 +721,17 @@ msgstr "(binär data)"
 msgid "(default layout: %s)"
 msgstr ""
 
-#: cmd/incus/low_level.go:716
+#: cmd/incus/low_level.go:717
 #, c-format
 msgid "(error: %w)"
 msgstr "(fel: %w)"
 
-#: cmd/incus/low_level.go:703
+#: cmd/incus/low_level.go:704
 msgid "(no timestamp)"
 msgstr "(ingen tidsstämpel)"
 
-#: cmd/incus/low_level.go:1573 cmd/incus/low_level.go:1581
-#: cmd/incus/low_level.go:1601 cmd/incus/low_level.go:1609
+#: cmd/incus/low_level.go:1574 cmd/incus/low_level.go:1582
+#: cmd/incus/low_level.go:1602 cmd/incus/low_level.go:1610
 #, fuzzy
 msgid "(not a certificate)"
 msgstr "Ogiltigt certifikat"
@@ -772,12 +772,12 @@ msgstr "- Port %d (%s)"
 msgid "--all cannot be used together with other arguments"
 msgstr "--all kan inte användas tillsammans med andra argument"
 
-#: cmd/incus/low_level.go:843 cmd/incus/low_level.go:867
+#: cmd/incus/low_level.go:844 cmd/incus/low_level.go:868
 #, fuzzy, c-format
 msgid "--attributes cannot be used with --format=%s"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
 
-#: cmd/incus/low_level.go:1179
+#: cmd/incus/low_level.go:1180
 #, fuzzy
 msgid "--bundle cannot be used with --type"
 msgstr "--target kan inte användas med instanser"
@@ -839,7 +839,7 @@ msgstr "--target kan inte användas med instanser"
 msgid "--override-boot only works with a single instance"
 msgstr "--console fungerar endast med en enda instans"
 
-#: cmd/incus/low_level.go:1713
+#: cmd/incus/low_level.go:1714
 msgid "--owner and --type require --all to be set"
 msgstr ""
 
@@ -877,17 +877,17 @@ msgstr "--target kan endast användas med kluster"
 msgid "--target cannot be used with instances"
 msgstr "--target kan inte användas med instanser"
 
-#: cmd/incus/low_level.go:871
+#: cmd/incus/low_level.go:872
 #, fuzzy, c-format
 msgid "--timestamp cannot be used with --format=%s"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
 
-#: cmd/incus/remote.go:562 cmd/incus/remote.go:926
+#: cmd/incus/remote.go:570 cmd/incus/remote.go:934
 #, fuzzy
 msgid "--tls-cert and --tls-key must be used together"
 msgstr "Målsökvägen och flaggan --listen kan inte användas tillsammans"
 
-#: cmd/incus/remote.go:558
+#: cmd/incus/remote.go:566
 #, fuzzy
 msgid "--tls-p12 can't be used with --tls-cert or --tls-key"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
@@ -897,16 +897,16 @@ msgstr "--no-profiles kan inte användas tillsammans med --refresh"
 msgid "=> Query %d:"
 msgstr "=> Fråga %d:"
 
-#: cmd/incus/low_level.go:1286
+#: cmd/incus/low_level.go:1287
 msgid ""
 "A PK certificate is already enrolled; remove it first to enroll a new one"
 msgstr ""
 
-#: cmd/incus/remote.go:938
+#: cmd/incus/remote.go:946
 msgid "A client certificate is already present"
 msgstr "Ett klientcertifikat finns redan"
 
-#: cmd/incus/file.go:905 cmd/incus/storage_volume_file.go:1032
+#: cmd/incus/file.go:911 cmd/incus/storage_volume_file.go:1032
 msgid ""
 "A target file name must be specified when pushing from stdin; the target is "
 "a directory"
@@ -951,11 +951,11 @@ msgstr "APP"
 msgid "ARCHITECTURE"
 msgstr "ARKITEKTUR"
 
-#: cmd/incus/low_level.go:658
+#: cmd/incus/low_level.go:659
 msgid "ATTRIBUTES"
 msgstr "ATTRIBUTE"
 
-#: cmd/incus/remote.go:1290
+#: cmd/incus/remote.go:1298
 msgid "AUTH TYPE"
 msgstr "AUTENTISERINGSTYP"
 
@@ -976,7 +976,7 @@ msgstr "Åtkomstnyckel: %s"
 msgid "Access the expanded configuration"
 msgstr "Öppna den utökade konfigurationen"
 
-#: cmd/incus/utils_sftp.go:759
+#: cmd/incus/utils_sftp.go:791
 #, fuzzy, c-format
 msgid "Accessed: %s"
 msgstr "Åtkomstnyckel: %s"
@@ -994,7 +994,7 @@ msgstr "Åtgärden"
 msgid "Action %q isn't supported by this tool"
 msgstr "Åtgärden %q stöds inte av detta verktyg"
 
-#: cmd/incus/low_level.go:1127 cmd/incus/low_level.go:1128
+#: cmd/incus/low_level.go:1128 cmd/incus/low_level.go:1129
 msgid "Add Secure Boot signatures"
 msgstr ""
 
@@ -1165,7 +1165,7 @@ msgstr "Adress: %v"
 msgid "Addresses"
 msgstr "Addres: %s"
 
-#: cmd/incus/remote.go:451
+#: cmd/incus/remote.go:459
 msgid "Addresses cannot be empty"
 msgstr "Adresser kan inte vara tomma"
 
@@ -1254,13 +1254,13 @@ msgstr ""
 msgid "Alternative certificate name"
 msgstr "Alternativt certifikatnamn"
 
-#: cmd/incus/file.go:124 cmd/incus/file.go:564 cmd/incus/file.go:809
+#: cmd/incus/file.go:124 cmd/incus/file.go:564 cmd/incus/file.go:815
 #: cmd/incus/storage_volume_file.go:120 cmd/incus/storage_volume_file.go:743
 #: cmd/incus/storage_volume_file.go:946
 msgid "Always follow symbolic links in source path"
 msgstr "Följ alltid symboliska länkar i källsökvägen"
 
-#: cmd/incus/file.go:1221
+#: cmd/incus/file.go:1227
 #, c-format
 msgid "An instance path is required for %s"
 msgstr "En instanssökväg krävs för %s"
@@ -1349,16 +1349,16 @@ msgid ""
 "choice)"
 msgstr ""
 
-#: cmd/incus/low_level.go:658
+#: cmd/incus/low_level.go:659
 msgid "Attributes"
 msgstr ""
 
-#: cmd/incus/remote.go:1290
+#: cmd/incus/remote.go:1298
 #, fuzzy
 msgid "Authentication type"
 msgstr "Automatisk förhandling: %v"
 
-#: cmd/incus/remote.go:810
+#: cmd/incus/remote.go:818
 #, c-format
 msgid "Authentication type '%s' not supported by server"
 msgstr "Autentiseringstyp '%s' stöds inte av servern"
@@ -1498,7 +1498,7 @@ msgstr "Brygga:"
 msgid "Bucket description"
 msgstr "Beskrivning av bucket"
 
-#: cmd/incus/low_level.go:812
+#: cmd/incus/low_level.go:813
 msgid "Bulk NVRAM variable update is only supported for non-binary formats"
 msgstr ""
 
@@ -1597,7 +1597,7 @@ msgstr "Kan inte läsa från miljöfil: %w"
 msgid "Can't read from stdin: %w"
 msgstr "Kan inte läsa från stdin: %w"
 
-#: cmd/incus/remote.go:1611
+#: cmd/incus/remote.go:1619
 msgid "Can't remove the default remote"
 msgstr "Kan inte ta bort standardfjärrkontrollen"
 
@@ -1653,7 +1653,7 @@ msgstr "Kan inte använda både --no-expiry och --expiry"
 msgid "Cancelable"
 msgstr ""
 
-#: cmd/incus/low_level.go:1063
+#: cmd/incus/low_level.go:1064
 msgid "Cannot add signature without --bundle"
 msgstr ""
 
@@ -1667,7 +1667,7 @@ msgstr "Starta instansen"
 msgid "Cannot copy within the same volume %s"
 msgstr "Kopiering av lagringsvolymen: %s"
 
-#: cmd/incus/remote.go:629
+#: cmd/incus/remote.go:637
 msgid "Cannot mix HTTPS and Unix URLs"
 msgstr "Kan inte blanda HTTPS- och Unix-URL:er"
 
@@ -1707,7 +1707,7 @@ msgstr "Kan inte ställa in --volume-only när du kopierar en ögonblicksbild"
 msgid "Cannot set key: %s"
 msgstr "Kan inte ställa in nyckel: %s"
 
-#: cmd/incus/low_level.go:1059 cmd/incus/low_level.go:1186
+#: cmd/incus/low_level.go:1060 cmd/incus/low_level.go:1187
 msgid "Cannot store a signature in PK, KEK or dbt"
 msgstr ""
 
@@ -1730,7 +1730,7 @@ msgstr "Certifikatstoken för %s borttaget"
 msgid "Certificate description"
 msgstr "Certifikatbeskrivning"
 
-#: cmd/incus/remote.go:395
+#: cmd/incus/remote.go:400
 #, c-format
 msgid ""
 "Certificate fingerprint mismatch between certificate token and server %q"
@@ -1746,7 +1746,7 @@ msgstr ""
 "Certifikatets fingeravtryck stämmer inte överens mellan anslutningstoken och "
 "klustermedlem %q"
 
-#: cmd/incus/remote.go:707
+#: cmd/incus/remote.go:715
 #, c-format
 msgid "Certificate fingerprint: %s"
 msgstr "Certifikatets fingeravtryck: %s"
@@ -1775,7 +1775,7 @@ msgstr "Välj %s:"
 msgid "Client %s certificate add token:"
 msgstr "Klient %s certifikat lägg till token:"
 
-#: cmd/incus/remote.go:867
+#: cmd/incus/remote.go:875
 msgid "Client certificate now trusted by server:"
 msgstr "Klientcertifikatet är nu betrott av servern:"
 
@@ -2001,7 +2001,7 @@ msgstr "Ansluter till daemon (försök %d)"
 msgid "Connection to the instance failed: %v"
 msgstr "Anslutningen till instansen misslyckades: %v"
 
-#: cmd/incus/low_level.go:1131
+#: cmd/incus/low_level.go:1132
 msgid ""
 "Consider the input as a certificate and signature bundle instead of a "
 "certificate chain"
@@ -2142,7 +2142,7 @@ msgstr "Kärna %d"
 msgid "Cores:"
 msgstr "Kärnor:"
 
-#: cmd/incus/remote.go:743
+#: cmd/incus/remote.go:751
 #, c-format
 msgid "Could not close server cert file %q: %w"
 msgstr "Kunde inte stänga servercertifikatfilen %q: %w"
@@ -2152,7 +2152,7 @@ msgstr "Kunde inte stänga servercertifikatfilen %q: %w"
 msgid "Could not create client cert dir"
 msgstr "Kunde inte skapa servercertifikatskatalog"
 
-#: cmd/incus/remote.go:401 cmd/incus/remote.go:727
+#: cmd/incus/remote.go:407 cmd/incus/remote.go:735
 msgid "Could not create server cert dir"
 msgstr "Kunde inte skapa servercertifikatskatalog"
 
@@ -2182,7 +2182,7 @@ msgid "Could not write new remote certificate for remote '%s' with error: %v"
 msgstr ""
 "Det gick inte att skriva ett nytt fjärrcertifikat för fjärr '%s' med fel: %v"
 
-#: cmd/incus/remote.go:738
+#: cmd/incus/remote.go:746
 #, c-format
 msgid "Could not write server cert file %q: %w"
 msgstr "Kunde inte skriva servercertifikatfilen %q: %w"
@@ -2243,7 +2243,7 @@ msgid "Create and start instances from images"
 msgstr "Skapa och starta instanser från bilder"
 
 #: cmd/incus/file.go:119 cmd/incus/file.go:233 cmd/incus/file.go:559
-#: cmd/incus/file.go:801 cmd/incus/storage_volume_file.go:115
+#: cmd/incus/file.go:807 cmd/incus/storage_volume_file.go:115
 #: cmd/incus/storage_volume_file.go:218 cmd/incus/storage_volume_file.go:738
 #: cmd/incus/storage_volume_file.go:938
 msgid "Create any directories necessary"
@@ -2375,7 +2375,7 @@ msgstr "Skapad: %s"
 msgid "Creating %s"
 msgstr "Skapa %s"
 
-#: cmd/incus/utils_sftp.go:625
+#: cmd/incus/utils_sftp.go:657
 #, fuzzy, c-format
 msgid "Creating %s (%s)"
 msgstr "Skapar %s: %%s"
@@ -2427,7 +2427,7 @@ msgid ""
 "Custom columns can be defined with “properties:<key>”, e.g. “properties:os”."
 msgstr ""
 
-#: cmd/incus/utils_sftp.go:549
+#: cmd/incus/utils_sftp.go:581
 #, c-format
 msgid "Cyclic symbolic link %q"
 msgstr ""
@@ -2755,7 +2755,7 @@ msgstr "Katalogimport är inte tillgängligt på denna plattform"
 msgid "Directory to run the command in (default /root)"
 msgstr "Katalog där kommandot ska köras (standard /root)"
 
-#: cmd/incus/file.go:1169 cmd/incus/storage_volume_file.go:565
+#: cmd/incus/file.go:1175 cmd/incus/storage_volume_file.go:565
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "Inaktivera autentisering vid användning av SSH SFTP-lyssnare"
 
@@ -2847,7 +2847,7 @@ msgstr "Kräv inte användarens bekräftelse för att använda --force"
 msgid "Don't show progress information"
 msgstr "Visa inte information om framsteg"
 
-#: cmd/incus/low_level.go:1134
+#: cmd/incus/low_level.go:1135
 msgid ""
 "Don’t import the file as a certificate but rather compute and import its "
 "digest (sha256|sha384|sha512)"
@@ -2931,7 +2931,7 @@ msgstr "Redigera filer i lagringsvolymer"
 msgid "Edit image properties"
 msgstr "Redigera avbildsegenskaper"
 
-#: cmd/incus/low_level.go:436 cmd/incus/low_level.go:437
+#: cmd/incus/low_level.go:437 cmd/incus/low_level.go:438
 #, fuzzy
 msgid "Edit instance UEFI variables"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
@@ -3067,7 +3067,7 @@ msgstr ""
 "ett värde\n"
 "  för adressen om det ännu inte har angetts."
 
-#: cmd/incus/remote.go:907
+#: cmd/incus/remote.go:915
 msgid "Encrypt the private key with a password"
 msgstr ""
 
@@ -3167,7 +3167,7 @@ msgstr "Fel vid borttagning av egenskap: %v"
 msgid "Error updating template file: %s"
 msgstr "Fel vid uppdatering av mallfil: %s"
 
-#: cmd/incus/main.go:450
+#: cmd/incus/main.go:453
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Fel vid exekvering av aliasutvidgning: %s\n"
@@ -3343,12 +3343,12 @@ msgstr ""
 "Utgångsdatum för den nya ögonblicksbilden (antingen ett tidsintervall som "
 "`1d 3H` eller ett datum i formatet `2006/01/02 15:04 MST`)"
 
-#: cmd/incus/low_level.go:1308 cmd/incus/low_level.go:1309
+#: cmd/incus/low_level.go:1309 cmd/incus/low_level.go:1310
 #, fuzzy
 msgid "Export Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
 
-#: cmd/incus/low_level.go:215
+#: cmd/incus/low_level.go:216
 msgid "Export a virtual machine's memory state"
 msgstr "Exportera en virtuell maskins minnestillstånd"
 
@@ -3390,7 +3390,7 @@ msgstr "Exportera lagringsbehållare"
 msgid "Export storage buckets as tarball."
 msgstr "Exportera lagringsbuckets som tarball."
 
-#: cmd/incus/low_level.go:216
+#: cmd/incus/low_level.go:217
 msgid ""
 "Export the current memory state of a running virtual machine into a dump "
 "file.\n"
@@ -3443,8 +3443,8 @@ msgstr "FILNAMN"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/config_trust.go:381
 #: cmd/incus/image.go:1075 cmd/incus/image.go:1076 cmd/incus/image_alias.go:184
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1520
-#: cmd/incus/low_level.go:1521
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1521
+#: cmd/incus/low_level.go:1522
 msgid "FINGERPRINT"
 msgstr "FINGERAVTRYCK"
 
@@ -3476,7 +3476,7 @@ msgstr "Misslyckades med att kontrollera att instansen %s finns: %w"
 msgid "Failed connecting to instance SFTP for client %q: %v"
 msgstr "Misslyckades med att ansluta till instans SFTP för klient %q: %v"
 
-#: cmd/incus/file.go:1239
+#: cmd/incus/file.go:1245
 #, c-format
 msgid "Failed connecting to instance SFTP: %w"
 msgstr "Det gick inte att ansluta till instansen SFTP: %w"
@@ -3583,7 +3583,7 @@ msgstr "Misslyckad analys av valideringssvar: %w"
 msgid "Failed pushing %s to %s in %s: %w"
 msgstr "Misslyckades med att kontrollera att instansen %s finns: %w"
 
-#: cmd/incus/low_level.go:1169 cmd/incus/low_level.go:1463
+#: cmd/incus/low_level.go:1170 cmd/incus/low_level.go:1464
 #, fuzzy, c-format
 msgid "Failed reading input file: %w"
 msgstr "Det gick inte att läsa från filen: %w"
@@ -3623,7 +3623,7 @@ msgstr "Startkommandot misslyckades: %w"
 msgid "Failed starting sshfs: %w"
 msgstr "Misslyckades med att starta sshfs: %w"
 
-#: cmd/incus/low_level.go:330 cmd/incus/port_forward.go:128
+#: cmd/incus/low_level.go:331 cmd/incus/port_forward.go:128
 #: cmd/incus/storage_volume.go:2675 cmd/incus/utils.go:643
 #, c-format
 msgid "Failed to accept incoming connection: %w"
@@ -3654,7 +3654,7 @@ msgstr "Det gick inte att kontrollera om daemonen är redo (försök %d): %v"
 msgid "Failed to close export file: %w"
 msgstr "Det gick inte att stänga exportfilen: %w"
 
-#: cmd/incus/remote.go:418
+#: cmd/incus/remote.go:422
 #, c-format
 msgid "Failed to close server cert file %q: %w"
 msgstr "Det gick inte att stänga servercertifikatfilen %q: %w"
@@ -3679,7 +3679,7 @@ msgstr "Det gick inte att ansluta till lokal daemon: %w"
 msgid "Failed to connect to target cluster node %q: %w"
 msgstr "Det gick inte att ansluta till målklusterknutpunkten %q: %w"
 
-#: cmd/incus/remote.go:408
+#: cmd/incus/remote.go:412
 #, c-format
 msgid "Failed to create %q: %w"
 msgstr "Det gick inte att skapa %q: %w"
@@ -3699,7 +3699,7 @@ msgstr "Det gick inte att skapa säkerhetskopia: %v"
 msgid "Failed to create bitmap: %w"
 msgstr "Det gick inte att skapa säkerhetskopia: %v"
 
-#: cmd/incus/remote.go:433
+#: cmd/incus/remote.go:436
 #, c-format
 msgid "Failed to create certificate: %w"
 msgstr "Det gick inte att skapa certifikatet: %w"
@@ -3736,12 +3736,12 @@ msgstr ""
 msgid "Failed to delete pre-copy snapshot %q of instance %q: %s"
 msgstr "Det gick inte att uppdatera målinstansen '%s': %v"
 
-#: cmd/incus/low_level.go:881 cmd/incus/low_level.go:964
+#: cmd/incus/low_level.go:882 cmd/incus/low_level.go:965
 #, fuzzy, c-format
 msgid "Failed to delete variable %s:%s: %w"
 msgstr "Det gick inte att analysera servrarna: %w"
 
-#: cmd/incus/low_level.go:248
+#: cmd/incus/low_level.go:249
 #, c-format
 msgid "Failed to dump instance memory: %w"
 msgstr "Misslyckades med att dumpa instansminnet: %w"
@@ -3756,7 +3756,7 @@ msgstr "Det gick inte att hämta säkerhetskopian av lagringsbucket: %w"
 msgid "Failed to fetch storage volume backup file: %w"
 msgstr "Det gick inte att hämta säkerhetskopian av lagringsvolymen: %w"
 
-#: cmd/incus/remote.go:440
+#: cmd/incus/remote.go:448
 #, c-format
 msgid "Failed to find project: %w"
 msgstr "Projektet kunde inte hittas: %w"
@@ -3766,12 +3766,12 @@ msgstr "Projektet kunde inte hittas: %w"
 msgid "Failed to get bitmap: %w"
 msgstr "Misslyckades med att begära dump: %w"
 
-#: cmd/incus/low_level.go:598 cmd/incus/low_level.go:623
+#: cmd/incus/low_level.go:599 cmd/incus/low_level.go:624
 #, c-format
 msgid "Failed to get instance UEFI variable: %w"
 msgstr "Det gick inte att hämta instansens UEFI-variabel: %w"
 
-#: cmd/incus/low_level.go:735
+#: cmd/incus/low_level.go:736
 #, c-format
 msgid "Failed to get instance UEFI variables: %w"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
@@ -3786,7 +3786,7 @@ msgstr "Det gick inte att ansluta till klustret: %w"
 msgid "Failed to list bitmaps: %w"
 msgstr "Misslyckades med att begära dump: %w"
 
-#: cmd/incus/low_level.go:314 cmd/incus/port_forward.go:114
+#: cmd/incus/low_level.go:315 cmd/incus/port_forward.go:114
 #: cmd/incus/storage_volume.go:2663 cmd/incus/utils.go:628
 #, c-format
 msgid "Failed to listen for connection: %w"
@@ -3802,18 +3802,18 @@ msgstr "Konfigurationen kunde inte läsas in: %s"
 msgid "Failed to open input file %q: %w"
 msgstr "Misslyckades att öppna målfil %q: %w"
 
-#: cmd/incus/file.go:932 cmd/incus/storage_volume_file.go:1058
-#: cmd/incus/utils_sftp.go:485
+#: cmd/incus/file.go:938 cmd/incus/storage_volume_file.go:1058
+#: cmd/incus/utils_sftp.go:517
 #, c-format
 msgid "Failed to open source file %q: %v"
 msgstr "Misslyckades med att öppna källfilen %q: %v"
 
-#: cmd/incus/utils_sftp.go:165
+#: cmd/incus/utils_sftp.go:192
 #, c-format
 msgid "Failed to open target file %q: %w"
 msgstr "Misslyckades att öppna målfil %q: %w"
 
-#: cmd/incus/low_level.go:1053
+#: cmd/incus/low_level.go:1054
 #, fuzzy, c-format
 msgid "Failed to parse PEM certificate: %w"
 msgstr "Det gick inte att skapa certifikatet: %w"
@@ -3823,7 +3823,7 @@ msgstr "Det gick inte att skapa certifikatet: %w"
 msgid "Failed to parse dump response: %w"
 msgstr "Det gick inte att analysera dumpningssvaret: %w"
 
-#: cmd/incus/low_level.go:1094
+#: cmd/incus/low_level.go:1095
 msgid "Failed to parse input file as either PEM or DER certificate"
 msgstr ""
 
@@ -3832,7 +3832,7 @@ msgstr ""
 msgid "Failed to parse the preseed: %w"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/low_level.go:894
+#: cmd/incus/low_level.go:895
 #, fuzzy, c-format
 msgid "Failed to parse variable %s:%s: %w"
 msgstr "Det gick inte att analysera servrarna: %w"
@@ -3873,7 +3873,7 @@ msgstr "Det gick inte att byta namn på exportfilen: %w"
 msgid "Failed to render the config: %w"
 msgstr "Det gick inte att rendera konfigurationen: %w"
 
-#: cmd/incus/low_level.go:197
+#: cmd/incus/low_level.go:198
 #, fuzzy, c-format
 msgid "Failed to repair instance: %w"
 msgstr "Misslyckades med att dumpa instansminnet: %w"
@@ -3916,27 +3916,27 @@ msgstr "Det gick inte att hämta listan över nätverk: %w"
 msgid "Failed to retrieve list of storage pools: %w"
 msgstr "Det gick inte att hämta listan över lagringspooler: %w"
 
-#: cmd/incus/low_level.go:529
+#: cmd/incus/low_level.go:530
 #, fuzzy, c-format
 msgid "Failed to set UEFI variable %s:%s: %s"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
 
-#: cmd/incus/low_level.go:862
+#: cmd/incus/low_level.go:863
 #, fuzzy, c-format
 msgid "Failed to set UEFI variable %s:%s: %w"
 msgstr "Det gick inte att hämta instansens UEFI-variabler: %w"
 
-#: cmd/incus/utils_sftp.go:67 cmd/incus/utils_sftp.go:99
+#: cmd/incus/utils_sftp.go:84 cmd/incus/utils_sftp.go:116
 #, fuzzy, c-format
 msgid "Failed to set mode on %s: %v"
 msgstr "Det gick inte att ta bort alias %s: %w"
 
-#: cmd/incus/utils_sftp.go:59 cmd/incus/utils_sftp.go:91
+#: cmd/incus/utils_sftp.go:71 cmd/incus/utils_sftp.go:108
 #, fuzzy, c-format
 msgid "Failed to set owner on %s: %v"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/utils_sftp.go:112 cmd/incus/utils_sftp.go:121
+#: cmd/incus/utils_sftp.go:129 cmd/incus/utils_sftp.go:138
 #, fuzzy, c-format
 msgid "Failed to set timestamps on %s: %v"
 msgstr "Misslyckades med att dumpa instansminnet: %w"
@@ -3961,12 +3961,12 @@ msgstr "Misslyckades med att dumpa instansminnet: %w"
 msgid "Failed to update cluster member state: %w"
 msgstr "Det gick inte att uppdatera klustermedlemmens status: %w"
 
-#: cmd/incus/utils_sftp.go:438 cmd/incus/utils_sftp.go:558
+#: cmd/incus/utils_sftp.go:470 cmd/incus/utils_sftp.go:590
 #, c-format
 msgid "Failed to walk path for %s: %s"
 msgstr "Kunde inte gå sökvägen för %s: %s"
 
-#: cmd/incus/remote.go:413
+#: cmd/incus/remote.go:417
 #, c-format
 msgid "Failed to write server cert file %q: %w"
 msgstr "Det gick inte att skriva servercertifikatfilen %q: %w"
@@ -3980,7 +3980,7 @@ msgstr "Misslyckad valideringsbegäran: %w"
 msgid "Failure domain"
 msgstr ""
 
-#: cmd/incus/low_level.go:660
+#: cmd/incus/low_level.go:661
 msgid "Familiar GUID name or GUID if none"
 msgstr ""
 
@@ -4000,13 +4000,13 @@ msgid "Fetch instance backup file: %w"
 msgstr "Hämta säkerhetskopia av instans: %w"
 
 #: cmd/incus/config_trust.go:381 cmd/incus/image.go:1076
-#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1521
+#: cmd/incus/image_alias.go:185 cmd/incus/low_level.go:1522
 #, fuzzy
 msgid "Fingerprint (long)"
 msgstr "Fingeravtryck: %s"
 
 #: cmd/incus/config_trust.go:380 cmd/incus/image.go:1075
-#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1520
+#: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1521
 #, fuzzy
 msgid "Fingerprint (short)"
 msgstr "Fingeravtryck: %s"
@@ -4025,13 +4025,13 @@ msgstr ""
 msgid "Flags"
 msgstr "flaggor:"
 
-#: cmd/incus/file.go:123 cmd/incus/file.go:563 cmd/incus/file.go:808
+#: cmd/incus/file.go:123 cmd/incus/file.go:563 cmd/incus/file.go:814
 #: cmd/incus/storage_volume_file.go:119 cmd/incus/storage_volume_file.go:742
 #: cmd/incus/storage_volume_file.go:945
 msgid "Follow command-line symbolic links in source path"
 msgstr "Följ symboliska länkar på kommandoraden i källsökvägen"
 
-#: cmd/incus/file.go:1053 cmd/incus/storage_volume_file.go:451
+#: cmd/incus/file.go:1059 cmd/incus/storage_volume_file.go:451
 #, fuzzy
 msgid "Follow symbolic links"
 msgstr "Följ aldrig symboliska länkar i källsökvägen"
@@ -4059,12 +4059,12 @@ msgstr "Tvinga bort projektet och allt det innehåller."
 msgid "Force deleting files, directories, and subdirectories"
 msgstr "Tvinga borttagning av filer, kataloger och underkataloger"
 
-#: cmd/incus/low_level.go:1426
+#: cmd/incus/low_level.go:1427
 #, fuzzy
 msgid "Force overwriting existing ESL"
 msgstr "Tvinga överskrivning av befintlig säkerhetskopia"
 
-#: cmd/incus/low_level.go:1311
+#: cmd/incus/low_level.go:1312
 #, fuzzy
 msgid "Force overwriting existing PEM file"
 msgstr "Tvinga överskrivning av befintlig säkerhetskopia"
@@ -4147,7 +4147,7 @@ msgstr ""
 "Tvingar fram en anslutning till konsolen, även om det redan finns en aktiv "
 "session"
 
-#: cmd/incus/low_level.go:567 cmd/incus/low_level.go:782
+#: cmd/incus/low_level.go:568 cmd/incus/low_level.go:783
 msgid "Format (base64|binary|efivarfs|hex|json|yaml)"
 msgstr ""
 
@@ -4189,7 +4189,7 @@ msgstr "Format (json|pretty|yaml)"
 msgid "Format (man|md|rest|yaml)"
 msgstr "Format (man|md|rest|yaml)"
 
-#: cmd/incus/remote.go:1074
+#: cmd/incus/remote.go:1082
 msgid "Format (pem|pfx)"
 msgstr "Format (pem|pfx)"
 
@@ -4203,7 +4203,7 @@ msgstr ""
 "för att inaktivera rubriker och \",header\" för att aktivera dem om så "
 "önskas, t.ex. csv,header"
 
-#: cmd/incus/low_level.go:226
+#: cmd/incus/low_level.go:227
 msgid ""
 "Format of memory dump (e.g. elf, win-dmp, kdump-zlib, kdump-raw-zlib, ...)"
 msgstr ""
@@ -4265,17 +4265,17 @@ msgstr "Frekvens: %vMhz"
 msgid "Frequency: %vMhz (min: %vMhz, max: %vMhz)"
 msgstr "Frekvens: %vMhz (min: %vMhz, max: %vMhz)"
 
-#: cmd/incus/utils_sftp.go:652
+#: cmd/incus/utils_sftp.go:684
 #, fuzzy
 msgid "GID"
 msgstr "GUID"
 
-#: cmd/incus/utils_sftp.go:755
+#: cmd/incus/utils_sftp.go:787
 #, fuzzy, c-format
 msgid "GID: %d"
 msgstr "ID: %d"
 
-#: cmd/incus/remote.go:1293
+#: cmd/incus/remote.go:1301
 msgid "GLOBAL"
 msgstr "GLOBALT"
 
@@ -4291,19 +4291,19 @@ msgstr "Grafikkort:"
 msgid "GRANULARITY"
 msgstr ""
 
-#: cmd/incus/low_level.go:648 cmd/incus/low_level.go:659
+#: cmd/incus/low_level.go:649 cmd/incus/low_level.go:660
 msgid "GUID"
 msgstr "GUID"
 
-#: cmd/incus/low_level.go:660
+#: cmd/incus/low_level.go:661
 msgid "GUID NAME"
 msgstr "GUID-NAMN"
 
-#: cmd/incus/remote.go:1180
+#: cmd/incus/remote.go:1188
 msgid "Generate a client token derived from the client certificate"
 msgstr "Generera en klienttoken som härrör från klientcertifikatet"
 
-#: cmd/incus/remote.go:1181
+#: cmd/incus/remote.go:1189
 msgid ""
 "Generate a client trust token derived from the existing client certificate "
 "and private key.\n"
@@ -4356,12 +4356,12 @@ msgstr ""
 msgid "Generate manpages for all commands"
 msgstr "Skapa man-sidor för alla kommandon"
 
-#: cmd/incus/remote.go:899
+#: cmd/incus/remote.go:907
 msgid "Generate the client certificate"
 msgstr "Skapa klientcertifikatet"
 
-#: cmd/incus/remote.go:320 cmd/incus/remote.go:636 cmd/incus/remote.go:956
-#: cmd/incus/remote.go:1100 cmd/incus/remote.go:1206
+#: cmd/incus/remote.go:320 cmd/incus/remote.go:644 cmd/incus/remote.go:964
+#: cmd/incus/remote.go:1108 cmd/incus/remote.go:1214
 msgid "Generating a client certificate. This may take a minute..."
 msgstr "Genererar ett klientcertifikat. Detta kan ta en minut..."
 
@@ -4449,7 +4449,7 @@ msgstr "Hämta nyckeln som en lagringsvolymegenskap"
 msgid "Get the key as an instance property"
 msgstr "Hämta nyckeln som en instansegenskap"
 
-#: cmd/incus/low_level.go:563 cmd/incus/low_level.go:564
+#: cmd/incus/low_level.go:564 cmd/incus/low_level.go:565
 msgid "Get values for UEFI variables"
 msgstr "Hämta värden för UEFI-variabler"
 
@@ -4637,7 +4637,7 @@ msgstr ""
 msgid "INHERITED"
 msgstr ""
 
-#: cmd/incus/low_level.go:664
+#: cmd/incus/low_level.go:665
 msgid "INTERPRETED VALUE"
 msgstr "TOLKAT VÄRDE"
 
@@ -4663,7 +4663,7 @@ msgstr "IP-adresser"
 msgid "IP addresses:"
 msgstr "IP-adresser:"
 
-#: cmd/incus/remote.go:132 cmd/incus/remote.go:1681
+#: cmd/incus/remote.go:132 cmd/incus/remote.go:1689
 msgid "IP/FQDN/URL"
 msgstr "IP/fullständigt kvalificerat domännamn/URL"
 
@@ -4697,7 +4697,7 @@ msgstr "IPv6-upplänksadress"
 msgid "ISSUE DATE"
 msgstr "UTGIVNINGSDATUM"
 
-#: cmd/incus/low_level.go:1522 cmd/incus/low_level.go:1523
+#: cmd/incus/low_level.go:1523 cmd/incus/low_level.go:1524
 #, fuzzy
 msgid "ISSUER"
 msgstr "UTGIVNINGSDATUM"
@@ -4731,7 +4731,7 @@ msgid "If the snapshot name already exists, delete and create a new one"
 msgstr ""
 "Om namnet på ögonblicksbilden redan finns, ta bort det och skapa ett nytt"
 
-#: cmd/incus/main.go:616
+#: cmd/incus/main.go:619
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4758,7 +4758,7 @@ msgstr "Ignorera kopieringsfel för flyktiga filer"
 msgid "Ignore the instance state"
 msgstr "Ignorera instansens tillstånd"
 
-#: cmd/incus/low_level.go:1081
+#: cmd/incus/low_level.go:1082
 #, c-format
 msgid "Ignored %s block"
 msgstr ""
@@ -4800,7 +4800,7 @@ msgstr "Bilden har uppdaterats!"
 msgid "Immediately attach to the console"
 msgstr "Fäst omedelbart på konsolen"
 
-#: cmd/incus/low_level.go:1423 cmd/incus/low_level.go:1424
+#: cmd/incus/low_level.go:1424 cmd/incus/low_level.go:1425
 #, fuzzy
 msgid "Import Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
@@ -4898,7 +4898,7 @@ msgstr "Inkludera mindre vanliga kommandon"
 msgid "Incus - Command line client"
 msgstr "Incus - Kommandoradsklient"
 
-#: cmd/incus/low_level.go:502
+#: cmd/incus/low_level.go:503
 #, c-format
 msgid "Incus does not know how to dissect %s:%s"
 msgstr ""
@@ -4919,7 +4919,7 @@ msgstr "Inmatningsdata"
 msgid "Input data file (\"-\" for stdin)"
 msgstr ""
 
-#: cmd/incus/low_level.go:1098
+#: cmd/incus/low_level.go:1099
 #, fuzzy
 msgid "Input file contains no certificate"
 msgstr "Skapa klientcertifikatet"
@@ -4946,7 +4946,7 @@ msgstr "Instans frånkopplad för klient %q"
 msgid "Instance name is: %s"
 msgstr "Instansnamn är: %s"
 
-#: cmd/incus/file.go:1226
+#: cmd/incus/file.go:1232
 msgid "Instance path cannot be used in SSH SFTP listener mode"
 msgstr "Instansvägen kan inte användas i SSH SFTP-lyssnaräge"
 
@@ -4966,11 +4966,11 @@ msgstr ""
 msgid "Instance snapshot name is: %s"
 msgstr "Namnet på instansens ögonblicksbild är: %s"
 
-#: cmd/incus/low_level.go:664
+#: cmd/incus/low_level.go:665
 msgid "Interpreted value"
 msgstr ""
 
-#: cmd/incus/low_level.go:741
+#: cmd/incus/low_level.go:742
 #, c-format
 msgid "Invalid GUID: %s"
 msgstr "Ogiltigt GUID: %s"
@@ -4990,7 +4990,7 @@ msgstr "Ogiltigt anslutningstoken: %w"
 msgid "Invalid URL %q: %w"
 msgstr "Ogiltig URL %q: %w"
 
-#: cmd/incus/remote.go:473
+#: cmd/incus/remote.go:481
 #, c-format
 msgid "Invalid URL scheme \"%s\" in \"%s\""
 msgstr "Ogiltigt URL-schema \"%s\" i \"%s\""
@@ -5020,7 +5020,7 @@ msgstr "Ogiltigt booleskt värde: %s"
 msgid "Invalid certificate"
 msgstr "Ogiltigt certifikat"
 
-#: cmd/incus/remote.go:1090
+#: cmd/incus/remote.go:1098
 #, c-format
 msgid "Invalid certificate format %q"
 msgstr "Ogiltigt certifikatformat %q"
@@ -5055,7 +5055,7 @@ msgstr "Ogiltigt utgångsdatum: %w"
 msgid "Invalid format %q"
 msgstr "Ogiltigt format %q"
 
-#: cmd/incus/low_level.go:618 cmd/incus/low_level.go:909
+#: cmd/incus/low_level.go:619 cmd/incus/low_level.go:910
 #: cmd/incus/monitor.go:78
 #, c-format
 msgid "Invalid format: %s"
@@ -5108,7 +5108,7 @@ msgstr "Ogiltig peer-typ"
 msgid "Invalid port %q"
 msgstr "Ogiltig port %q"
 
-#: cmd/incus/remote.go:608
+#: cmd/incus/remote.go:616
 #, c-format
 msgid "Invalid protocol: %s"
 msgstr "Ogiltigt protokoll: %s"
@@ -5151,12 +5151,12 @@ msgstr "IsSM: %s (%s)"
 msgid "Issue date"
 msgstr "Inmatningsdata"
 
-#: cmd/incus/low_level.go:1523
+#: cmd/incus/low_level.go:1524
 #, fuzzy
 msgid "Issuer (long, for certificates)"
 msgstr "Ogiltigt certifikat"
 
-#: cmd/incus/low_level.go:1522
+#: cmd/incus/low_level.go:1523
 #, fuzzy
 msgid "Issuer (short, for certificates)"
 msgstr "Ogiltigt certifikat"
@@ -5173,7 +5173,7 @@ msgstr "För att ansluta sig till ett befintligt kluster krävs root-behörighet
 msgid "Keep the image up to date after initial copy"
 msgstr "Håll avbilden uppdaterad efter den första kopieringen"
 
-#: cmd/incus/remote.go:1787 cmd/incus/remote.go:1791
+#: cmd/incus/remote.go:1795 cmd/incus/remote.go:1799
 msgid "Keepalive timeouts must be positive integers"
 msgstr "Keepalive-tidsgränser måste vara positiva heltal"
 
@@ -5256,11 +5256,11 @@ msgstr "Länkhastighet: %d Mbit/s (%s duplex)"
 msgid "List DHCP leases"
 msgstr "Lista DHCP-leasingavtal"
 
-#: cmd/incus/low_level.go:1516 cmd/incus/low_level.go:1517
+#: cmd/incus/low_level.go:1517 cmd/incus/low_level.go:1518
 msgid "List Secure Boot signatures"
 msgstr ""
 
-#: cmd/incus/low_level.go:654 cmd/incus/low_level.go:655
+#: cmd/incus/low_level.go:655 cmd/incus/low_level.go:656
 msgid "List UEFI GUIDs and variables"
 msgstr "Lista UEFI-GUID:er och -variabler"
 
@@ -5377,7 +5377,7 @@ msgstr "Lista bakgrundsoperationer"
 msgid "List files in custom volumes"
 msgstr "Skicka filer till anpassade volymer"
 
-#: cmd/incus/file.go:1097 cmd/incus/file.go:1098
+#: cmd/incus/file.go:1103 cmd/incus/file.go:1104
 #, fuzzy
 msgid "List files in instances"
 msgstr "Redigera filer i instanser"
@@ -5683,11 +5683,11 @@ msgstr ""
 "    u - Antal referenser (används av)\n"
 "    U - Aktuell diskanvändning"
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:1273
 msgid "List the available remotes"
 msgstr "Lista tillgängliga fjärrkontroller"
 
-#: cmd/incus/remote.go:1266
+#: cmd/incus/remote.go:1274
 #, fuzzy
 msgid ""
 "List the available remotes\n"
@@ -5874,11 +5874,11 @@ msgstr "MII-frekvens"
 msgid "MII state"
 msgstr "MII-tillstånd"
 
-#: cmd/incus/utils_sftp.go:650
+#: cmd/incus/utils_sftp.go:682
 msgid "MODE"
 msgstr ""
 
-#: cmd/incus/utils_sftp.go:653
+#: cmd/incus/utils_sftp.go:685
 msgid "MODIFIED"
 msgstr ""
 
@@ -5903,11 +5903,11 @@ msgstr "Gör avbildningen publik"
 msgid "Make the image public"
 msgstr "Gör den här bilden offentlig"
 
-#: cmd/incus/low_level.go:357 cmd/incus/low_level.go:358
+#: cmd/incus/low_level.go:358 cmd/incus/low_level.go:359
 msgid "Manage NVRAM on virtual machines"
 msgstr "Hantera NVRAM på virtuella datorer"
 
-#: cmd/incus/low_level.go:1009 cmd/incus/low_level.go:1010
+#: cmd/incus/low_level.go:1010 cmd/incus/low_level.go:1011
 #, fuzzy
 msgid "Manage Secure Boot on virtual machines"
 msgstr "Hantera NVRAM på virtuella datorer"
@@ -6140,7 +6140,7 @@ msgstr "Hantera betrodda kunder"
 msgid "Manage warnings"
 msgstr "Hantera varningar"
 
-#: cmd/incus/remote.go:900
+#: cmd/incus/remote.go:908
 msgid ""
 "Manually trigger the generation of a client certificate\n"
 "\n"
@@ -6248,16 +6248,16 @@ msgstr ""
 msgid "Minimum size is 1GiB"
 msgstr "Minsta storlek är 1GiB"
 
-#: cmd/incus/file.go:619 cmd/incus/file.go:664 cmd/incus/file.go:859
+#: cmd/incus/file.go:619 cmd/incus/file.go:664 cmd/incus/file.go:865
 #: cmd/incus/storage_volume_file.go:814
 msgid "Missing target directory"
 msgstr "Målkatalogen saknas"
 
-#: cmd/incus/network.go:946 cmd/incus/utils_sftp.go:650
+#: cmd/incus/network.go:946 cmd/incus/utils_sftp.go:682
 msgid "Mode"
 msgstr "Läge"
 
-#: cmd/incus/utils_sftp.go:753
+#: cmd/incus/utils_sftp.go:785
 #, fuzzy, c-format
 msgid "Mode: %s"
 msgstr "Modell: %s"
@@ -6272,12 +6272,12 @@ msgstr "Modell: %s"
 msgid "Model: %v"
 msgstr "Modell: %v"
 
-#: cmd/incus/utils_sftp.go:653
+#: cmd/incus/utils_sftp.go:685
 #, fuzzy
 msgid "Modification date"
 msgstr "Ogiltigt utgångsdatum: %w"
 
-#: cmd/incus/utils_sftp.go:762
+#: cmd/incus/utils_sftp.go:794
 #, fuzzy, c-format
 msgid "Modified: %s"
 msgstr "Modell: %s"
@@ -6304,7 +6304,7 @@ msgstr "Fler än en enhet matchar, ange enhetens namn"
 msgid "More than one file to download, but target is not a directory"
 msgstr "Fler än en fil att hämta ner, men målet är inte en katalog"
 
-#: cmd/incus/low_level.go:808 cmd/incus/low_level.go:951
+#: cmd/incus/low_level.go:809 cmd/incus/low_level.go:952
 msgid ""
 "More than one variable was passed but the server is missing the required "
 "\"instance_nvram_bulk_update\" API extension"
@@ -6322,11 +6322,11 @@ msgstr ""
 "Montera filer från anpassade lagringsvolymer.\n"
 "Om ingen målsökväg anges, starta en SSH SFTP-lyssnare istället."
 
-#: cmd/incus/file.go:1155
+#: cmd/incus/file.go:1161
 msgid "Mount files from instances"
 msgstr "Montera filer från instanser"
 
-#: cmd/incus/file.go:1156
+#: cmd/incus/file.go:1162
 msgid ""
 "Mount files from instances.\n"
 "If no target path is provided, start an SSH SFTP listener instead."
@@ -6407,12 +6407,12 @@ msgstr "Måste köras som root för att importera från katalogen"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1287 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1295 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
 #: cmd/incus/storage_volume_snapshot.go:320 cmd/incus/top.go:44
-#: cmd/incus/utils_sftp.go:647
+#: cmd/incus/utils_sftp.go:679
 msgid "NAME"
 msgstr "NAMN"
 
@@ -6424,12 +6424,12 @@ msgstr "NAT"
 msgid "NBD access to a block storage volume"
 msgstr "NBD-åtkomst till en blocklagringsvolym"
 
-#: cmd/incus/low_level.go:271
+#: cmd/incus/low_level.go:272
 #, fuzzy
 msgid "NBD access to a virtual machine's root and dependent disks"
 msgstr "NBD-åtkomst till alla diskar på en virtuell maskin"
 
-#: cmd/incus/low_level.go:272
+#: cmd/incus/low_level.go:273
 #, fuzzy
 msgid ""
 "NBD access to a virtual machine's root and dependent disks\n"
@@ -6459,7 +6459,7 @@ msgstr "NBD-klienten frånkopplad %q"
 msgid "NBD connection failed: %v"
 msgstr "NBD-anslutning misslyckades: %v"
 
-#: cmd/incus/low_level.go:319 cmd/incus/storage_volume.go:2668
+#: cmd/incus/low_level.go:320 cmd/incus/storage_volume.go:2668
 #, c-format
 msgid "NBD listening on %v"
 msgstr "NBD lyssnar på %v"
@@ -6519,13 +6519,13 @@ msgstr "NVRM-version: %v"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1287 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1295 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1496
 #: cmd/incus/storage_volume.go:1546 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
 #: cmd/incus/storage_volume_snapshot.go:320 cmd/incus/top.go:44
-#: cmd/incus/utils_sftp.go:647
+#: cmd/incus/utils_sftp.go:679
 msgid "Name"
 msgstr "Namn"
 
@@ -6586,7 +6586,7 @@ msgid "Name of the storage pool:"
 msgstr "Namn på lagringspoolen:"
 
 #: cmd/incus/info.go:672 cmd/incus/network.go:913
-#: cmd/incus/storage_volume.go:1436 cmd/incus/utils_sftp.go:740
+#: cmd/incus/storage_volume.go:1436 cmd/incus/utils_sftp.go:772
 #, c-format
 msgid "Name: %s"
 msgstr "Namn: %s"
@@ -6755,7 +6755,7 @@ msgstr "Nätverkszonpost %s skapad"
 msgid "Network zone record %s deleted"
 msgstr "Nätverkszonpost %s raderad"
 
-#: cmd/incus/file.go:122 cmd/incus/file.go:562 cmd/incus/file.go:807
+#: cmd/incus/file.go:122 cmd/incus/file.go:562 cmd/incus/file.go:813
 #: cmd/incus/storage_volume_file.go:118 cmd/incus/storage_volume_file.go:741
 #: cmd/incus/storage_volume_file.go:944
 msgid "Never follow symbolic links in source path"
@@ -6866,7 +6866,7 @@ msgstr "Inga matchande regler hittades"
 msgid "No matching storage pool found"
 msgstr "Ingen matchande backend hittades"
 
-#: cmd/incus/low_level.go:1779
+#: cmd/incus/low_level.go:1780
 msgid "No signature matches"
 msgstr ""
 
@@ -6934,11 +6934,11 @@ msgstr "OS-version"
 msgid "OVN:"
 msgstr "OVN:"
 
-#: cmd/incus/low_level.go:1524
+#: cmd/incus/low_level.go:1525
 msgid "OWNER GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:1525
+#: cmd/incus/low_level.go:1526
 #, fuzzy
 msgid "OWNER GUID NAME"
 msgstr "GUID-NAMN"
@@ -6952,7 +6952,7 @@ msgstr ""
 msgid "Only \"custom\" volumes can be rebuilt"
 msgstr "Endast \"anpassade\" volymer kan återskapas"
 
-#: cmd/incus/remote.go:594
+#: cmd/incus/remote.go:602
 msgid "Only https URLs are supported for oci and simplestreams"
 msgstr "Endast https-URL:er stöds för oci och simplestreams"
 
@@ -6964,7 +6964,7 @@ msgstr "Endast https:// stöds för fjärrimport av avbildningar"
 msgid "Only managed networks can be modified"
 msgstr "Endast hanterade nätverk kan modifieras"
 
-#: cmd/incus/low_level.go:1213 cmd/incus/low_level.go:1477
+#: cmd/incus/low_level.go:1214 cmd/incus/low_level.go:1478
 #, c-format
 msgid "Only one PK certificate can be enrolled; got %d"
 msgstr ""
@@ -6975,11 +6975,11 @@ msgid ""
 msgstr ""
 "Endast ett av --storage-create-device eller --storage-create-loop kan anges"
 
-#: cmd/incus/low_level.go:1681
+#: cmd/incus/low_level.go:1682
 msgid "Only remove signatures of the given type"
 msgstr ""
 
-#: cmd/incus/low_level.go:1680
+#: cmd/incus/low_level.go:1681
 msgid "Only remove signatures owned by the given owner"
 msgstr ""
 
@@ -7009,11 +7009,11 @@ msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 "Åsidosätt terminalläget (automatiskt, interaktivt eller icke-interaktivt)"
 
-#: cmd/incus/low_level.go:1524
+#: cmd/incus/low_level.go:1525
 msgid "Owner GUID"
 msgstr ""
 
-#: cmd/incus/low_level.go:1525
+#: cmd/incus/low_level.go:1526
 msgid "Owner familiar GUID name or GUID if none"
 msgstr ""
 
@@ -7075,11 +7075,11 @@ msgstr "PROJEKT"
 msgid "PROJECTS"
 msgstr "PROJEKT"
 
-#: cmd/incus/remote.go:1289
+#: cmd/incus/remote.go:1297
 msgid "PROTOCOL"
 msgstr "PROTOKOLL"
 
-#: cmd/incus/image.go:1079 cmd/incus/remote.go:1291
+#: cmd/incus/image.go:1079 cmd/incus/remote.go:1299
 msgid "PUBLIC"
 msgstr "PUBLIK"
 
@@ -7095,8 +7095,8 @@ msgstr "Skickade paket"
 msgid "Partitions:"
 msgstr "Partitioner:"
 
-#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
-#: cmd/incus/remote.go:1139
+#: cmd/incus/main.go:585 cmd/incus/remote.go:232 cmd/incus/remote.go:956
+#: cmd/incus/remote.go:1147
 #, c-format
 msgid "Password for %s: "
 msgstr "Lösenord för %s: "
@@ -7119,12 +7119,12 @@ msgstr ""
 msgid "Path to the existing block device:"
 msgstr "Sökväg till befintlig blockenhet:"
 
-#: cmd/incus/remote.go:908
+#: cmd/incus/remote.go:916
 #, fuzzy
 msgid "Path to the generated TLS client certificate"
 msgstr "Skapa klientcertifikatet"
 
-#: cmd/incus/remote.go:909
+#: cmd/incus/remote.go:917
 msgid "Path to the generated TLS client key"
 msgstr ""
 
@@ -7160,7 +7160,7 @@ msgstr ""
 msgid "Please provide join token:"
 msgstr "Ange anslutningstoken:"
 
-#: cmd/incus/remote.go:719
+#: cmd/incus/remote.go:727
 msgid "Please type 'y', 'n' or the fingerprint:"
 msgstr "Skriv 'y', 'n' eller fingeravtrycket:"
 
@@ -7209,7 +7209,7 @@ msgstr "Uppdateringsinstans: %s"
 msgid "Pre-seed mode, expects YAML config from the given file or from stdin"
 msgstr "Pre-seed-läge, förväntar sig YAML-konfiguration från stdin"
 
-#: cmd/incus/file.go:120 cmd/incus/file.go:560 cmd/incus/file.go:805
+#: cmd/incus/file.go:120 cmd/incus/file.go:560 cmd/incus/file.go:811
 #: cmd/incus/storage_volume_file.go:116 cmd/incus/storage_volume_file.go:739
 #: cmd/incus/storage_volume_file.go:942
 msgid "Preserve ownership, timestamps and mode (implies --recursive)"
@@ -7235,7 +7235,7 @@ msgstr "Tryck på Ctrl+C för att avsluta"
 #: cmd/incus/config.go:270 cmd/incus/config.go:345
 #: cmd/incus/config_metadata.go:149 cmd/incus/config_template.go:233
 #: cmd/incus/config_trust.go:338 cmd/incus/image.go:491
-#: cmd/incus/low_level.go:530 cmd/incus/network.go:762
+#: cmd/incus/low_level.go:531 cmd/incus/network.go:762
 #: cmd/incus/network_acl.go:651 cmd/incus/network_address_set.go:514
 #: cmd/incus/network_forward.go:644 cmd/incus/network_integration.go:297
 #: cmd/incus/network_load_balancer.go:624 cmd/incus/network_peer.go:646
@@ -7256,7 +7256,7 @@ msgstr "Snygg rendering (förkortning för --format=pretty)"
 msgid "Print help"
 msgstr "Skriv ut hjälp"
 
-#: cmd/incus/remote.go:1071
+#: cmd/incus/remote.go:1079
 msgid "Print or retrieve the client certificate used by this Incus client"
 msgstr ""
 "Skriv ut eller hämta det klientcertifikat som används av denna Incus-klient"
@@ -7417,7 +7417,7 @@ msgstr "Egenskaper:"
 msgid "Property not found"
 msgstr "Egenskap hittades inte"
 
-#: cmd/incus/remote.go:1289
+#: cmd/incus/remote.go:1297
 #, fuzzy
 msgid "Protocol"
 msgstr "protokoll"
@@ -7462,13 +7462,13 @@ msgstr "Hämta filer från anpassade volymer"
 msgid "Pull files from instances"
 msgstr "Hämta filer från instanser"
 
-#: cmd/incus/utils_sftp.go:265
+#: cmd/incus/utils_sftp.go:297
 #, fuzzy, c-format
 msgid "Pulling %s from %s (%s)"
 msgstr "Drar ner %s från %s: %%s"
 
-#: cmd/incus/file.go:707 cmd/incus/storage_volume_file.go:855
-#: cmd/incus/utils_sftp.go:352
+#: cmd/incus/file.go:713 cmd/incus/storage_volume_file.go:855
+#: cmd/incus/utils_sftp.go:384
 #, c-format
 msgid "Pulling %s from %s: %%s"
 msgstr "Drar ner %s från %s: %%s"
@@ -7477,18 +7477,18 @@ msgstr "Drar ner %s från %s: %%s"
 msgid "Push files into custom volumes"
 msgstr "Skicka filer till anpassade volymer"
 
-#: cmd/incus/file.go:791 cmd/incus/file.go:792
+#: cmd/incus/file.go:797 cmd/incus/file.go:798
 msgid "Push files into instances"
 msgstr "Skicka filer till instanser"
 
-#: cmd/incus/file.go:989 cmd/incus/storage_volume_file.go:1115
-#: cmd/incus/utils_sftp.go:529
+#: cmd/incus/file.go:995 cmd/incus/storage_volume_file.go:1115
+#: cmd/incus/utils_sftp.go:561
 #, fuzzy, c-format
 msgid "Pushing %s to %s (%s)"
 msgstr "Trycker %s till %s: %%s"
 
-#: cmd/incus/file.go:965 cmd/incus/storage_volume_file.go:1091
-#: cmd/incus/utils_sftp.go:496
+#: cmd/incus/file.go:971 cmd/incus/storage_volume_file.go:1091
+#: cmd/incus/utils_sftp.go:528
 #, c-format
 msgid "Pushing %s to %s: %%s"
 msgstr "Trycker %s till %s: %%s"
@@ -7501,7 +7501,7 @@ msgstr "Sökvägen måste börja med /"
 msgid "Query virtual machine images"
 msgstr "Fråga virtuella maskinavbildningar"
 
-#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
+#: cmd/incus/low_level.go:663 cmd/incus/low_level.go:1527
 msgid "RAW VALUE"
 msgstr "RÅVÄRDE"
 
@@ -7529,7 +7529,7 @@ msgstr "ROLL"
 msgid "ROLES"
 msgstr "ROLLER"
 
-#: cmd/incus/low_level.go:662 cmd/incus/low_level.go:1526
+#: cmd/incus/low_level.go:663 cmd/incus/low_level.go:1527
 #, fuzzy
 msgid "Raw value"
 msgstr "värde"
@@ -7584,7 +7584,7 @@ msgstr ""
 "  som finns i poolerna men inte i databasen. Därefter erbjuder det sig att "
 "återskapa dessa databasposter."
 
-#: cmd/incus/file.go:121 cmd/incus/file.go:561 cmd/incus/file.go:806
+#: cmd/incus/file.go:121 cmd/incus/file.go:561 cmd/incus/file.go:812
 #: cmd/incus/storage_volume_file.go:117 cmd/incus/storage_volume_file.go:740
 #: cmd/incus/storage_volume_file.go:943
 msgid "Recursively transfer files"
@@ -7612,23 +7612,23 @@ msgstr "Uppdateringsinstans: %s"
 msgid "Refreshing the image: %s"
 msgstr "Uppdaterar avbildningen: %s"
 
-#: cmd/incus/remote.go:548 cmd/incus/remote.go:1494
+#: cmd/incus/remote.go:556 cmd/incus/remote.go:1502
 #, c-format
 msgid "Remote %s already exists"
 msgstr "Fjärrkontroll %s finns redan"
 
-#: cmd/incus/remote.go:1485 cmd/incus/remote.go:1599 cmd/incus/remote.go:1667
-#: cmd/incus/remote.go:1716 cmd/incus/remote.go:1797
+#: cmd/incus/remote.go:1493 cmd/incus/remote.go:1607 cmd/incus/remote.go:1675
+#: cmd/incus/remote.go:1724 cmd/incus/remote.go:1805
 #, c-format
 msgid "Remote %s doesn't exist"
 msgstr "Fjärrkontroll %s finns inte"
 
-#: cmd/incus/remote.go:1607
+#: cmd/incus/remote.go:1615
 #, c-format
 msgid "Remote %s is global and cannot be removed"
 msgstr "Fjärrkontroll %s är global och kan inte tas bort"
 
-#: cmd/incus/remote.go:1489 cmd/incus/remote.go:1603 cmd/incus/remote.go:1720
+#: cmd/incus/remote.go:1497 cmd/incus/remote.go:1611 cmd/incus/remote.go:1728
 #, c-format
 msgid "Remote %s is static and cannot be modified"
 msgstr "Fjärrservern %s är statisk och kan inte ändras"
@@ -7638,20 +7638,20 @@ msgstr "Fjärrservern %s är statisk och kan inte ändras"
 msgid "Remote name"
 msgstr "[<fjärr>:] <namn>"
 
-#: cmd/incus/remote.go:538
+#: cmd/incus/remote.go:546
 msgid "Remote names may not contain colons"
 msgstr "Fjärrnamn får inte innehålla kolon"
 
-#: cmd/incus/remote.go:1479
+#: cmd/incus/remote.go:1487
 #, fuzzy
 msgid "Remote names may not contain colons or equal signs"
 msgstr "Fjärrnamn får inte innehålla kolon"
 
-#: cmd/incus/remote.go:535
+#: cmd/incus/remote.go:543
 msgid "Remote names may not contain colons; please provide an explicit one"
 msgstr "Fjärrnamn får inte innehålla kolon; vänligen ge en tydlig sådan"
 
-#: cmd/incus/remote.go:542
+#: cmd/incus/remote.go:550
 #, fuzzy
 msgid "Remote names may not contain equal signs"
 msgstr "Fjärrnamn får inte innehålla kolon"
@@ -7693,7 +7693,7 @@ msgstr ""
 "Ta bort %s och allt som den innehåller (instanser, avbildningar, volymer, "
 "nätverk, ...) (ja/nej): "
 
-#: cmd/incus/low_level.go:1675 cmd/incus/low_level.go:1676
+#: cmd/incus/low_level.go:1676 cmd/incus/low_level.go:1677
 #, fuzzy
 msgid "Remove Secure Boot signatures"
 msgstr "Ta bort fjärrkontroller"
@@ -7730,7 +7730,7 @@ msgstr "Ta bort alla profiler från instansen"
 msgid "Remove all rules that match"
 msgstr "Ta bort alla regler som matchar"
 
-#: cmd/incus/low_level.go:1679
+#: cmd/incus/low_level.go:1680
 #, fuzzy
 msgid "Remove all signatures"
 msgstr "Ta bort alias"
@@ -7768,7 +7768,7 @@ msgstr "Ta bort portar från en lastbalanserare"
 msgid "Remove profiles from instances"
 msgstr "Ta bort profiler från instanser"
 
-#: cmd/incus/remote.go:1571 cmd/incus/remote.go:1572
+#: cmd/incus/remote.go:1579 cmd/incus/remote.go:1580
 msgid "Remove remotes"
 msgstr "Ta bort fjärrkontroller"
 
@@ -7838,7 +7838,7 @@ msgstr "Byt namn på profiler"
 msgid "Rename projects"
 msgstr "Byt namn på projekt"
 
-#: cmd/incus/remote.go:1451 cmd/incus/remote.go:1452
+#: cmd/incus/remote.go:1459 cmd/incus/remote.go:1460
 msgid "Rename remotes"
 msgstr "Byt namn på fjärrkontroller"
 
@@ -7983,6 +7983,8 @@ msgid ""
 "Run a low-level repair action on an instance.\n"
 "\n"
 "Supported actions:\n"
+"  discard-bitmaps          Discard the dirty bitmaps of a stopped virtual "
+"machine, making its next incremental backup a full one\n"
 "  rebuild-config-volume    Rebuild the config volume of a stopped QCOW2 "
 "backed virtual machine\n"
 "  rebuild-nvram            Rebuild the virtual machine's UEFI NVRAM"
@@ -8005,7 +8007,7 @@ msgstr "Kör mot alla projekt"
 msgid "SEVERITY"
 msgstr "ALLVARLIGHET"
 
-#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:649
+#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:681
 msgid "SIZE"
 msgstr "STORLEK"
 
@@ -8056,7 +8058,7 @@ msgstr "TILLSTÅND"
 msgid "STATEFUL"
 msgstr "TILLSTÅNDSFULL"
 
-#: cmd/incus/remote.go:1292
+#: cmd/incus/remote.go:1300
 msgid "STATIC"
 msgstr "STATISK"
 
@@ -8076,7 +8078,7 @@ msgstr "LAGRINGSVOLYMER"
 msgid "STP"
 msgstr "STP"
 
-#: cmd/incus/low_level.go:1527 cmd/incus/low_level.go:1528
+#: cmd/incus/low_level.go:1528 cmd/incus/low_level.go:1529
 msgid "SUBJECT"
 msgstr ""
 
@@ -8132,11 +8134,11 @@ msgstr "Serienummer: %s"
 msgid "Server authentication type (tls or oidc)"
 msgstr "Serverautentiseringstyp (tls eller oidc)"
 
-#: cmd/incus/remote.go:717
+#: cmd/incus/remote.go:725
 msgid "Server certificate NACKed by user"
 msgstr "Servercertifikat avvisat av användaren"
 
-#: cmd/incus/remote.go:863
+#: cmd/incus/remote.go:871
 msgid "Server doesn't trust us after authentication"
 msgstr "Servern litar inte på oss efter autentisering"
 
@@ -8172,7 +8174,7 @@ msgstr "Ställ in konfigurationsnycklarna för en klustergrupp"
 msgid "Set a cluster member's configuration keys"
 msgstr "Ställ in konfigurationsnycklarna för en klustermedlem"
 
-#: cmd/incus/remote.go:1759 cmd/incus/remote.go:1760
+#: cmd/incus/remote.go:1767 cmd/incus/remote.go:1768
 msgid "Set a keepalive timeout for a remote"
 msgstr "Ställ in en keepalive-timeout för en fjärr"
 
@@ -8181,7 +8183,7 @@ msgstr "Ställ in en keepalive-timeout för en fjärr"
 msgid "Set a metadata property (key=value, may be passed multiple times)"
 msgstr "Nytt alias att definiera vid målet"
 
-#: cmd/incus/file.go:1170 cmd/incus/storage_volume_file.go:566
+#: cmd/incus/file.go:1176 cmd/incus/storage_volume_file.go:566
 msgid "Set authentication user when using SSH SFTP listener"
 msgstr "Ställ in autentiseringsanvändare vid användning av SSH SFTP-lyssnare"
 
@@ -8274,7 +8276,7 @@ msgstr ""
 "Värden som stöds för typen är \"custom\", \"container\" och \"virtual-"
 "machine\"."
 
-#: cmd/incus/remote.go:1687 cmd/incus/remote.go:1688
+#: cmd/incus/remote.go:1695 cmd/incus/remote.go:1696
 msgid "Set the URL(s) for the remote"
 msgstr "Ställ in URL:erna för fjärr"
 
@@ -8294,7 +8296,7 @@ msgstr "Ställ in filens behörigheter vid skapandet"
 msgid "Set the file's perms on push"
 msgstr "Ställ in filens behörigheter vid push"
 
-#: cmd/incus/file.go:118 cmd/incus/file.go:804
+#: cmd/incus/file.go:118 cmd/incus/file.go:810
 #: cmd/incus/storage_volume_file.go:114
 msgid ""
 "Set the file's perms on push (in recursive mode, only sets the target "
@@ -8311,12 +8313,12 @@ msgstr "Ställ in filens uid vid skapandet"
 msgid "Set the file's uid on push"
 msgstr "Ställ in filens uid vid push"
 
-#: cmd/incus/file.go:117 cmd/incus/file.go:803
+#: cmd/incus/file.go:117 cmd/incus/file.go:809
 #: cmd/incus/storage_volume_file.go:113
 msgid "Set the files' GIDs on push"
 msgstr "Ställ in filernas gruppidentifierare (GID) vid push"
 
-#: cmd/incus/file.go:116 cmd/incus/file.go:802
+#: cmd/incus/file.go:116 cmd/incus/file.go:808
 #: cmd/incus/storage_volume_file.go:112
 msgid "Set the files' UIDs on push"
 msgstr "Ställ in filernas användaridentifierare (UID) vid push"
@@ -8389,31 +8391,31 @@ msgstr "Ställ in nyckeln som en lagringsvolymegenskap"
 msgid "Set the key as an instance property"
 msgstr "Ställ in nyckeln som en instansegenskap"
 
-#: cmd/incus/low_level.go:1132 cmd/incus/low_level.go:1427
+#: cmd/incus/low_level.go:1133 cmd/incus/low_level.go:1428
 #, fuzzy
 msgid "Set the signature owner"
 msgstr "Ställ in nyckeln som en lagringsegenskap"
 
-#: cmd/incus/low_level.go:781
+#: cmd/incus/low_level.go:782
 msgid "Set the variable attributes (requires `--format=base64|binary|hex`)"
 msgstr ""
 
-#: cmd/incus/low_level.go:783
+#: cmd/incus/low_level.go:784
 msgid ""
 "Set the variable timestamp (requires `--format=base64|binary|efivarfs|hex`)"
 msgstr ""
 
-#: cmd/incus/low_level.go:777
+#: cmd/incus/low_level.go:778
 #, fuzzy
 msgid "Set values for UEFI variables"
 msgstr "Hämta värden för UEFI-variabler"
 
-#: cmd/incus/low_level.go:778
+#: cmd/incus/low_level.go:779
 #, fuzzy
 msgid "Set values for UEFI variables."
 msgstr "Hämta värden för UEFI-variabler"
 
-#: cmd/incus/file.go:1168 cmd/incus/storage_volume_file.go:564
+#: cmd/incus/file.go:1174 cmd/incus/storage_volume_file.go:564
 msgid "Setup SSH SFTP listener on address:port instead of mounting"
 msgstr "Konfigurera SSH SFTP-lyssnare på adress:port istället för att montera"
 
@@ -8425,7 +8427,7 @@ msgstr "Konfigurera enhetsbaserad lagring med DEVICE"
 msgid "Setup loop based storage with SIZE in GiB"
 msgstr "Konfigurera loopbaserad lagring med STORLEK i GiB"
 
-#: cmd/incus/low_level.go:1783
+#: cmd/incus/low_level.go:1784
 msgid "Several signatures match the given fingerprint"
 msgstr ""
 
@@ -8492,12 +8494,12 @@ msgid ""
 "The command fails if the file doesn't exist."
 msgstr ""
 
-#: cmd/incus/file.go:1043
+#: cmd/incus/file.go:1049
 #, fuzzy
 msgid "Show information on files in instances"
 msgstr "Redigera filer i instanser"
 
-#: cmd/incus/file.go:1044
+#: cmd/incus/file.go:1050
 msgid ""
 "Show information on files in instances.\n"
 "The command fails if the file doesn't exist."
@@ -8652,7 +8654,7 @@ msgstr ""
 msgid "Show the current project"
 msgstr "Visa det aktuella projektet"
 
-#: cmd/incus/remote.go:1038 cmd/incus/remote.go:1039
+#: cmd/incus/remote.go:1046 cmd/incus/remote.go:1047
 msgid "Show the default remote"
 msgstr "Visa standardfjärrkontrollen"
 
@@ -8708,12 +8710,12 @@ msgstr "Visa användbar information om lagringspooler"
 msgid "Show warning"
 msgstr "Visa varning"
 
-#: cmd/incus/low_level.go:1529
+#: cmd/incus/low_level.go:1530
 #, fuzzy
 msgid "Signature type"
 msgstr "Okänd filtyp '%s'"
 
-#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:649
+#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:681
 #, fuzzy
 msgid "Size"
 msgstr "Storlek: %s"
@@ -8727,12 +8729,12 @@ msgstr "Storlek i GiB för den nya slinganheten"
 msgid "Size: %.2fMiB"
 msgstr "Storlek: %.2fMiB"
 
-#: cmd/incus/info.go:296 cmd/incus/info.go:312 cmd/incus/utils_sftp.go:752
+#: cmd/incus/info.go:296 cmd/incus/info.go:312 cmd/incus/utils_sftp.go:784
 #, c-format
 msgid "Size: %s"
 msgstr "Storlek: %s"
 
-#: cmd/incus/low_level.go:1133
+#: cmd/incus/low_level.go:1134
 msgid "Skip duplicate signatures"
 msgstr ""
 
@@ -8799,7 +8801,7 @@ msgstr ""
 msgid "Source:"
 msgstr "Källa:"
 
-#: cmd/incus/low_level.go:280 cmd/incus/storage_volume.go:2621
+#: cmd/incus/low_level.go:281 cmd/incus/storage_volume.go:2621
 #, fuzzy
 msgid "Specific address to listen on (TCP address or unix socket path)"
 msgstr "Specifik adress att lyssna på"
@@ -8973,12 +8975,12 @@ msgstr "Lagra instansens tillstånd"
 msgid "Store the instance state"
 msgstr "Lagra instansens tillstånd"
 
-#: cmd/incus/low_level.go:1528
+#: cmd/incus/low_level.go:1529
 #, fuzzy
 msgid "Subject (long, for certificates)"
 msgstr "Ogiltigt certifikat"
 
-#: cmd/incus/low_level.go:1527
+#: cmd/incus/low_level.go:1528
 #, fuzzy
 msgid "Subject (short, for certificates)"
 msgstr "Ogiltigt certifikat"
@@ -9017,7 +9019,7 @@ msgstr "Växling (topp)"
 msgid "Switch the current project"
 msgstr "Byt aktuellt projekt"
 
-#: cmd/incus/remote.go:1639 cmd/incus/remote.go:1640
+#: cmd/incus/remote.go:1647 cmd/incus/remote.go:1648
 msgid "Switch the default remote"
 msgstr "Byt standardfjärrkontroll"
 
@@ -9038,11 +9040,11 @@ msgstr "TAGET VID"
 msgid "TARGET"
 msgstr "MÅL"
 
-#: cmd/incus/low_level.go:663
+#: cmd/incus/low_level.go:664
 msgid "TIMESTAMP"
 msgstr "TIDSSTÄMPEL"
 
-#: cmd/incus/remote.go:567
+#: cmd/incus/remote.go:575
 #, fuzzy
 msgid "TLS client certificates can only be used with the incus protocol"
 msgstr "--refresh kan endast användas med instanser"
@@ -9058,11 +9060,11 @@ msgstr "PCI-enheter:"
 
 #: cmd/incus/config_device.go:319 cmd/incus/config_trust.go:378
 #: cmd/incus/image.go:1081 cmd/incus/image_alias.go:186 cmd/incus/list.go:113
-#: cmd/incus/low_level.go:1529 cmd/incus/network.go:1033
+#: cmd/incus/low_level.go:1530 cmd/incus/network.go:1033
 #: cmd/incus/network.go:1156 cmd/incus/network_allocations.go:51
 #: cmd/incus/network_integration.go:391 cmd/incus/network_peer.go:91
 #: cmd/incus/operation.go:123 cmd/incus/storage_volume.go:1589
-#: cmd/incus/utils_sftp.go:648 cmd/incus/warning.go:77
+#: cmd/incus/utils_sftp.go:680 cmd/incus/warning.go:77
 msgid "TYPE"
 msgstr "TYP"
 
@@ -9079,17 +9081,17 @@ msgstr "kommando"
 msgid "Target isn't a cluster"
 msgstr "Målet är inte ett kluster"
 
-#: cmd/incus/export.go:77 cmd/incus/low_level.go:1343
+#: cmd/incus/export.go:77 cmd/incus/low_level.go:1344
 #: cmd/incus/storage_bucket.go:1179 cmd/incus/storage_volume.go:2330
 #, c-format
 msgid "Target path %q already exists"
 msgstr "Målvägen %q finns redan"
 
-#: cmd/incus/file.go:1216 cmd/incus/storage_volume_file.go:616
+#: cmd/incus/file.go:1222 cmd/incus/storage_volume_file.go:616
 msgid "Target path and --listen flag cannot be used together"
 msgstr "Målsökvägen och flaggan --listen kan inte användas tillsammans"
 
-#: cmd/incus/file.go:1210 cmd/incus/storage_volume_file.go:611
+#: cmd/incus/file.go:1216 cmd/incus/storage_volume_file.go:611
 msgid "Target path must be a directory"
 msgstr "Målvägen måste vara en katalog"
 
@@ -9097,7 +9099,7 @@ msgstr "Målvägen måste vara en katalog"
 msgid "Target server is already clustered"
 msgstr "Målservern är redan klustrad"
 
-#: cmd/incus/utils_sftp.go:749
+#: cmd/incus/utils_sftp.go:781
 #, fuzzy, c-format
 msgid "Target: %s"
 msgstr "mål %s"
@@ -9214,16 +9216,16 @@ msgstr "Följande okända lagringspooler har hittats:"
 msgid "The following unknown volumes have been found:"
 msgstr "Följande okända volymer har hittats:"
 
-#: cmd/incus/low_level.go:1494
+#: cmd/incus/low_level.go:1495
 msgid "The given ESL already exists; use --force to override"
 msgstr ""
 
-#: cmd/incus/low_level.go:1270
+#: cmd/incus/low_level.go:1271
 #, fuzzy
 msgid "The given certificate is already present in this ESL"
 msgstr "Ett klientcertifikat finns redan"
 
-#: cmd/incus/low_level.go:1267
+#: cmd/incus/low_level.go:1268
 #, fuzzy
 msgid "The given signature is already present in this ESL"
 msgstr "Ett klientcertifikat finns redan"
@@ -9363,7 +9365,7 @@ msgstr "Objektet med taggen %q finns inte"
 msgid "The recovery process will be scanning the following storage pools:"
 msgstr "Återställningsprocessen kommer att skanna följande lagringspooler:"
 
-#: cmd/incus/remote.go:828
+#: cmd/incus/remote.go:836
 #, c-format
 msgid ""
 "The remote server doesn't trust our client certificate (fingerprint: %s)"
@@ -9454,7 +9456,7 @@ msgid "There is no config key to set on an instance snapshot."
 msgstr ""
 "Det finns ingen konfigurationsnyckel att ställa in på en instanssnapshot."
 
-#: cmd/incus/main.go:441
+#: cmd/incus/main.go:444
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9508,7 +9510,7 @@ msgid ""
 "server default of 600, 0 for a forced stop)"
 msgstr ""
 
-#: cmd/incus/low_level.go:663
+#: cmd/incus/low_level.go:664
 #, fuzzy
 msgid "Timestamp"
 msgstr "Tidsstämplar:"
@@ -9530,7 +9532,7 @@ msgstr "För att skapa ett nytt nätverk, använd: incus network create"
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "För att koppla bort från konsolen, tryck på: <ctrl>+a q"
 
-#: cmd/incus/main.go:624
+#: cmd/incus/main.go:627
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -9596,7 +9598,7 @@ msgstr "Överföring av instans: %s"
 msgid "Transmit policy"
 msgstr "Överföringspolicy"
 
-#: cmd/incus/remote.go:835
+#: cmd/incus/remote.go:843
 #, c-format
 msgid "Trust token for %s: "
 msgstr "Förtroendetoken för %s: "
@@ -9611,7 +9613,7 @@ msgstr "Prova `incus info --show-log %s%s` för mer information"
 #: cmd/incus/network.go:1033 cmd/incus/network.go:1156
 #: cmd/incus/network_allocations.go:51 cmd/incus/network_integration.go:391
 #: cmd/incus/network_peer.go:91 cmd/incus/operation.go:123
-#: cmd/incus/storage_volume.go:1589 cmd/incus/utils_sftp.go:648
+#: cmd/incus/storage_volume.go:1589 cmd/incus/utils_sftp.go:680
 #: cmd/incus/warning.go:77
 msgid "Type"
 msgstr "Typ"
@@ -9634,27 +9636,27 @@ msgstr "Typ av nätverkspeern (lokal eller fjärrstyrd)"
 
 #: cmd/incus/image.go:988 cmd/incus/info.go:293 cmd/incus/info.go:454
 #: cmd/incus/info.go:465 cmd/incus/info.go:689 cmd/incus/network.go:921
-#: cmd/incus/storage_volume.go:1445 cmd/incus/utils_sftp.go:741
+#: cmd/incus/storage_volume.go:1445 cmd/incus/utils_sftp.go:773
 #, c-format
 msgid "Type: %s"
 msgstr "Typ: %s"
 
-#: cmd/incus/low_level.go:968
+#: cmd/incus/low_level.go:969
 #, c-format
 msgid "UEFI variable %s:%s deleted on %s"
 msgstr "UEFI-variabel %s:%s borttagen den %s"
 
-#: cmd/incus/low_level.go:988
+#: cmd/incus/low_level.go:989
 #, fuzzy, c-format
 msgid "UEFI variables %s deleted on %s\n"
 msgstr "UEFI-variabel %s:%s borttagen den %s"
 
-#: cmd/incus/utils_sftp.go:651
+#: cmd/incus/utils_sftp.go:683
 #, fuzzy
 msgid "UID"
 msgstr "GUID"
 
-#: cmd/incus/utils_sftp.go:754
+#: cmd/incus/utils_sftp.go:786
 #, fuzzy, c-format
 msgid "UID: %d"
 msgstr "ID: %d"
@@ -9667,7 +9669,7 @@ msgstr "OBEGRÄNSAD"
 msgid "UPLOAD DATE"
 msgstr "UPPLADDNINGSDATUM"
 
-#: cmd/incus/cluster.go:146 cmd/incus/remote.go:1288
+#: cmd/incus/cluster.go:146 cmd/incus/remote.go:1296
 #: cmd/incus/usage/usage.go:873
 msgid "URL"
 msgstr "URL"
@@ -9722,29 +9724,29 @@ msgstr "Det gick inte att analysera förinställningen: %w"
 msgid "Unable to parse %s as valid JSON"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/low_level.go:1242 cmd/incus/low_level.go:1363
-#: cmd/incus/low_level.go:1646 cmd/incus/low_level.go:1739
+#: cmd/incus/low_level.go:1243 cmd/incus/low_level.go:1364
+#: cmd/incus/low_level.go:1647 cmd/incus/low_level.go:1740
 #, c-format
 msgid "Unable to parse %s:%s as an EFI Signature List"
 msgstr ""
 
-#: cmd/incus/low_level.go:1236 cmd/incus/low_level.go:1356
-#: cmd/incus/low_level.go:1639 cmd/incus/low_level.go:1732
+#: cmd/incus/low_level.go:1237 cmd/incus/low_level.go:1357
+#: cmd/incus/low_level.go:1640 cmd/incus/low_level.go:1733
 #, c-format
 msgid "Unable to parse %s:%s as valid JSON"
 msgstr ""
 
-#: cmd/incus/low_level.go:1174 cmd/incus/low_level.go:1468
-#: cmd/incus/low_level.go:1746
+#: cmd/incus/low_level.go:1175 cmd/incus/low_level.go:1469
+#: cmd/incus/low_level.go:1747
 #, fuzzy, c-format
 msgid "Unable to parse owner %s: %w"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/remote.go:390 cmd/incus/remote.go:424
+#: cmd/incus/remote.go:395 cmd/incus/remote.go:427
 msgid "Unavailable remote server"
 msgstr "Fjärrserver otillgänglig"
 
-#: cmd/incus/low_level.go:847
+#: cmd/incus/low_level.go:848
 #, fuzzy
 msgid "Unexpected input size"
 msgstr "oväntat %s"
@@ -9754,7 +9756,7 @@ msgstr "oväntat %s"
 msgid "Unexpected mode %s; expected a “-”, “+” or “=” modifier"
 msgstr ""
 
-#: cmd/incus/low_level.go:1075
+#: cmd/incus/low_level.go:1076
 #, fuzzy, c-format
 msgid "Unexpected signature length %d"
 msgstr "oväntat %s"
@@ -9797,12 +9799,12 @@ msgstr "Okänd kolumnförkortning char '%c' i '%s'"
 msgid "Unknown console type %q"
 msgstr "Okänd konsoltyp %q"
 
-#: cmd/incus/utils_sftp.go:415
+#: cmd/incus/utils_sftp.go:447
 #, c-format
 msgid "Unknown file type '%s'"
 msgstr "Okänd filtyp '%s'"
 
-#: cmd/incus/remote.go:1377
+#: cmd/incus/remote.go:1385
 #, fuzzy, c-format
 msgid "Unknown filter key %q"
 msgstr "Okänd filtyp '%s'"
@@ -9822,12 +9824,12 @@ msgstr "Okänd nyckel: %s"
 msgid "Unknown output type %q"
 msgstr "Okänd utdatatyp %q"
 
-#: cmd/incus/low_level.go:1201 cmd/incus/low_level.go:1403
+#: cmd/incus/low_level.go:1202 cmd/incus/low_level.go:1404
 #, fuzzy, c-format
 msgid "Unknown signature type %s"
 msgstr "Okänd filtyp '%s'"
 
-#: cmd/incus/low_level.go:926 cmd/incus/low_level.go:927
+#: cmd/incus/low_level.go:927 cmd/incus/low_level.go:928
 msgid "Unset UEFI variables"
 msgstr "Ta bort UEFI-variabler"
 
@@ -10136,7 +10138,7 @@ msgstr "Användaren avbröt konfigurationen"
 msgid "User aborted delete operation"
 msgstr "Användaren avbröt raderingsåtgärden"
 
-#: cmd/incus/low_level.go:661
+#: cmd/incus/low_level.go:662
 msgid "VARIABLE NAME"
 msgstr "VARIABELNAMN"
 
@@ -10157,7 +10159,7 @@ msgstr "VLAN-filtrering"
 msgid "VLAN:"
 msgstr "VLAN:"
 
-#: cmd/incus/low_level.go:661
+#: cmd/incus/low_level.go:662
 #, fuzzy
 msgid "Variable name"
 msgstr "variabel"
@@ -10410,16 +10412,16 @@ msgstr ""
 msgid "Whether the project uses a dedicated set of storage volumes"
 msgstr ""
 
-#: cmd/incus/remote.go:1293
+#: cmd/incus/remote.go:1301
 msgid "Whether the remote is global to the system"
 msgstr ""
 
-#: cmd/incus/remote.go:1291
+#: cmd/incus/remote.go:1299
 #, fuzzy
 msgid "Whether the remote is public"
 msgstr "Gör den här bilden offentlig"
 
-#: cmd/incus/remote.go:1292
+#: cmd/incus/remote.go:1300
 msgid "Whether the remote is statically defined"
 msgstr ""
 
@@ -10626,7 +10628,7 @@ msgstr "kommandoradsargument"
 msgid "condition"
 msgstr "villkor"
 
-#: cmd/incus/project.go:527 cmd/incus/remote.go:1306
+#: cmd/incus/project.go:527 cmd/incus/remote.go:1314
 msgid "current"
 msgstr "nuvarande"
 
@@ -10895,19 +10897,19 @@ msgstr ""
 "incus file create --type=symlink foo/bar baz\n"
 "   Skapar en symlänk /bar i instansen foo med målet baz."
 
-#: cmd/incus/file.go:1048
+#: cmd/incus/file.go:1054
 msgid ""
 "incus file info foo/etc/hosts\n"
 "    Show information on the /etc/hosts file of instance \"foo\"."
 msgstr ""
 
-#: cmd/incus/file.go:1099
+#: cmd/incus/file.go:1105
 msgid ""
 "incus file list foo/etc\n"
 "    List the files in the /etc directory of instance \"foo\"."
 msgstr ""
 
-#: cmd/incus/file.go:1160
+#: cmd/incus/file.go:1166
 msgid ""
 "incus file mount foo/root fooroot\n"
 "   To mount /root from the instance foo onto the local fooroot directory.\n"
@@ -10939,7 +10941,7 @@ msgstr ""
 "   För att hämta /etc/hosts från instansen och skriva dess utdata till "
 "standard ut."
 
-#: cmd/incus/file.go:793
+#: cmd/incus/file.go:799
 msgid ""
 "incus file push /etc/hosts foo/etc/hosts\n"
 "   To push /etc/hosts into the instance \"foo\".\n"
@@ -11077,7 +11079,7 @@ msgstr ""
 "list -c ns,user.comment:comment Lista\n"
 "instanser med deras körningsstatus och användarkommentar."
 
-#: cmd/incus/low_level.go:220
+#: cmd/incus/low_level.go:221
 msgid ""
 "incus low-level dump-memory vm1 memory-dump.elf --format=elf\n"
 "    Creates an ELF format memory dump of the vm1 instance."
@@ -11404,7 +11406,7 @@ msgid ""
 "    Upload a file to local instance \"c1\"."
 msgstr ""
 
-#: cmd/incus/remote.go:1761
+#: cmd/incus/remote.go:1769
 msgid ""
 "incus remote set-keepalive my-remote 30\n"
 "    Set a keepalive with 30 seconds timeout for my-remote\n"
@@ -11824,7 +11826,7 @@ msgstr "timeout för keepalive"
 msgid "key"
 msgstr "nyckel"
 
-#: cmd/incus/remote.go:1316
+#: cmd/incus/remote.go:1324
 msgid "last"
 msgstr "sista"
 
@@ -11840,7 +11842,7 @@ msgstr "lyssna port"
 msgid "member"
 msgstr "medlem"
 
-#: cmd/incus/remote.go:716
+#: cmd/incus/remote.go:724
 msgid "n"
 msgstr "n"
 
@@ -11878,7 +11880,7 @@ msgstr "no_color måste vara ett booleskt värde"
 msgid "not enough arguments; expected a value for %s"
 msgstr "inte tillräckligt med argument; förväntade sig ett värde för %s"
 
-#: cmd/incus/remote.go:708
+#: cmd/incus/remote.go:716
 msgid "ok (y/n/[fingerprint])?"
 msgstr "ok (y/n/[fingeravtryck])?"
 
@@ -11968,7 +11970,7 @@ msgstr "sshfs har stoppat"
 msgid "sshfs mounting %q on %q"
 msgstr "sshfs monterar %q på %q"
 
-#: cmd/incus/file.go:901
+#: cmd/incus/file.go:907
 msgid "stdin can only be used once, with no other source arguments"
 msgstr "stdin kan bara användas en gång, utan andra källargument"
 
@@ -12067,7 +12069,7 @@ msgstr "Lista tillgängliga fjärrkontroller"
 msgid "with --expanded"
 msgstr ""
 
-#: cmd/incus/remote.go:718
+#: cmd/incus/remote.go:726
 msgid "y"
 msgstr "j"
 
