@@ -1264,7 +1264,7 @@ func (c *cmdStorageBucketExport) run(cmd *cobra.Command, args []string) error {
 	// Prepare the download request.
 	progress := cli.ProgressRenderer{
 		Format: i18n.G("Exporting backup of storage bucket: %s"),
-		Quiet:  c.global.flagForceLocal,
+		Quiet:  c.global.flagQuiet,
 	}
 
 	backupFileRequest := incus.BackupFileRequest{
