@@ -100,6 +100,8 @@ type cmdFileCopy struct {
 	puller   *pullable
 	filePull *cmdFilePull
 	filePush *cmdFilePush
+
+	flagTargetProject string
 }
 
 var cmdFileCopyUsage = u.Usage{u.MakePath(u.Instance, u.Path).Remote().List(1), u.MakePath(u.Instance, u.Target(u.Path)).Remote()}
@@ -120,6 +122,7 @@ func (c *cmdFileCopy) command() *cobra.Command {
 	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagNoDereference, "no-dereference|P", i18n.G("Never follow symbolic links in source path"))
 	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagFollow, "follow|H", i18n.G("Follow command-line symbolic links in source path"))
 	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagDereference, "dereference|L", i18n.G("Always follow symbolic links in source path"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagTargetProject, "target-project", "", "", i18n.G("Copy to a project different from the source"))
 
 	cmd.RunE = c.run
 
@@ -146,9 +149,14 @@ func (c *cmdFileCopy) run(cmd *cobra.Command, args []string) error {
 	c.filePush.file.flagUID = c.file.flagUID
 	c.filePush.file.flagGID = c.file.flagGID
 	c.filePush.file.flagMode = c.file.flagMode
+	c.filePush.pusher.forceProject = c.flagTargetProject
 
 	targetPath := parsed[1].RemoteObject.List[1].String
 	d := parsed[1].RemoteServer
+	if c.flagTargetProject != "" {
+		d = d.UseProject(c.flagTargetProject)
+	}
+
 	dstInstance := parsed[1].RemoteObject.List[0].String
 	sftpConn, err := d.GetInstanceFileSFTP(dstInstance)
 	if err != nil {
@@ -803,6 +811,10 @@ echo "Hello world" | incus file push - foo/root/test
 // push runs the post-parsing command logic.
 func (c *cmdFilePush) push(srcFiles []pushFile, parsedTarget *u.Parsed) error {
 	d := parsedTarget.RemoteServer
+	if c.pusher.forceProject != "" {
+		d = d.UseProject(c.pusher.forceProject)
+	}
+
 	instanceName := parsedTarget.RemoteObject.List[0].String
 	target, targetIsDir := normalizePath(parsedTarget.RemoteObject.List[1].String)
 	targetExists := false

@@ -96,6 +96,8 @@ type cmdStorageVolumeFileCopy struct {
 	puller            *pullable
 	filePull          *cmdStorageVolumeFilePull
 	filePush          *cmdStorageVolumeFilePush
+
+	flagTargetProject string
 }
 
 var cmdStorageVolumeFileCopyUsage = u.Usage{u.Pool.Remote(), u.MakePath(u.Volume, u.Path), u.Target(u.Pool).Remote(), u.MakePath(u.Target(u.Volume), u.Target(u.Path))}
@@ -116,6 +118,7 @@ func (c *cmdStorageVolumeFileCopy) command() *cobra.Command {
 	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagNoDereference, "no-dereference|P", i18n.G("Never follow symbolic links in source path"))
 	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagFollow, "follow|H", i18n.G("Follow command-line symbolic links in source path"))
 	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagDereference, "dereference|L", i18n.G("Always follow symbolic links in source path"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagTargetProject, "target-project", "", "", i18n.G("Copy to a project different from the source"))
 
 	cmd.RunE = c.run
 
@@ -138,9 +141,14 @@ func (c *cmdStorageVolumeFileCopy) run(cmd *cobra.Command, args []string) error 
 	c.filePush.storageVolumeFile.flagUID = c.storageVolumeFile.flagUID
 	c.filePush.storageVolumeFile.flagGID = c.storageVolumeFile.flagGID
 	c.filePush.storageVolumeFile.flagMode = c.storageVolumeFile.flagMode
+	c.filePush.pusher.forceProject = c.flagTargetProject
 
 	targetPath := parsed[3].List[1].String
 	d := parsed[2].RemoteServer
+	if c.flagTargetProject != "" {
+		d = d.UseProject(c.flagTargetProject)
+	}
+
 	volName := parsed[3].StringList[0]
 
 	// Connect to SFTP.
@@ -940,6 +948,10 @@ echo "Hello world" | incus storage volume file push - local v1/test
 // push runs the post-parsing command logic.
 func (c *cmdStorageVolumeFilePush) push(srcFile pushFile, parsedPool *u.Parsed, parsedTarget *u.Parsed) error {
 	d := parsedPool.RemoteServer
+	if c.pusher.forceProject != "" {
+		d = d.UseProject(c.pusher.forceProject)
+	}
+
 	poolName := parsedPool.RemoteObject.String
 	volName := parsedTarget.List[0].String
 	target, targetIsDir := normalizePath(parsedTarget.List[1].String)
