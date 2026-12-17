@@ -24,6 +24,16 @@ For example, to list the `/etc` directory of the instance along with the type, s
 
     incus file list my-instance/etc
 
+## Show information on instance files
+
+To show the type, size, mode, ownership and timestamps of a file or directory in your instance, enter the following command:
+
+    incus file info <instance_name>/<path_to_file>
+
+The command fails if the path doesn't exist, which makes it suitable for checking whether a file is present in the instance.
+Symbolic links are not followed by default, their target is shown instead.
+To show information on the file a symbolic link points to, add the `-L` flag.
+
 ## Edit instance files
 
 To edit an instance file from your local machine, enter the following command:
