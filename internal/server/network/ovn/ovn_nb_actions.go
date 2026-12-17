@@ -1364,8 +1364,8 @@ func (o *NB) UpdateLogicalSwitchIPAllocation(ctx context.Context, switchName OVN
 	return nil
 }
 
-// ClearICVXLANMode removes ic-vxlan_mode=false from all switches as ovn-northd only checks for its presence.
-func (o *NB) ClearICVXLANMode(ctx context.Context) error {
+// clearICVXLANMode removes ic-vxlan_mode=false from all switches as ovn-northd only checks for its presence.
+func (o *NB) clearICVXLANMode(ctx context.Context) error {
 	logicalSwitches := []ovnNB.LogicalSwitch{}
 	err := o.client.WhereCache(func(ls *ovnNB.LogicalSwitch) bool {
 		return ls.OtherConfig["ic-vxlan_mode"] == "false"
