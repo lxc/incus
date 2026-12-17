@@ -12,16 +12,30 @@ import (
 	"github.com/lxc/incus/v7/shared/termios"
 )
 
+// progressLineMode indicates that each update should be printed on its own line.
+var progressLineMode = os.Getenv("INCUS_PROGRESS") == "line"
+
 // ProgressRenderer tracks the progress information.
 type ProgressRenderer struct {
 	Format string
 	Quiet  bool
 
 	maxLength int
+	lastLine  string
 	wait      time.Time
 	done      bool
 	lock      sync.Mutex
 	terminal  int
+}
+
+// printLine prints the message on its own line, skipping repeats.
+func (p *ProgressRenderer) printLine(msg string) {
+	if msg == "" || msg == p.lastLine {
+		return
+	}
+
+	p.lastLine = msg
+	fmt.Println(msg)
 }
 
 func (p *ProgressRenderer) truncate(msg string) string {
@@ -55,6 +69,12 @@ func (p *ProgressRenderer) Done(msg string) {
 	// Handle quiet mode
 	if p.Quiet {
 		msg = ""
+	}
+
+	// Handle line mode
+	if progressLineMode {
+		p.printLine(msg)
+		return
 	}
 
 	// Truncate msg to terminal length
@@ -99,6 +119,17 @@ func (p *ProgressRenderer) Update(status string) {
 
 	// Handle quiet mode
 	if p.Quiet {
+		return
+	}
+
+	// Handle line mode
+	if progressLineMode {
+		msg := "%s"
+		if p.Format != "" {
+			msg = p.Format
+		}
+
+		p.printLine(fmt.Sprintf(msg, status))
 		return
 	}
 
@@ -148,6 +179,12 @@ func (p *ProgressRenderer) Warn(status string, timeout time.Duration) {
 
 	// Check if we're already done
 	if p.done {
+		return
+	}
+
+	// Handle line mode
+	if progressLineMode {
+		p.printLine(status)
 		return
 	}
 
