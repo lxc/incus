@@ -12,10 +12,12 @@ import (
 
 	"github.com/cenkalti/backoff/v7"
 	"github.com/go-logr/logr"
+	ovsdbCache "github.com/ovn-kubernetes/libovsdb/cache"
 	ovsdbClient "github.com/ovn-kubernetes/libovsdb/client"
 	ovsdbModel "github.com/ovn-kubernetes/libovsdb/model"
 
 	ovnNB "github.com/lxc/incus/v7/internal/server/network/ovn/schema/ovn-nb"
+	"github.com/lxc/incus/v7/shared/logger"
 )
 
 // NB client.
@@ -137,13 +139,36 @@ func NewNB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 		return nil, err
 	}
 
+	// Add the client to the struct.
+	client.client = &timeoutClient{Client: ovn, name: "northbound"}
+
+	// Work around ovn-northd treating ic-vxlan_mode=false as VXLAN mode.
+	clearICVXLANMode := func(_ string, model ovsdbModel.Model) {
+		ls, ok := model.(*ovnNB.LogicalSwitch)
+		if !ok || ls.OtherConfig["ic-vxlan_mode"] != "false" {
+			return
+		}
+
+		go func() {
+			err := client.clearICVXLANMode(context.Background())
+			if err != nil {
+				logger.Warn("Failed clearing ic-vxlan_mode", logger.Ctx{"err": err})
+			}
+		}()
+	}
+
+	ovn.Cache().AddEventHandler(&ovsdbCache.EventHandlerFuncs{
+		AddFunc: clearICVXLANMode,
+		UpdateFunc: func(table string, _ ovsdbModel.Model, newModel ovsdbModel.Model) {
+			clearICVXLANMode(table, newModel)
+		},
+	})
+
 	monitorCookie, err := ovn.MonitorAll(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// Add the client to the struct.
-	client.client = &timeoutClient{Client: ovn, name: "northbound"}
 	client.cookie = monitorCookie
 
 	// Set finalizer to stop the monitor.

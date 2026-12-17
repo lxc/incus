@@ -1364,6 +1364,47 @@ func (o *NB) UpdateLogicalSwitchIPAllocation(ctx context.Context, switchName OVN
 	return nil
 }
 
+// clearICVXLANMode removes ic-vxlan_mode=false from all switches as ovn-northd only checks for its presence.
+func (o *NB) clearICVXLANMode(ctx context.Context) error {
+	logicalSwitches := []ovnNB.LogicalSwitch{}
+	err := o.client.WhereCache(func(ls *ovnNB.LogicalSwitch) bool {
+		return ls.OtherConfig["ic-vxlan_mode"] == "false"
+	}).List(ctx, &logicalSwitches)
+	if err != nil {
+		return err
+	}
+
+	operations := []ovsdb.Operation{}
+	for _, ls := range logicalSwitches {
+		updateOps, err := o.client.Where(&ls).Mutate(&ls, ovsModel.Mutation{
+			Field:   &ls.OtherConfig,
+			Mutator: ovsdb.MutateOperationDelete,
+			Value:   map[string]string{"ic-vxlan_mode": "false"},
+		})
+		if err != nil {
+			return err
+		}
+
+		operations = append(operations, updateOps...)
+	}
+
+	if len(operations) == 0 {
+		return nil
+	}
+
+	resp, err := o.client.Transact(ctx, operations...)
+	if err != nil {
+		return err
+	}
+
+	_, err = ovsdb.CheckOperationResults(resp, operations)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 // UpdateLogicalSwitchMulticastSnooping sets the multicast snooping config on the logical switch.
 func (o *NB) UpdateLogicalSwitchMulticastSnooping(ctx context.Context, switchName OVNSwitch, snoop bool) error {
 	// Get the logical switch.
