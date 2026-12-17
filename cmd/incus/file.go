@@ -83,10 +83,125 @@ func (c *cmdFile) command() *cobra.Command {
 	fileEditCmd := cmdFileEdit{global: c.global, file: c, filePull: &filePullCmd, filePush: &filePushCmd}
 	cmd.AddCommand(fileEditCmd.command())
 
+	// Copy.
+	fileCopyCmd := cmdFileCopy{global: c.global, file: c, puller: &pullable{}, filePull: &filePullCmd, filePush: &filePushCmd}
+	cmd.AddCommand(fileCopyCmd.command())
+
 	// Workaround for subcommand usage errors. See: https://github.com/spf13/cobra/issues/706
 	cmd.Args = cobra.NoArgs
 	cmd.Run = func(cmd *cobra.Command, _ []string) { _ = cmd.Usage() }
 	return cmd
+}
+
+// Copy.
+type cmdFileCopy struct {
+	global   *cmdGlobal
+	file     *cmdFile
+	puller   *pullable
+	filePull *cmdFilePull
+	filePush *cmdFilePush
+
+	flagTargetProject string
+}
+
+var cmdFileCopyUsage = u.Usage{u.MakePath(u.Instance, u.Path).Remote().List(1), u.MakePath(u.Instance, u.Target(u.Path)).Remote()}
+
+func (c *cmdFileCopy) command() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.Use = cli.U("copy", cmdFileCopyUsage...)
+	cmd.Short = i18n.G("Copy files across different instances")
+	cmd.Aliases = []string{"cp"}
+	cmd.Long = cli.FormatSection(color.DescriptionPrefix, i18n.G("Copy files across different instances"))
+
+	cli.AddIntFlag(cmd.Flags(), &c.file.flagUID, "uid", i18n.G("Set the files' UIDs on push"), -1)
+	cli.AddIntFlag(cmd.Flags(), &c.file.flagGID, "gid", i18n.G("Set the files' GIDs on push"), -1)
+	cli.AddStringFlag(cmd.Flags(), &c.file.flagMode, "mode", "", "", i18n.G("Set the file's perms on push (in recursive mode, only sets the target directory's permissions)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.file.flagMkdir, "create-dirs|p", i18n.G("Create any directories necessary"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagArchive, "archive|a", i18n.G("Preserve ownership, timestamps and mode (implies --recursive)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagRecursive, "recursive|r", i18n.G("Recursively transfer files"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagNoDereference, "no-dereference|P", i18n.G("Never follow symbolic links in source path"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagFollow, "follow|H", i18n.G("Follow command-line symbolic links in source path"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagDereference, "dereference|L", i18n.G("Always follow symbolic links in source path"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagTargetProject, "target-project", "", "", i18n.G("Copy to a project different from the source"))
+
+	cmd.RunE = c.run
+
+	return cmd
+}
+
+func (c *cmdFileCopy) run(cmd *cobra.Command, args []string) error {
+	// Do NOT blindly copy the following parsing line; it performs right-to-left parsing, which in
+	// most cases is NOT what you want.
+	parsed, err := c.global.Parse(cmdFileCopyUsage, cmd, args, true)
+	if err != nil {
+		return err
+	}
+
+	c.filePull.puller = c.puller
+	if len(parsed[0].List) > 1 {
+		c.filePush.pusher.forceMultiple = true
+		c.filePull.puller.forceMultiple = true
+	}
+
+	// Maybe a bit counter-intuitively, it is the puller that creates remote directories.
+	c.filePull.file.flagMkdir = c.file.flagMkdir
+	c.filePush.pusher.flagArchive = c.puller.flagArchive
+	c.filePush.file.flagUID = c.file.flagUID
+	c.filePush.file.flagGID = c.file.flagGID
+	c.filePush.file.flagMode = c.file.flagMode
+	c.filePush.pusher.forceProject = c.flagTargetProject
+
+	targetPath := parsed[1].RemoteObject.List[1].String
+	d := parsed[1].RemoteServer
+	if c.flagTargetProject != "" {
+		d = d.UseProject(c.flagTargetProject)
+	}
+
+	dstInfo, err := d.GetConnectionInfo()
+	if err != nil {
+		return err
+	}
+
+	// Copying within an instance would need to be handled on the server.
+	for _, p := range parsed[0].List {
+		srcInfo, err := p.RemoteServer.GetConnectionInfo()
+		if err != nil {
+			return err
+		}
+
+		if p.RemoteName == parsed[1].RemoteName && srcInfo.Project == dstInfo.Project && p.RemoteObject.List[0].String == parsed[1].RemoteObject.List[0].String {
+			return fmt.Errorf(i18n.G("Cannot copy within the same instance %s"), p.RemoteObject.List[0].String)
+		}
+	}
+
+	dstInstance := parsed[1].RemoteObject.List[0].String
+	sftpConn, err := d.GetInstanceFileSFTP(dstInstance)
+	if err != nil {
+		return err
+	}
+
+	if parsed[1].RemoteName != c.global.conf.DefaultRemote {
+		dstInstance = parsed[1].RemoteName + ":" + dstInstance
+	}
+
+	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
+	handler := newPullHandlerSFTP(sftpConn, dstInstance, c.file.flagUID, c.file.flagGID, func(src pushFile, dst string) error {
+		parsed[1].RemoteObject.List[1] = u.ParseString(dst)
+		return c.filePush.push([]pushFile{src}, parsed[1])
+	})
+
+	var errs []error
+	for _, p := range parsed[0].List {
+		srcInstance := p.RemoteObject.List[0].String
+		if p.RemoteName != c.global.conf.DefaultRemote {
+			srcInstance = p.RemoteName + ":" + srcInstance
+		}
+
+		handler.setSource(srcInstance)
+		errs = append(errs, c.filePull.pull(handler, []*u.Parsed{p}, targetPath), handler.err())
+	}
+
+	return errors.Join(errs...)
 }
 
 // Create.
@@ -242,7 +357,7 @@ func (c *cmdFileCreate) run(cmd *cobra.Command, args []string) error {
 				Length: contentLength,
 				Handler: func(percent int64, speed int64) {
 					progress.UpdateProgress(ioprogress.ProgressData{
-						Text: fmt.Sprintf("%d%% (%s/s)", percent, units.GetByteSizeString(speed, 2)),
+						Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), percent, units.GetByteSizeString(speed, 2)),
 					})
 				},
 			},
@@ -384,7 +499,7 @@ func (c *cmdFileEdit) run(cmd *cobra.Command, args []string) error {
 
 	// If stdin isn't a terminal, read text from it
 	if !termios.IsTerminal(getStdinFd()) {
-		return c.filePush.push([]string{os.Stdin.Name()}, parsed[0])
+		return c.filePush.push([]pushFile{&pushFileLocal{os.Stdin.Name()}}, parsed[0])
 	}
 
 	// Create temp file
@@ -399,7 +514,7 @@ func (c *cmdFileEdit) run(cmd *cobra.Command, args []string) error {
 
 	// Extract current value
 	defer logger.WarnOnError(func() error { return os.Remove(fname) }, "Failed to remove temporary file")
-	err = c.filePull.pull(parsed, fname)
+	err = c.filePull.pull(&pullHandlerLocal{}, parsed, fname)
 	if err != nil {
 		return err
 	}
@@ -411,7 +526,7 @@ func (c *cmdFileEdit) run(cmd *cobra.Command, args []string) error {
 	}
 
 	// Push the result
-	err = c.filePush.push([]string{fname}, parsed[0])
+	err = c.filePush.push([]pushFile{&pushFileLocal{fname}}, parsed[0])
 	if err != nil {
 		return err
 	}
@@ -462,10 +577,11 @@ incus file pull foo/etc/hosts -
 }
 
 // pull runs the post-parsing command logic.
-func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
+func (c *cmdFilePull) pull(handler pullHandler, parsedFiles []*u.Parsed, target string) error {
 	targetIsDir := strings.HasSuffix(target, "/")
+	target = path.Clean(target)
 	targetExists := true
-	targetInfo, err := os.Stat(target)
+	targetInfo, err := handler.stat(target)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -479,31 +595,28 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 		return err
 	}
 
-	/*
-	 * If the path exists, just use it. If it doesn't exist, it might be a
-	 * directory in one of three cases:
-	 *   1. Someone explicitly put "/" at the end
-	 *   2. Someone provided more than one source. In this case the target
-	 *      should be a directory so we can save all the files into it.
-	 *   3. We are dealing with recursive copy
-	 */
 	if targetExists {
 		targetIsDir = targetInfo.IsDir()
-		if !targetIsDir && len(parsedFiles) > 1 {
+		if !targetIsDir && (c.puller.forceMultiple || len(parsedFiles) > 1) {
 			return errors.New(i18n.G("More than one file to download, but target is not a directory"))
 		}
-	} else if targetIsDir || len(parsedFiles) > 1 {
-		err := os.MkdirAll(target, DirMode)
-		if err != nil {
-			return err
+	} else if c.file.flagMkdir {
+		// If -p is passed and we only have a single source path, we can only create directories up to
+		// the one containing the target, as the target itself is to be manually created only if it ends
+		// with a `/` and the source is not a directory.
+		if c.puller.forceMultiple || len(parsedFiles) > 1 {
+			err = handler.mkdirAll(target, DirMode)
+			targetExists = true
+			targetIsDir = true
+		} else {
+			err = handler.mkdirAll(handler.dir(target), DirMode)
 		}
 
-		targetIsDir = true
-	} else if c.file.flagMkdir {
-		err := os.MkdirAll(filepath.Dir(target), DirMode)
 		if err != nil {
 			return err
 		}
+	} else if c.puller.forceMultiple || len(parsedFiles) > 1 {
+		return errors.New(i18n.G("Missing target directory"))
 	}
 
 	sftpClients := map[string]*sftp.Client{}
@@ -521,7 +634,10 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 			d := p.RemoteServer
 			instanceName := p.RemoteObject.List[0].String
 			filePath := p.RemoteObject.List[1].String
-			instanceID := p.RemoteName + ":" + instanceName
+			instanceID := instanceName
+			if p.RemoteName != c.global.conf.DefaultRemote {
+				instanceID = p.RemoteName + ":" + instanceID
+			}
 
 			sftpConn, ok := sftpClients[instanceID]
 			if !ok {
@@ -535,18 +651,32 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 
 			srcInfo, normalizedPath, err := c.puller.statFile(sftpConn, filePath)
 			if err != nil {
-				return err
+				return fmt.Errorf(i18n.G("Failed getting information on %s in %s: %w"), filePath, instanceID, err)
 			}
 
 			// Recursively copy directories.
 			if srcInfo.IsDir() {
-				return sftpRecursivePullFile(sftpConn, srcInfo, filePath, normalizedPath, target, c.global.flagQuiet, c.puller.flagArchive, c.puller.flagDereference, len(parsedFiles) > 1 || util.PathExists(target))
+				return sftpRecursivePullFile(sftpConn, handler, srcInfo, filePath, normalizedPath, target, c.global.flagQuiet, c.puller.flagArchive, c.puller.flagDereference, c.puller.forceMultiple || len(parsedFiles) > 1 || targetExists)
+			}
+
+			if !targetExists && targetIsDir {
+				if !c.file.flagMkdir {
+					return errors.New(i18n.G("Missing target directory"))
+				}
+
+				err = handler.mkdir(target, DirMode)
+				if err != nil {
+					return err
+				}
+
+				targetExists = true
+				targetIsDir = true
 			}
 
 			// Determine the target path.
 			var targetPath string
 			if targetIsDir {
-				targetPath = filepath.Join(target, path.Base(normalizedPath))
+				targetPath = handler.join(target, path.Base(normalizedPath))
 			} else {
 				targetPath = target
 			}
@@ -556,7 +686,7 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 			var f *os.File
 			var linkName string
 
-			if isStdout(targetPath) {
+			if handler.isLocal() && isStdout(targetPath) {
 				f = os.Stdout
 			} else if targetIsLink {
 				linkName, err = sftpConn.ReadLink(normalizedPath)
@@ -565,7 +695,7 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 				}
 			} else {
 				// New files get the source permissions (masked by the umask), existing ones keep theirs.
-				f, err = os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, srcInfo.Mode().Perm())
+				f, err = handler.open(targetPath, srcInfo, normalizedPath)
 				if err != nil {
 					return err
 				}
@@ -587,7 +717,7 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 						}
 
 						progress.UpdateProgress(ioprogress.ProgressData{
-							Text: fmt.Sprintf("%s (%s/s)",
+							Text: fmt.Sprintf(i18n.G("%s (%s/s)"),
 								units.GetByteSizeString(bytesReceived, 2),
 								units.GetByteSizeString(speed, 2)),
 						})
@@ -596,7 +726,7 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 			}
 
 			if targetIsLink {
-				err = os.Symlink(linkName, targetPath)
+				err = handler.symlink(linkName, targetPath)
 				if err != nil {
 					progress.Done("")
 					return err
@@ -616,8 +746,8 @@ func (c *cmdFilePull) pull(parsedFiles []*u.Parsed, target string) error {
 				}
 			}
 
-			if c.puller.flagArchive && !isStdout(targetPath) {
-				sftpSetLocalAttrs(targetPath, srcInfo)
+			if c.puller.flagArchive && (!handler.isLocal() || !isStdout(targetPath)) {
+				sftpSetLocalAttrs(handler, targetPath, srcInfo)
 			}
 
 			progress.Done("")
@@ -643,7 +773,7 @@ func (c *cmdFilePull) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	return c.pull(parsed[0].List, parsed[1].String)
+	return c.pull(&pullHandlerLocal{}, parsed[0].List, parsed[1].String)
 }
 
 // Push.
@@ -692,8 +822,12 @@ echo "Hello world" | incus file push - foo/root/test
 }
 
 // push runs the post-parsing command logic.
-func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
+func (c *cmdFilePush) push(srcFiles []pushFile, parsedTarget *u.Parsed) error {
 	d := parsedTarget.RemoteServer
+	if c.pusher.forceProject != "" {
+		d = d.UseProject(c.pusher.forceProject)
+	}
+
 	instanceName := parsedTarget.RemoteObject.List[0].String
 	target, targetIsDir := normalizePath(parsedTarget.RemoteObject.List[1].String)
 	targetExists := false
@@ -726,8 +860,8 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 	}
 
 	srcMode := fs.FileMode(0)
-	if len(srcFiles) == 1 && !isStdin(srcFiles[0]) {
-		srcStat, err := os.Stat(srcFiles[0])
+	if !c.pusher.forceMultiple && len(srcFiles) == 1 && !srcFiles[0].isStdin() {
+		srcStat, err := srcFiles[0].stat()
 		if err != nil {
 			return err
 		}
@@ -746,7 +880,7 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 	}
 
 	var errs []error
-	canProcessStdin := len(srcFiles) == 1
+	canProcessStdin := !c.pusher.forceMultiple && len(srcFiles) == 1
 	usePercentage := true
 
 	// Push the files
@@ -762,7 +896,7 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 				Mode: mode,
 			}
 
-			if isStdin(srcPath) {
+			if srcPath.isStdin() {
 				if !canProcessStdin {
 					return errors.New(i18n.G("stdin can only be used once, with no other source arguments"))
 				}
@@ -776,23 +910,24 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 				f = os.Stdin
 			} else {
 				var wPath string
-				srcInfo, wPath, err = c.pusher.statFile(srcPath)
+				srcInfo, wPath, err = srcPath.statProperFile(c.pusher)
 				if err != nil {
 					return err
 				}
 
-				// Recursively copy directories.
+				// Recursively copy directories. Cross-instance copy cannot enter this branch.
 				if srcInfo.IsDir() {
-					return sftpRecursivePushFile(sftpConn, wPath, srcPath, target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, len(srcFiles) > 1 || targetExists)
+					return sftpRecursivePushFile(sftpConn, wPath, srcPath.filename(), target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, len(srcFiles) > 1 || targetExists)
 				}
 
 				if srcInfo.Mode()&os.ModeSymlink != 0 {
-					linkTarget, err = os.Readlink(srcPath)
+					// Cross-instance copy cannot enter this branch.
+					linkTarget, err = os.Readlink(srcPath.filename())
 					if err != nil {
 						return err
 					}
 				} else {
-					f, err = os.Open(srcPath)
+					f, err = srcPath.open()
 					if err != nil {
 						return fmt.Errorf(i18n.G("Failed to open source file %q: %v"), f, err)
 					}
@@ -805,7 +940,7 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 			// Determine the target path.
 			var targetPath string
 			if targetIsDir {
-				targetPath = path.Join(target, filepath.Base(srcPath))
+				targetPath = path.Join(target, filepath.Base(srcPath.filename()))
 			} else {
 				targetPath = target
 			}
@@ -842,16 +977,16 @@ func (c *cmdFilePush) push(srcFiles []string, parsedTarget *u.Parsed) error {
 						Length: size,
 						Handler: func(v int64, speed int64) {
 							if usePercentage {
-								progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf("%d%% (%s/s)", v, units.GetByteSizeString(speed, 2))})
+								progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), v, units.GetByteSizeString(speed, 2))})
 							} else {
-								progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf("%s (%s/s)", units.GetByteSizeString(v, 2), units.GetByteSizeString(speed, 2))})
+								progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf(i18n.G("%s (%s/s)"), units.GetByteSizeString(v, 2), units.GetByteSizeString(speed, 2))})
 							}
 						},
 					},
 				}, f)
 			}
 
-			logger.Infof("Pushing %s to %s (%s)", srcPath, targetPath, args.Type)
+			logger.Infof(i18n.G("Pushing %s to %s (%s)"), srcPath, targetPath, args.Type)
 			err = sftpCreateFile(sftpConn, targetPath, args, true)
 			progress.Done("")
 			if err != nil {
@@ -884,7 +1019,12 @@ func (c *cmdFilePush) run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	return c.push(parsed[0].StringList, parsed[1])
+	paths := make([]pushFile, len(parsed[0].StringList))
+	for i, p := range parsed[0].StringList {
+		paths[i] = &pushFileLocal{p}
+	}
+
+	return c.push(paths, parsed[1])
 }
 
 // Info.

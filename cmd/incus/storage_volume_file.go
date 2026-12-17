@@ -77,10 +77,114 @@ func (c *cmdStorageVolumeFile) command() *cobra.Command {
 	storageVolumeFileEditCmd := cmdStorageVolumeFileEdit{global: c.global, filePull: &storageVolumeFilePullCmd, filePush: &storageVolumeFilePushCmd}
 	cmd.AddCommand(storageVolumeFileEditCmd.command())
 
+	// Copy.
+	storageVolumeFileCopyCmd := cmdStorageVolumeFileCopy{global: c.global, storage: c.storage, storageVolume: c.storageVolume, storageVolumeFile: c, puller: &pullable{}, filePull: &storageVolumeFilePullCmd, filePush: &storageVolumeFilePushCmd}
+	cmd.AddCommand(storageVolumeFileCopyCmd.command())
+
 	// Workaround for subcommand usage errors. See: https://github.com/spf13/cobra/issues/706
 	cmd.Args = cobra.NoArgs
 	cmd.Run = func(cmd *cobra.Command, _ []string) { _ = cmd.Usage() }
 	return cmd
+}
+
+// Copy.
+type cmdStorageVolumeFileCopy struct {
+	global            *cmdGlobal
+	storage           *cmdStorage
+	storageVolume     *cmdStorageVolume
+	storageVolumeFile *cmdStorageVolumeFile
+	puller            *pullable
+	filePull          *cmdStorageVolumeFilePull
+	filePush          *cmdStorageVolumeFilePush
+
+	flagTargetProject string
+}
+
+var cmdStorageVolumeFileCopyUsage = u.Usage{u.Pool.Remote(), u.MakePath(u.Volume, u.Path), u.Target(u.Pool).Remote(), u.MakePath(u.Target(u.Volume), u.Target(u.Path))}
+
+func (c *cmdStorageVolumeFileCopy) command() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.Use = cli.U("copy", cmdStorageVolumeFileCopyUsage...)
+	cmd.Short = i18n.G("Copy files across different custom volumes")
+	cmd.Aliases = []string{"cp"}
+	cmd.Long = cli.FormatSection(color.DescriptionPrefix, i18n.G("Copy files across different custom volumes"))
+
+	cli.AddIntFlag(cmd.Flags(), &c.storageVolumeFile.flagUID, "uid", i18n.G("Set the files' UIDs on push"), -1)
+	cli.AddIntFlag(cmd.Flags(), &c.storageVolumeFile.flagGID, "gid", i18n.G("Set the files' GIDs on push"), -1)
+	cli.AddStringFlag(cmd.Flags(), &c.storageVolumeFile.flagMode, "mode", "", "", i18n.G("Set the file's perms on push (in recursive mode, only sets the target directory's permissions)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.storageVolumeFile.flagMkdir, "create-dirs|p", i18n.G("Create any directories necessary"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagArchive, "archive|a", i18n.G("Preserve ownership, timestamps and mode (implies --recursive)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagRecursive, "recursive|r", i18n.G("Recursively transfer files"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagNoDereference, "no-dereference|P", i18n.G("Never follow symbolic links in source path"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagFollow, "follow|H", i18n.G("Follow command-line symbolic links in source path"))
+	cli.AddBoolFlag(cmd.Flags(), &c.puller.flagDereference, "dereference|L", i18n.G("Always follow symbolic links in source path"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagTargetProject, "target-project", "", "", i18n.G("Copy to a project different from the source"))
+
+	cmd.RunE = c.run
+
+	return cmd
+}
+
+func (c *cmdStorageVolumeFileCopy) run(cmd *cobra.Command, args []string) error {
+	parsed, err := c.global.Parse(cmdStorageVolumeFileCopyUsage, cmd, args)
+	if err != nil {
+		return err
+	}
+
+	c.filePull.puller = c.puller
+	// Maybe a bit counter-intuitively, it is the puller that creates the remote directory.
+	c.filePull.storageVolumeFile.flagMkdir = c.storageVolumeFile.flagMkdir
+	c.filePull.storageVolumeFile.flagUID = c.storageVolumeFile.flagUID
+	c.filePull.storageVolumeFile.flagGID = c.storageVolumeFile.flagGID
+
+	c.filePush.pusher.flagArchive = c.puller.flagArchive
+	c.filePush.storageVolumeFile.flagUID = c.storageVolumeFile.flagUID
+	c.filePush.storageVolumeFile.flagGID = c.storageVolumeFile.flagGID
+	c.filePush.storageVolumeFile.flagMode = c.storageVolumeFile.flagMode
+	c.filePush.pusher.forceProject = c.flagTargetProject
+
+	targetPath := parsed[3].List[1].String
+	d := parsed[2].RemoteServer
+	if c.flagTargetProject != "" {
+		d = d.UseProject(c.flagTargetProject)
+	}
+
+	volName := parsed[3].StringList[0]
+
+	// Connect to SFTP.
+	sftpConn, err := d.GetStoragePoolVolumeFileSFTP(parsed[2].RemoteObject.String, "custom", volName)
+	if err != nil {
+		return fmt.Errorf(i18n.G("Failed connecting to volume SFTP: %w"), err)
+	}
+
+	dstLocation := formatRemote(c.global.conf, parsed[2]) + "/custom/" + volName
+
+	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
+	handler := newPullHandlerSFTP(sftpConn, dstLocation, c.storageVolumeFile.flagUID, c.storageVolumeFile.flagGID, func(src pushFile, dst string) error {
+		parsed[3].List[1] = u.ParseString(dst)
+		return c.filePush.push(src, parsed[2], parsed[3])
+	})
+
+	// Copying within a volume would need to be handled on the server.
+	srcLocation := formatRemote(c.global.conf, parsed[0]) + "/custom/" + parsed[1].StringList[0]
+	if srcLocation == dstLocation {
+		srcInfo, err := parsed[0].RemoteServer.GetConnectionInfo()
+		if err != nil {
+			return err
+		}
+
+		dstInfo, err := d.GetConnectionInfo()
+		if err != nil {
+			return err
+		}
+
+		if srcInfo.Project == dstInfo.Project {
+			return fmt.Errorf(i18n.G("Cannot copy within the same volume %s"), dstLocation)
+		}
+	}
+
+	handler.setSource(srcLocation)
+	return errors.Join(c.filePull.pull(handler, parsed[0], parsed[1], targetPath), handler.err())
 }
 
 // Create.
@@ -235,7 +339,7 @@ func (c *cmdStorageVolumeFileCreate) run(cmd *cobra.Command, args []string) erro
 				Length: contentLength,
 				Handler: func(percent int64, speed int64) {
 					progress.UpdateProgress(ioprogress.ProgressData{
-						Text: fmt.Sprintf("%d%% (%s/s)", percent, units.GetByteSizeString(speed, 2)),
+						Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), percent, units.GetByteSizeString(speed, 2)),
 					})
 				},
 			},
@@ -515,7 +619,7 @@ func (c *cmdStorageVolumeFileMount) run(cmd *cobra.Command, args []string) error
 		// Connect to SFTP.
 		sftpConn, err := d.GetStoragePoolVolumeFileSFTPConn(poolName, "custom", volName)
 		if err != nil {
-			return fmt.Errorf(i18n.G("Failed connecting to instance SFTP: %w"), err)
+			return fmt.Errorf(i18n.G("Failed connecting to volume SFTP: %w"), err)
 		}
 
 		defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
@@ -572,7 +676,7 @@ func (c *cmdStorageVolumeFileEdit) run(cmd *cobra.Command, args []string) error 
 
 	// If stdin isn't a terminal, read text from it
 	if !termios.IsTerminal(getStdinFd()) {
-		return c.filePush.push(os.Stdin.Name(), parsed[0], parsed[1])
+		return c.filePush.push(&pushFileLocal{os.Stdin.Name()}, parsed[0], parsed[1])
 	}
 
 	// Create temp file
@@ -587,7 +691,7 @@ func (c *cmdStorageVolumeFileEdit) run(cmd *cobra.Command, args []string) error 
 
 	// Extract current value
 	defer logger.WarnOnError(func() error { return os.Remove(fname) }, "Failed to remove temporary file")
-	err = c.filePull.pull(parsed[0], parsed[1], fname)
+	err = c.filePull.pull(&pullHandlerLocal{}, parsed[0], parsed[1], fname)
 	if err != nil {
 		return err
 	}
@@ -599,7 +703,7 @@ func (c *cmdStorageVolumeFileEdit) run(cmd *cobra.Command, args []string) error 
 	}
 
 	// Push the result
-	err = c.filePush.push(fname, parsed[0], parsed[1])
+	err = c.filePush.push(&pushFileLocal{fname}, parsed[0], parsed[1])
 	if err != nil {
 		return err
 	}
@@ -652,15 +756,16 @@ incus storage volume file pull local v1/etc/hosts -
 }
 
 // pull runs the post-parsing command logic.
-func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Parsed, target string) error {
+func (c *cmdStorageVolumeFilePull) pull(handler pullHandler, parsedPool *u.Parsed, parsedPath *u.Parsed, target string) error {
 	d := parsedPool.RemoteServer
 	poolName := parsedPool.RemoteObject.String
 	volName := parsedPath.List[0].String
 	fPath := "/" + parsedPath.List[1].String
 
 	targetIsDir := strings.HasSuffix(target, "/")
+	target = path.Clean(target)
 	targetExists := true
-	targetInfo, err := os.Stat(target)
+	targetInfo, err := handler.stat(target)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -674,21 +779,13 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 		return err
 	}
 
-	/*
-	 * If the path exists, just use it. If it doesn't exist, it might be a
-	 * directory in one of two cases:
-	 *   1. Someone explicitly put "/" at the end
-	 *   2. We are dealing with recursive copy
-	 */
 	if targetExists {
 		targetIsDir = targetInfo.IsDir()
-	} else if targetIsDir {
-		err := os.MkdirAll(target, DirMode)
-		if err != nil {
-			return err
-		}
 	} else if c.storageVolumeFile.flagMkdir {
-		err := os.MkdirAll(filepath.Dir(target), DirMode)
+		// If -p is passed, we can only create directories up to the one containing the target, as the
+		// target itself is to be manually created only if it ends with a `/` and the source is not a
+		// directory.
+		err = handler.mkdirAll(handler.dir(target), DirMode)
 		if err != nil {
 			return err
 		}
@@ -697,7 +794,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 	// Connect to SFTP.
 	sftpConn, err := d.GetStoragePoolVolumeFileSFTP(poolName, "custom", volName)
 	if err != nil {
-		return fmt.Errorf(i18n.G("Failed connecting to instance SFTP: %w"), err)
+		return fmt.Errorf(i18n.G("Failed connecting to volume SFTP: %w"), err)
 	}
 
 	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
@@ -709,12 +806,25 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 
 	// Recursively copy directories.
 	if srcInfo.IsDir() {
-		return sftpRecursivePullFile(sftpConn, srcInfo, fPath, normalizedPath, target, c.global.flagQuiet, c.puller.flagArchive, c.puller.flagDereference, util.PathExists(target))
+		return sftpRecursivePullFile(sftpConn, handler, srcInfo, fPath, normalizedPath, target, c.global.flagQuiet, c.puller.flagArchive, c.puller.flagDereference, targetExists)
+	}
+
+	if !targetExists && targetIsDir {
+		if !c.storageVolumeFile.flagMkdir {
+			return errors.New(i18n.G("Missing target directory"))
+		}
+
+		err = handler.mkdir(target, DirMode)
+		if err != nil {
+			return err
+		}
+
+		targetIsDir = true
 	}
 
 	var targetPath string
 	if targetIsDir {
-		targetPath = filepath.Join(target, path.Base(normalizedPath))
+		targetPath = handler.join(target, path.Base(normalizedPath))
 	} else {
 		targetPath = target
 	}
@@ -724,7 +834,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 	var f *os.File
 	var linkName string
 
-	if isStdout(targetPath) {
+	if handler.isLocal() && isStdout(targetPath) {
 		f = os.Stdout
 	} else if targetIsLink {
 		linkName, err = sftpConn.ReadLink(normalizedPath)
@@ -733,7 +843,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 		}
 	} else {
 		// New files get the source permissions (masked by the umask), existing ones keep theirs.
-		f, err = os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, srcInfo.Mode().Perm())
+		f, err = handler.open(targetPath, srcInfo, normalizedPath)
 		if err != nil {
 			return err
 		}
@@ -755,7 +865,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 				}
 
 				progress.UpdateProgress(ioprogress.ProgressData{
-					Text: fmt.Sprintf("%s (%s/s)",
+					Text: fmt.Sprintf(i18n.G("%s (%s/s)"),
 						units.GetByteSizeString(bytesReceived, 2),
 						units.GetByteSizeString(speed, 2)),
 				})
@@ -764,7 +874,7 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 	}
 
 	if targetIsLink {
-		err = os.Symlink(linkName, targetPath)
+		err = handler.symlink(linkName, targetPath)
 		if err != nil {
 			progress.Done("")
 			return err
@@ -784,8 +894,8 @@ func (c *cmdStorageVolumeFilePull) pull(parsedPool *u.Parsed, parsedPath *u.Pars
 		}
 	}
 
-	if c.puller.flagArchive && !isStdout(targetPath) {
-		sftpSetLocalAttrs(targetPath, srcInfo)
+	if c.puller.flagArchive && (!handler.isLocal() || !isStdout(targetPath)) {
+		sftpSetLocalAttrs(handler, targetPath, srcInfo)
 	}
 
 	progress.Done("")
@@ -798,7 +908,7 @@ func (c *cmdStorageVolumeFilePull) run(cmd *cobra.Command, args []string) error 
 		return err
 	}
 
-	return c.pull(parsed[0], parsed[1], parsed[2].String)
+	return c.pull(&pullHandlerLocal{}, parsed[0], parsed[1], parsed[2].String)
 }
 
 // Push.
@@ -849,8 +959,12 @@ echo "Hello world" | incus storage volume file push - local v1/test
 }
 
 // push runs the post-parsing command logic.
-func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, parsedTarget *u.Parsed) error {
+func (c *cmdStorageVolumeFilePush) push(srcFile pushFile, parsedPool *u.Parsed, parsedTarget *u.Parsed) error {
 	d := parsedPool.RemoteServer
+	if c.pusher.forceProject != "" {
+		d = d.UseProject(c.pusher.forceProject)
+	}
+
 	poolName := parsedPool.RemoteObject.String
 	volName := parsedTarget.List[0].String
 	target, targetIsDir := normalizePath(parsedTarget.List[1].String)
@@ -864,7 +978,7 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 	// Connect to SFTP.
 	sftpConn, err := d.GetStoragePoolVolumeFileSFTP(poolName, "custom", volName)
 	if err != nil {
-		return fmt.Errorf(i18n.G("Failed connecting to instance SFTP: %w"), err)
+		return fmt.Errorf(i18n.G("Failed connecting to volume SFTP: %w"), err)
 	}
 
 	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
@@ -882,8 +996,8 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 	}
 
 	srcMode := fs.FileMode(0)
-	if !isStdin(srcFile) {
-		srcStat, err := os.Stat(srcFile)
+	if !srcFile.isStdin() {
+		srcStat, err := srcFile.stat()
 		if err != nil {
 			return err
 		}
@@ -913,7 +1027,7 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 		Mode: mode,
 	}
 
-	if isStdin(srcFile) {
+	if srcFile.isStdin() {
 		if targetIsDir {
 			return errors.New(i18n.G("A target file name must be specified when pushing from stdin; the target is a directory"))
 		}
@@ -922,23 +1036,24 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 		usePercentage = false
 	} else {
 		var wPath string
-		srcInfo, wPath, err = c.pusher.statFile(srcFile)
+		srcInfo, wPath, err = srcFile.statProperFile(c.pusher)
 		if err != nil {
 			return err
 		}
 
-		// Recursively copy directories.
+		// Recursively copy directories. Cross-volume copy cannot enter this branch.
 		if srcInfo.IsDir() {
-			return sftpRecursivePushFile(sftpConn, wPath, srcFile, target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, targetExists)
+			return sftpRecursivePushFile(sftpConn, wPath, srcFile.filename(), target, args, c.global.flagQuiet, c.pusher.flagArchive, c.pusher.flagDereference, targetExists)
 		}
 
 		if srcInfo.Mode()&os.ModeSymlink != 0 {
-			linkTarget, err = os.Readlink(srcFile)
+			// Cross-volume copy cannot enter this branch.
+			linkTarget, err = os.Readlink(srcFile.filename())
 			if err != nil {
 				return err
 			}
 		} else {
-			f, err = os.Open(srcFile)
+			f, err = srcFile.open()
 			if err != nil {
 				return fmt.Errorf(i18n.G("Failed to open source file %q: %v"), f, err)
 			}
@@ -951,7 +1066,7 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 	// Determine the target path.
 	var targetPath string
 	if targetIsDir {
-		targetPath = path.Join(target, filepath.Base(srcFile))
+		targetPath = path.Join(target, filepath.Base(srcFile.filename()))
 	} else {
 		targetPath = target
 	}
@@ -988,16 +1103,16 @@ func (c *cmdStorageVolumeFilePush) push(srcFile string, parsedPool *u.Parsed, pa
 				Length: size,
 				Handler: func(v int64, speed int64) {
 					if usePercentage {
-						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf("%d%% (%s/s)", v, units.GetByteSizeString(speed, 2))})
+						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf(i18n.G("%d%% (%s/s)"), v, units.GetByteSizeString(speed, 2))})
 					} else {
-						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf("%s (%s/s)", units.GetByteSizeString(v, 2), units.GetByteSizeString(speed, 2))})
+						progress.UpdateProgress(ioprogress.ProgressData{Text: fmt.Sprintf(i18n.G("%s (%s/s)"), units.GetByteSizeString(v, 2), units.GetByteSizeString(speed, 2))})
 					}
 				},
 			},
 		}, f)
 	}
 
-	logger.Infof("Pushing %s to %s (%s)", srcFile, targetPath, args.Type)
+	logger.Infof(i18n.G("Pushing %s to %s (%s)"), srcFile, targetPath, args.Type)
 	err = sftpCreateFile(sftpConn, targetPath, args, true)
 	progress.Done("")
 	if err != nil {
@@ -1017,5 +1132,5 @@ func (c *cmdStorageVolumeFilePush) run(cmd *cobra.Command, args []string) error 
 		return err
 	}
 
-	return c.push(parsed[0].String, parsed[1], parsed[2])
+	return c.push(&pushFileLocal{parsed[0].String}, parsed[1], parsed[2])
 }
