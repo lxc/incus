@@ -53,6 +53,10 @@ func (c *cmdStorageVolumeFile) command() *cobra.Command {
 	storageVolumeFileDeleteCmd := cmdStorageVolumeFileDelete{global: c.global, storage: c.storage, storageVolume: c.storageVolume, storageVolumeFile: c}
 	cmd.AddCommand(storageVolumeFileDeleteCmd.command())
 
+	// Info
+	storageVolumeFileInfoCmd := cmdStorageVolumeFileInfo{global: c.global, storage: c.storage, storageVolume: c.storageVolume, storageVolumeFile: c}
+	cmd.AddCommand(storageVolumeFileInfoCmd.command())
+
 	// List
 	storageVolumeFileListCmd := cmdStorageVolumeFileList{global: c.global, storage: c.storage, storageVolume: c.storageVolume, storageVolumeFile: c, lister: &listable[fileListEntry]{global: c.global}}
 	cmd.AddCommand(storageVolumeFileListCmd.command())
@@ -313,6 +317,60 @@ func (c *cmdStorageVolumeFileDelete) run(cmd *cobra.Command, args []string) erro
 	}
 
 	return nil
+}
+
+// Info.
+type cmdStorageVolumeFileInfo struct {
+	global            *cmdGlobal
+	storage           *cmdStorage
+	storageVolume     *cmdStorageVolume
+	storageVolumeFile *cmdStorageVolumeFile
+
+	flagDereference bool
+}
+
+var cmdStorageVolumeFileInfoUsage = u.Usage{u.Pool.Remote(), u.MakePath(u.Volume, u.Path)}
+
+func (c *cmdStorageVolumeFileInfo) command() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.Use = cli.U("info", cmdStorageVolumeFileInfoUsage...)
+	cmd.Short = i18n.G("Show information on files in custom volumes")
+	cmd.Long = cli.FormatSection(color.DescriptionPrefix, i18n.G(
+		`Show information on files in custom volumes.
+The command fails if the file doesn't exist.`,
+	))
+	cmd.Example = cli.FormatSection("", i18n.G(
+		`incus storage volume file info default vol1/data/foo
+    Show information on the data/foo file of custom volume "vol1".`,
+	))
+
+	cli.AddBoolFlag(cmd.Flags(), &c.flagDereference, "dereference|L", i18n.G("Follow symbolic links"))
+
+	cmd.RunE = c.run
+
+	return cmd
+}
+
+func (c *cmdStorageVolumeFileInfo) run(cmd *cobra.Command, args []string) error {
+	parsed, err := c.global.Parse(cmdStorageVolumeFileInfoUsage, cmd, args)
+	if err != nil {
+		return err
+	}
+
+	d := parsed[0].RemoteServer
+	poolName := parsed[0].RemoteObject.String
+	volName := parsed[1].List[0].String
+	fPath := parsed[1].List[1].String
+
+	// Connect to SFTP.
+	sftpConn, err := d.GetStoragePoolVolumeFileSFTP(poolName, "custom", volName)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
+
+	return sftpShowFileInfo(sftpConn, fPath, c.flagDereference)
 }
 
 // List.
