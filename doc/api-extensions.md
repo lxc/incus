@@ -3725,3 +3725,7 @@ NICs get one address per family, assigned from the subnets if not configured and
 
 For virtual machines, the NIC's addresses are handed out over DHCP as a `/32` and over DHCPv6 as a `/128` behind the host-side gateways.
 This is controlled by the new `ipv4.dhcp` and `ipv6.dhcp` keys, with `dns.nameservers` setting the advertised DNS servers.
+
+## `logging_loki_tenant`
+
+Adds a new `logging.NAME.target.tenant` server configuration key to set the tenant ID (`X-Scope-OrgID` header) used when sending events to a multi-tenant Loki server.

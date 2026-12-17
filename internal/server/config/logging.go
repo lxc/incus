@@ -73,6 +73,14 @@ func GetLoggingRuleForKey(key string) (Key, error) {
 		//  scope: global
 		//  shortdesc: Labels for a Loki log entry
 		return Key{}, nil
+	case "target.tenant":
+		// gendoc:generate(entity=server, group=logging, key=logging.NAME.target.tenant)
+		// The tenant ID is sent to the Loki server through the `X-Scope-OrgID` header.
+		// ---
+		//  type: string
+		//  scope: global
+		//  shortdesc: Tenant ID to use for Loki events
+		return Key{}, nil
 	case "target.facility":
 		// gendoc:generate(entity=server, group=logging, key=logging.NAME.target.facility)
 		//

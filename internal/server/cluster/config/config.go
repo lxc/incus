@@ -430,9 +430,9 @@ func (c *Config) LoggingConfigForSyslog(loggerName string) (string, string) {
 }
 
 // LoggingConfigForLoki returns all the Loki settings needed to connect to a server.
-func (c *Config) LoggingConfigForLoki(loggerName string) (string, string, string, string, string, string, int) {
+func (c *Config) LoggingConfigForLoki(loggerName string) (string, string, string, string, string, string, string, int) {
 	if loggerName == "loki" && c.m.GetString("loki.api.url") != "" {
-		return c.m.GetString("loki.api.url"), c.m.GetString("loki.auth.username"), c.m.GetString("loki.auth.password"), c.m.GetString("loki.api.ca_cert"), c.m.GetString("loki.instance"), c.m.GetString("loki.labels"), 3
+		return c.m.GetString("loki.api.url"), c.m.GetString("loki.auth.username"), c.m.GetString("loki.auth.password"), c.m.GetString("loki.api.ca_cert"), c.m.GetString("loki.instance"), c.m.GetString("loki.labels"), "", 3
 	}
 
 	prefix := fmt.Sprintf("logging.%s", loggerName)
@@ -442,9 +442,10 @@ func (c *Config) LoggingConfigForLoki(loggerName string) (string, string, string
 	caCertKey := fmt.Sprintf("%s.%s", prefix, "target.ca_cert")
 	instanceKey := fmt.Sprintf("%s.%s", prefix, "target.instance")
 	labelsKey := fmt.Sprintf("%s.%s", prefix, "target.labels")
+	tenantKey := fmt.Sprintf("%s.%s", prefix, "target.tenant")
 	retryKey := fmt.Sprintf("%s.%s", prefix, "target.retry")
 
-	return c.m.GetString(addressKey), c.m.GetString(usernameKey), c.m.GetString(passwordKey), c.m.GetString(caCertKey), c.m.GetString(instanceKey), c.m.GetString(labelsKey), int(c.m.GetInt64(retryKey))
+	return c.m.GetString(addressKey), c.m.GetString(usernameKey), c.m.GetString(passwordKey), c.m.GetString(caCertKey), c.m.GetString(instanceKey), c.m.GetString(labelsKey), c.m.GetString(tenantKey), int(c.m.GetInt64(retryKey))
 }
 
 // LoggingConfigForWebhook returns the logging configuration for the webhook logger type.

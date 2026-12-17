@@ -43,6 +43,7 @@ type config struct {
 	labels   []string
 	instance string
 	location string
+	tenant   string
 	retry    int
 
 	timeout time.Duration
@@ -69,7 +70,7 @@ type LokiLogger struct {
 
 // NewLokiLogger returns a logger of loki type.
 func NewLokiLogger(s *state.State, name string) (*LokiLogger, error) {
-	urlStr, username, password, caCert, instance, labels, retry := s.GlobalConfig.LoggingConfigForLoki(name)
+	urlStr, username, password, caCert, instance, labels, tenant, retry := s.GlobalConfig.LoggingConfigForLoki(name)
 
 	// Set defaults.
 	if retry == 0 {
@@ -109,6 +110,7 @@ func NewLokiLogger(s *state.State, name string) (*LokiLogger, error) {
 			instance:  instance,
 			location:  location,
 			labels:    sliceFromString(labels),
+			tenant:    tenant,
 			retry:     retry,
 			timeout:   10 * time.Second,
 			url:       u,
@@ -235,6 +237,10 @@ func (l *LokiLogger) send(ctx context.Context, buf []byte) (int, error) {
 
 	if l.cfg.username != "" && l.cfg.password != "" {
 		req.SetBasicAuth(l.cfg.username, l.cfg.password)
+	}
+
+	if l.cfg.tenant != "" {
+		req.Header.Set("X-Scope-OrgID", l.cfg.tenant)
 	}
 
 	resp, err := l.client.Do(req)

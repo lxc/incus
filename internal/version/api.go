@@ -618,6 +618,7 @@ var APIExtensions = []string{
 	"projects_restricted_networks_peers",
 	"authorization_view_sensitive",
 	"network_type_routed",
+	"logging_loki_tenant",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
