@@ -8,16 +8,15 @@ msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
 "POT-Creation-Date: 2026-12-17 10:25-0500\n"
-"PO-Revision-Date: 2026-11-24 19:13+0000\n"
-"Last-Translator: Kazantsev Mikhail "
-"<kazan417@users.noreply.hosted.weblate.org>\n"
+"PO-Revision-Date: 2026-12-17 20:50+0000\n"
+"Last-Translator: Benjamin Somers <bensmrs@users.noreply.hosted.weblate.org>\n"
 "Language-Team: French <https://hosted.weblate.org/projects/incus/cli/fr/>\n"
 "Language: fr\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
-"X-Generator: Weblate 2026.12.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #: cmd/incus/info.go:459
 msgid "  Chassis:"
@@ -1295,11 +1294,11 @@ msgstr "Attacher des interfaces réseaux aux profiles"
 
 #: cmd/incus/storage_volume.go:187 cmd/incus/storage_volume.go:188
 msgid "Attach new custom storage volumes to instances"
-msgstr "Attacher un nouveau volume de stockage personnalisé à une instance"
+msgstr "Attacher un nouveau volume de stockage auxiliaire à une instance"
 
 #: cmd/incus/storage_volume.go:305 cmd/incus/storage_volume.go:306
 msgid "Attach new custom storage volumes to profiles"
-msgstr "Attacher un nouveau volume de stockage personnalisé à un profil"
+msgstr "Attacher un nouveau volume de stockage auxiliaire à un profil"
 
 #: cmd/incus/network.go:151
 msgid "Attach new network interfaces to instances"
@@ -2017,7 +2016,7 @@ msgstr "Copier les alias depuis la source"
 
 #: cmd/incus/storage_volume.go:394 cmd/incus/storage_volume.go:395
 msgid "Copy custom storage volumes"
-msgstr "Copie de volumes de stockage personnalisés"
+msgstr "Copier un volume de stockage auxiliaire"
 
 #: cmd/incus/image.go:167
 msgid "Copy images between servers"
@@ -2220,11 +2219,11 @@ msgstr "Créer tous les répertoires nécessaires"
 
 #: cmd/incus/storage_volume_file.go:102
 msgid "Create files and directories in custom vollume"
-msgstr "Crée des fichiers et répertoires dans un volume personnalisé"
+msgstr "Crée des fichiers et répertoires dans un volume auxiliaire"
 
 #: cmd/incus/storage_volume_file.go:103
 msgid "Create files and directories in custom volume"
-msgstr "Crée des fichiers et répertoires dans un volume personnalisé"
+msgstr "Crée des fichiers et répertoires dans un volume auxiliaire"
 
 #: cmd/incus/file.go:106 cmd/incus/file.go:107
 msgid "Create files and directories in instances"
@@ -2265,11 +2264,11 @@ msgstr "Créer une intégration réseau"
 
 #: cmd/incus/storage_bucket.go:106 cmd/incus/storage_bucket.go:107
 msgid "Create new custom storage buckets"
-msgstr "Créer un nouveau bucket de stockage personnalisé"
+msgstr "Créer un nouveau bucket de stockage"
 
 #: cmd/incus/storage_volume.go:601 cmd/incus/storage_volume.go:602
 msgid "Create new custom storage volumes"
-msgstr "Créer un nouveau volume de stockage personnalisé"
+msgstr "Créer un nouveau volume de stockage auxiliaire"
 
 #: cmd/incus/config_template.go:68 cmd/incus/config_template.go:69
 msgid "Create new instance file templates"
@@ -2326,7 +2325,7 @@ msgstr "Créer la bitmap initialement désactivée"
 
 #: cmd/incus/storage_volume.go:192
 msgid "Create the custom storage volume if it doesn't already exist"
-msgstr "Créer le volume de stockage personnalisé s’il n’existe pas déjà"
+msgstr "Créer le volume de stockage auxiliaire s’il n’existe pas déjà"
 
 #: cmd/incus/copy.go:70 cmd/incus/create.go:71
 msgid "Create the instance with no profiles applied"
@@ -2482,11 +2481,11 @@ msgstr "Supprimer un groupe du cluster"
 
 #: cmd/incus/storage_volume.go:701 cmd/incus/storage_volume.go:702
 msgid "Delete custom storage volumes"
-msgstr "Supprimer un volume de stockage personnalisé"
+msgstr "Supprimer un volume de stockage auxiliaire"
 
 #: cmd/incus/storage_volume_file.go:272 cmd/incus/storage_volume_file.go:273
 msgid "Delete files in custom volume"
-msgstr "Supprimer un fichier dans un volume personnalisé"
+msgstr "Supprimer un fichier dans un volume auxiliaire"
 
 #: cmd/incus/file.go:277 cmd/incus/file.go:278
 msgid "Delete files in instances"
@@ -2608,11 +2607,11 @@ msgstr "Nom du membre dans le cluster de destination"
 
 #: cmd/incus/storage_volume.go:763 cmd/incus/storage_volume.go:764
 msgid "Detach custom storage volumes from instances"
-msgstr "Détacher un volume de stockage personnalisé d’une instance"
+msgstr "Détacher un volume de stockage auxiliaire d’une instance"
 
 #: cmd/incus/storage_volume.go:878 cmd/incus/storage_volume.go:879
 msgid "Detach custom storage volumes from profiles"
-msgstr "Détacher un volume de stockage personnalisé d’un profil"
+msgstr "Détacher un volume de stockage auxiliaire d’un profil"
 
 #: cmd/incus/network.go:497 cmd/incus/network.go:498
 msgid "Detach network interfaces from instances"
@@ -3342,11 +3341,11 @@ msgstr ""
 
 #: cmd/incus/storage_volume.go:2270
 msgid "Export custom storage volumes"
-msgstr "Exporter un volume de stockage personnalisé"
+msgstr "Exporter un volume de stockage auxiliaire"
 
 #: cmd/incus/storage_volume.go:2271
 msgid "Export custom storage volumes."
-msgstr "Exporter un volume de stockage personnalisé."
+msgstr "Exporter un volume de stockage auxiliaire."
 
 #: cmd/incus/export.go:39
 msgid "Export instance backups"
@@ -4737,12 +4736,11 @@ msgstr "Importer une sauvegarde de bucket de stockage."
 
 #: cmd/incus/storage_volume.go:2477
 msgid "Import custom storage volumes"
-msgstr "Importer un volume de stockage personnalisé"
+msgstr "Importer un volume de stockage auxiliaire"
 
 #: cmd/incus/storage_volume.go:1281
-#, fuzzy
 msgid "Import custom storage volumes from a URL"
-msgstr "Importer un volume de stockage personnalisé"
+msgstr "Importer un volume de stockage auxiliaire depuis une URL"
 
 #: cmd/incus/storage_volume.go:1282
 msgid ""
@@ -4750,10 +4748,13 @@ msgid ""
 "\n"
 "The server downloads the backup directly, no data goes through the client."
 msgstr ""
+"Importer un volume de stockage auxiliaire depuis une URL.\n"
+"\n"
+"Le serveur télécharge le volume directement, sans passer par le client."
 
 #: cmd/incus/storage_volume.go:2478
 msgid "Import custom storage volumes."
-msgstr "Importer un volume de stockage personnalisé."
+msgstr "Importer un volume de stockage auxiliaire."
 
 #: cmd/incus/image.go:707
 msgid ""
@@ -4794,7 +4795,7 @@ msgstr "Import du bucket : %s"
 #: cmd/incus/storage_volume.go:1318 cmd/incus/storage_volume.go:2555
 #, c-format
 msgid "Importing custom volume: %s"
-msgstr "Import du volume personnalisé : %s"
+msgstr "Import du volume auxiliaire : %s"
 
 #: cmd/incus/import.go:97
 #, c-format
@@ -5290,9 +5291,8 @@ msgid "List background operations"
 msgstr "Liste les opérations en arrière-plan"
 
 #: cmd/incus/storage_volume_file.go:391 cmd/incus/storage_volume_file.go:392
-#, fuzzy
 msgid "List files in custom volumes"
-msgstr "Pousser des fichiers dans un volume de stockage personnalisé"
+msgstr "Lister les fichiers d’un volume auxiliaire"
 
 #: cmd/incus/file.go:957 cmd/incus/file.go:958
 #, fuzzy
@@ -5816,7 +5816,7 @@ msgstr "Gérer les bitmaps de blocs modifiés d’une machine virtuelle"
 
 #: cmd/incus/storage_volume_file.go:45 cmd/incus/storage_volume_file.go:46
 msgid "Manage files in custom volumes"
-msgstr "Gérer les fichiers d’un volume personnalisé"
+msgstr "Gérer les fichiers d’un volume auxiliaire"
 
 #: cmd/incus/file.go:51 cmd/incus/file.go:52
 msgid "Manage files in instances"
@@ -5992,7 +5992,7 @@ msgstr ""
 "Gérer les volumes de stockage\n"
 "\n"
 "Sauf si mentionné par un préfixe, toutes les opérations agissent sur les "
-"volumes personnalisés (créés par les utilisateurs)."
+"volumes auxiliaires (créés par les utilisateurs)."
 
 #: cmd/incus/remote.go:55 cmd/incus/remote.go:56
 msgid "Manage the list of remote servers"
@@ -6179,14 +6179,14 @@ msgstr ""
 
 #: cmd/incus/storage_volume_file.go:449
 msgid "Mount files from custom storage volumes"
-msgstr "Monter des fichiers depuis un volume de stockage personnalisé"
+msgstr "Monter des fichiers depuis un volume de stockage auxiliaire"
 
 #: cmd/incus/storage_volume_file.go:450
 msgid ""
 "Mount files from custom storage volumes.\n"
 "If no target path is provided, start an SSH SFTP listener instead."
 msgstr ""
-"Monter des fichiers depuis un volume de stockage personnalisé\n"
+"Monter des fichiers depuis un volume de stockage auxiliaire.\n"
 "Si aucun chemin cible n’est donné, démarre un serveur SSH SFTP."
 
 #: cmd/incus/file.go:1015
@@ -6203,7 +6203,7 @@ msgstr ""
 
 #: cmd/incus/storage_volume.go:1741 cmd/incus/storage_volume.go:1742
 msgid "Move custom storage volumes between pools"
-msgstr "Déplacer un volume de stockage personnalisé d’un pool à un autre"
+msgstr "Déplacer un volume de stockage auxiliaire d’un pool à un autre"
 
 #: cmd/incus/move.go:41
 msgid "Move instances within or in between servers"
@@ -6293,9 +6293,8 @@ msgid "NAT"
 msgstr "NAT"
 
 #: cmd/incus/storage_volume.go:2616 cmd/incus/storage_volume.go:2617
-#, fuzzy
 msgid "NBD access to a block storage volume"
-msgstr "Supprimer un volume de stockage personnalisé"
+msgstr "Ouvrir un accès en NBD à un volume de stockage en bloc"
 
 #: cmd/incus/low_level.go:271
 #, fuzzy
@@ -6806,7 +6805,7 @@ msgstr ""
 
 #: cmd/incus/storage_volume.go:1845
 msgid "Only \"custom\" volumes can be rebuilt"
-msgstr "Seuls les volumes personnalisés peuvent être reconstruits"
+msgstr "Seuls les volumes auxiliaires peuvent être reconstruits"
 
 #: cmd/incus/remote.go:594
 #, fuzzy
@@ -7311,7 +7310,7 @@ msgstr "Publication de l’instance « %s »"
 
 #: cmd/incus/storage_volume_file.go:624 cmd/incus/storage_volume_file.go:625
 msgid "Pull files from custom volumes"
-msgstr "Tirer des fichiers depuis un volume de stockage personnalisé"
+msgstr "Tirer des fichiers depuis un volume auxiliaire"
 
 #: cmd/incus/file.go:434 cmd/incus/file.go:435
 msgid "Pull files from instances"
@@ -7325,7 +7324,7 @@ msgstr "Récupération de « %s » depuis « %s » : %%s"
 
 #: cmd/incus/storage_volume_file.go:818 cmd/incus/storage_volume_file.go:819
 msgid "Push files into custom volumes"
-msgstr "Pousser des fichiers dans un volume de stockage personnalisé"
+msgstr "Pousser des fichiers dans un volume auxiliaire"
 
 #: cmd/incus/file.go:661 cmd/incus/file.go:662
 msgid "Push files into instances"
@@ -7388,7 +7387,7 @@ msgstr "Reconstruire comme instance vide"
 
 #: cmd/incus/storage_volume.go:1808
 msgid "Rebuild custom storage volumes"
-msgstr "Reconstruire un volume de stockage personnalisé"
+msgstr "Reconstruire un volume de stockage auxiliaire"
 
 #: cmd/incus/rebuild.go:27
 msgid "Rebuild instances"
@@ -7637,7 +7636,7 @@ msgstr "Renommer un alias"
 
 #: cmd/incus/storage_volume.go:1896 cmd/incus/storage_volume.go:1897
 msgid "Rename custom storage volumes"
-msgstr "Renommer un volume de stockage personnalisé"
+msgstr "Renommer un volume de stockage auxiliaire"
 
 #: cmd/incus/snapshot.go:388 cmd/incus/snapshot.go:389
 msgid "Rename instance snapshots"
@@ -8315,15 +8314,16 @@ msgid "Show image properties"
 msgstr "Afficher les propriétés d’une image"
 
 #: cmd/incus/storage_volume_file.go:337
-#, fuzzy
 msgid "Show information on files in custom volumes"
-msgstr "Pousser des fichiers dans un volume de stockage personnalisé"
+msgstr "Afficher les informations d’un fichier dans un volume auxiliaire"
 
 #: cmd/incus/storage_volume_file.go:338
 msgid ""
 "Show information on files in custom volumes.\n"
 "The command fails if the file doesn't exist."
 msgstr ""
+"Afficher les informations d’un fichier dans un volume auxiliaire.\n"
+"La commande échoue si le fichier n’existe pas."
 
 #: cmd/incus/file.go:903
 #, fuzzy
