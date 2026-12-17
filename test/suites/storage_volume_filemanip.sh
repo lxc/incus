@@ -273,6 +273,13 @@ test_storage_volume_filemanip() {
     [ "$(incus storage volume file list "${pool}" vol1/tmp/list --format json | jq -r '.[1].mode')" = "0644" ]
     ! incus storage volume file list "${pool}" vol1/tmp/missing || false
 
+    # Test storage volume file info.
+    incus storage volume file info "${pool}" vol1/tmp/list/file | grep -xF "Type: file"
+    incus storage volume file info "${pool}" vol1/tmp/list/dir | grep -xF "Type: directory"
+    incus storage volume file info "${pool}" vol1/tmp/list/link | grep -xF "Target: file"
+    incus storage volume file info -L "${pool}" vol1/tmp/list/link | grep -xF "Type: file"
+    ! incus storage volume file info "${pool}" vol1/tmp/missing || false
+
     # Test SFTP functionality.
 
     ! incus storage volume file mount "${pool}" doesnotexist || false

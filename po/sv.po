@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-03 09:26+0000\n"
+"POT-Creation-Date: 2026-12-17 10:25-0500\n"
 "PO-Revision-Date: 2026-11-24 19:14+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/incus/cli/sv/>\n"
@@ -667,7 +667,7 @@ msgstr "%s (%s) (%d tillgänglig)"
 msgid "%s (backend=%q, source=%q)"
 msgstr "%s (backend=%q, källa=%q)"
 
-#: cmd/incus/file.go:718 cmd/incus/storage_volume_file.go:822
+#: cmd/incus/file.go:722 cmd/incus/storage_volume_file.go:880
 #: cmd/incus/utils_copy.go:102 cmd/incus/utils_sftp.go:572
 #, c-format
 msgid "%s is not a directory"
@@ -887,7 +887,7 @@ msgstr ""
 msgid "A client certificate is already present"
 msgstr "Ett klientcertifikat finns redan"
 
-#: cmd/incus/file.go:767 cmd/incus/storage_volume_file.go:860
+#: cmd/incus/file.go:771 cmd/incus/storage_volume_file.go:918
 msgid ""
 "A target file name must be specified when pushing from stdin; the target is "
 "a directory"
@@ -956,6 +956,11 @@ msgstr "Åtkomstnyckel: %s"
 #: cmd/incus/config.go:385 cmd/incus/config_device.go:327
 msgid "Access the expanded configuration"
 msgstr "Öppna den utökade konfigurationen"
+
+#: cmd/incus/utils_sftp.go:734
+#, fuzzy, c-format
+msgid "Accessed: %s"
+msgstr "Åtkomstnyckel: %s"
 
 #: cmd/incus/warning.go:172 cmd/incus/warning.go:173
 msgid "Acknowledge warning"
@@ -1230,12 +1235,12 @@ msgstr ""
 msgid "Alternative certificate name"
 msgstr "Alternativt certifikatnamn"
 
-#: cmd/incus/file.go:445 cmd/incus/file.go:675
-#: cmd/incus/storage_volume_file.go:581 cmd/incus/storage_volume_file.go:778
+#: cmd/incus/file.go:449 cmd/incus/file.go:679
+#: cmd/incus/storage_volume_file.go:639 cmd/incus/storage_volume_file.go:836
 msgid "Always follow symbolic links in source path"
 msgstr "Följ alltid symboliska länkar i källsökvägen"
 
-#: cmd/incus/file.go:1023
+#: cmd/incus/file.go:1081
 #, c-format
 msgid "An instance path is required for %s"
 msgstr "En instanssökväg krävs för %s"
@@ -1856,11 +1861,11 @@ msgstr "Klustering aktiverad"
 msgid "Columns"
 msgstr "Kolumner"
 
-#: cmd/incus/main.go:156
+#: cmd/incus/main.go:161
 msgid "Command line client for Incus"
 msgstr "Kommandoradsklient för Incus"
 
-#: cmd/incus/main.go:157
+#: cmd/incus/main.go:162
 msgid ""
 "Command line client for Incus\n"
 "\n"
@@ -2196,21 +2201,21 @@ msgstr "Skapa en tom instans"
 msgid "Create and start instances from images"
 msgstr "Skapa och starta instanser från bilder"
 
-#: cmd/incus/file.go:114 cmd/incus/file.go:440 cmd/incus/file.go:667
-#: cmd/incus/storage_volume_file.go:110 cmd/incus/storage_volume_file.go:576
-#: cmd/incus/storage_volume_file.go:770
+#: cmd/incus/file.go:118 cmd/incus/file.go:444 cmd/incus/file.go:671
+#: cmd/incus/storage_volume_file.go:114 cmd/incus/storage_volume_file.go:634
+#: cmd/incus/storage_volume_file.go:828
 msgid "Create any directories necessary"
 msgstr "Skapa alla nödvändiga kataloger"
 
-#: cmd/incus/storage_volume_file.go:98
+#: cmd/incus/storage_volume_file.go:102
 msgid "Create files and directories in custom vollume"
 msgstr "Skapa filer och kataloger i anpassat volym"
 
-#: cmd/incus/storage_volume_file.go:99
+#: cmd/incus/storage_volume_file.go:103
 msgid "Create files and directories in custom volume"
 msgstr "Skapa filer och kataloger i anpassad volym"
 
-#: cmd/incus/file.go:102 cmd/incus/file.go:103
+#: cmd/incus/file.go:106 cmd/incus/file.go:107
 msgid "Create files and directories in instances"
 msgstr "Skapa filer och kataloger i instanser"
 
@@ -2328,7 +2333,7 @@ msgstr "Skapad: %s"
 msgid "Creating %s"
 msgstr "Skapa %s"
 
-#: cmd/incus/file.go:230 cmd/incus/storage_volume_file.go:223
+#: cmd/incus/file.go:234 cmd/incus/storage_volume_file.go:227
 #, c-format
 msgid "Creating %s: %%s"
 msgstr "Skapar %s: %%s"
@@ -2462,11 +2467,11 @@ msgstr "Ta bort klustergrupper"
 msgid "Delete custom storage volumes"
 msgstr "Ta bort anpassade lagringsvolymer"
 
-#: cmd/incus/storage_volume_file.go:268 cmd/incus/storage_volume_file.go:269
+#: cmd/incus/storage_volume_file.go:272 cmd/incus/storage_volume_file.go:273
 msgid "Delete files in custom volume"
 msgstr "Ta bort filer i anpassad volym"
 
-#: cmd/incus/file.go:273 cmd/incus/file.go:274
+#: cmd/incus/file.go:277 cmd/incus/file.go:278
 msgid "Delete files in instances"
 msgstr "Ta bort filer i instanser"
 
@@ -2699,19 +2704,19 @@ msgstr "Hämtade inte namnet på den nya volym-ögonblicksbilden från servern"
 msgid "Directory import is not available on this platform"
 msgstr "Katalogimport är inte tillgängligt på denna plattform"
 
-#: cmd/incus/exec.go:73
+#: cmd/incus/exec.go:79
 msgid "Directory to run the command in (default /root)"
 msgstr "Katalog där kommandot ska köras (standard /root)"
 
-#: cmd/incus/file.go:971 cmd/incus/storage_volume_file.go:403
+#: cmd/incus/file.go:1029 cmd/incus/storage_volume_file.go:461
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "Inaktivera autentisering vid användning av SSH SFTP-lyssnare"
 
-#: cmd/incus/exec.go:69
+#: cmd/incus/exec.go:75
 msgid "Disable pseudo-terminal allocation"
 msgstr "Inaktivera tilldelning av pseudoterminal"
 
-#: cmd/incus/exec.go:70
+#: cmd/incus/exec.go:76
 msgid "Disable stdin (reads from /dev/null)"
 msgstr "Inaktivera stdin (läser från /dev/null)"
 
@@ -2791,7 +2796,7 @@ msgstr "Vill du fortsätta utan tunn provisionering?"
 msgid "Don't require user confirmation for using --force"
 msgstr "Kräv inte användarens bekräftelse för att använda --force"
 
-#: cmd/incus/main.go:180
+#: cmd/incus/main.go:185
 msgid "Don't show progress information"
 msgstr "Visa inte information om framsteg"
 
@@ -2867,11 +2872,11 @@ msgstr "Redigera en klustergrupp"
 msgid "Edit cluster member configurations as YAML"
 msgstr "Redigera klustermedlemmarnas konfigurationer som YAML"
 
-#: cmd/incus/file.go:357 cmd/incus/file.go:358
+#: cmd/incus/file.go:361 cmd/incus/file.go:362
 msgid "Edit files in instances"
 msgstr "Redigera filer i instanser"
 
-#: cmd/incus/storage_volume_file.go:491 cmd/incus/storage_volume_file.go:492
+#: cmd/incus/storage_volume_file.go:549 cmd/incus/storage_volume_file.go:550
 msgid "Edit files in storage volumes"
 msgstr "Redigera filer i lagringsvolymer"
 
@@ -3044,7 +3049,7 @@ msgstr ""
 msgid "Entry TTL"
 msgstr "Inmatning TTL"
 
-#: cmd/incus/exec.go:66
+#: cmd/incus/exec.go:72
 #, fuzzy
 msgid ""
 "Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple "
@@ -3115,7 +3120,7 @@ msgstr "Fel vid borttagning av egenskap: %v"
 msgid "Error updating template file: %s"
 msgstr "Fel vid uppdatering av mallfil: %s"
 
-#: cmd/incus/main.go:445
+#: cmd/incus/main.go:450
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Fel vid exekvering av aliasutvidgning: %s\n"
@@ -3424,8 +3429,8 @@ msgstr "Misslyckades med att kontrollera att instansen %s finns: %w"
 msgid "Failed connecting to instance SFTP for client %q: %v"
 msgstr "Misslyckades med att ansluta till instans SFTP för klient %q: %v"
 
-#: cmd/incus/file.go:1041 cmd/incus/storage_volume_file.go:460
-#: cmd/incus/storage_volume_file.go:642 cmd/incus/storage_volume_file.go:809
+#: cmd/incus/file.go:1099 cmd/incus/storage_volume_file.go:518
+#: cmd/incus/storage_volume_file.go:700 cmd/incus/storage_volume_file.go:867
 #, c-format
 msgid "Failed connecting to instance SFTP: %w"
 msgstr "Det gick inte att ansluta till instansen SFTP: %w"
@@ -3704,7 +3709,7 @@ msgstr "Konfigurationen kunde inte läsas in: %s"
 msgid "Failed to open input file %q: %w"
 msgstr "Misslyckades att öppna målfil %q: %w"
 
-#: cmd/incus/file.go:793 cmd/incus/storage_volume_file.go:885
+#: cmd/incus/file.go:797 cmd/incus/storage_volume_file.go:943
 #: cmd/incus/utils_sftp.go:460
 #, c-format
 msgid "Failed to open source file %q: %v"
@@ -3749,7 +3754,7 @@ msgstr "Det gick inte att läsa från filen: %w"
 msgid "Failed to read from stdin: %w"
 msgstr "Läsning från stdin misslyckades: %w"
 
-#: cmd/incus/exec.go:252
+#: cmd/incus/exec.go:268
 #, fuzzy, c-format
 msgid "Failed to receive the command output: %w"
 msgstr "Det gick inte att rendera konfigurationen: %w"
@@ -3912,10 +3917,15 @@ msgstr ""
 msgid "Flags"
 msgstr "flaggor:"
 
-#: cmd/incus/file.go:444 cmd/incus/file.go:674
-#: cmd/incus/storage_volume_file.go:580 cmd/incus/storage_volume_file.go:777
+#: cmd/incus/file.go:448 cmd/incus/file.go:678
+#: cmd/incus/storage_volume_file.go:638 cmd/incus/storage_volume_file.go:835
 msgid "Follow command-line symbolic links in source path"
 msgstr "Följ symboliska länkar på kommandoraden i källsökvägen"
+
+#: cmd/incus/file.go:913 cmd/incus/storage_volume_file.go:347
+#, fuzzy
+msgid "Follow symbolic links"
+msgstr "Följ aldrig symboliska länkar i källsökvägen"
 
 #: cmd/incus/cluster.go:1309
 msgid ""
@@ -3928,7 +3938,7 @@ msgstr ""
 msgid "Force a particular restoration action (only \"skip\" is supported)"
 msgstr "Tvinga en viss återställningsåtgärd"
 
-#: cmd/incus/file.go:115 cmd/incus/storage_volume_file.go:111
+#: cmd/incus/file.go:119 cmd/incus/storage_volume_file.go:115
 msgid "Force creating files or directories"
 msgstr "Tvinga skapande av filer eller kataloger"
 
@@ -3936,7 +3946,7 @@ msgstr "Tvinga skapande av filer eller kataloger"
 msgid "Force delete the project and everything it contains."
 msgstr "Tvinga bort projektet och allt det innehåller."
 
-#: cmd/incus/file.go:276 cmd/incus/storage_volume_file.go:271
+#: cmd/incus/file.go:280 cmd/incus/storage_volume_file.go:275
 msgid "Force deleting files, directories, and subdirectories"
 msgstr "Tvinga borttagning av filer, kataloger och underkataloger"
 
@@ -3955,7 +3965,7 @@ msgstr "Tvinga överskrivning av befintlig säkerhetskopia"
 msgid "Force overwriting existing backup file"
 msgstr "Tvinga överskrivning av befintlig säkerhetskopia"
 
-#: cmd/incus/exec.go:68
+#: cmd/incus/exec.go:74
 msgid "Force pseudo-terminal allocation"
 msgstr "Tvinga pseudo-terminaltilldelning"
 
@@ -3971,7 +3981,7 @@ msgstr "Tvinga instansen att stanna"
 msgid "Force the removal of running instances"
 msgstr "Tvinga bort aktiva instanser"
 
-#: cmd/incus/main.go:176
+#: cmd/incus/main.go:181
 msgid "Force using the local unix socket"
 msgstr "Tvinga användning av den lokala Unix-socketen"
 
@@ -4150,6 +4160,11 @@ msgstr "Frekvens: %vMhz (min: %vMhz, max: %vMhz)"
 #, fuzzy
 msgid "GID"
 msgstr "GUID"
+
+#: cmd/incus/utils_sftp.go:730
+#, fuzzy, c-format
+msgid "GID: %d"
+msgstr "ID: %d"
 
 #: cmd/incus/remote.go:1293
 msgid "GLOBAL"
@@ -4440,7 +4455,7 @@ msgstr ""
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr ""
 
-#: cmd/incus/exec.go:72
+#: cmd/incus/exec.go:78
 msgid "Group ID to run the command as (default 0)"
 msgstr "Grupp-ID för att köra kommandot som (standard 0)"
 
@@ -4591,7 +4606,7 @@ msgstr "Om bildaliaset redan finns, ta bort det och skapa ett nytt"
 msgid "If an instance is running, stop it and then rebuild it"
 msgstr "Om en instans körs, stoppa den och bygg om den sedan"
 
-#: cmd/incus/main.go:182
+#: cmd/incus/main.go:187
 msgid ""
 "If the command is valid, explain its parsed arguments instead of running it"
 msgstr ""
@@ -4607,7 +4622,7 @@ msgid "If the snapshot name already exists, delete and create a new one"
 msgstr ""
 "Om namnet på ögonblicksbilden redan finns, ta bort det och skapa ett nytt"
 
-#: cmd/incus/main.go:611
+#: cmd/incus/main.go:616
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4822,7 +4837,7 @@ msgstr "Instans frånkopplad för klient %q"
 msgid "Instance name is: %s"
 msgstr "Instansnamn är: %s"
 
-#: cmd/incus/file.go:1028
+#: cmd/incus/file.go:1086
 msgid "Instance path cannot be used in SSH SFTP listener mode"
 msgstr "Instansvägen kan inte användas i SSH SFTP-lyssnaräge"
 
@@ -5002,7 +5017,7 @@ msgstr "Ogiltig sorteringstyp angiven"
 msgid "Invalid subnet %q for network %q: %w"
 msgstr "Ogiltigt delnät %q för nätverk %q: %w"
 
-#: cmd/incus/file.go:147 cmd/incus/storage_volume_file.go:144
+#: cmd/incus/file.go:151 cmd/incus/storage_volume_file.go:148
 #, c-format
 msgid "Invalid type %q"
 msgstr "Ogiltig typ %q"
@@ -5248,12 +5263,12 @@ msgstr "Lista tillgängliga lagringspooler"
 msgid "List background operations"
 msgstr "Lista bakgrundsoperationer"
 
-#: cmd/incus/storage_volume_file.go:333 cmd/incus/storage_volume_file.go:334
+#: cmd/incus/storage_volume_file.go:391 cmd/incus/storage_volume_file.go:392
 #, fuzzy
 msgid "List files in custom volumes"
 msgstr "Skicka filer till anpassade volymer"
 
-#: cmd/incus/file.go:899 cmd/incus/file.go:900
+#: cmd/incus/file.go:957 cmd/incus/file.go:958
 #, fuzzy
 msgid "List files in instances"
 msgstr "Redigera filer i instanser"
@@ -6124,13 +6139,18 @@ msgstr ""
 msgid "Minimum size is 1GiB"
 msgstr "Minsta storlek är 1GiB"
 
-#: cmd/incus/file.go:721
+#: cmd/incus/file.go:725
 msgid "Missing target directory"
 msgstr "Målkatalogen saknas"
 
 #: cmd/incus/network.go:946 cmd/incus/utils_sftp.go:625
 msgid "Mode"
 msgstr "Läge"
+
+#: cmd/incus/utils_sftp.go:728
+#, fuzzy, c-format
+msgid "Mode: %s"
+msgstr "Modell: %s"
 
 #: cmd/incus/info.go:289
 #, c-format
@@ -6146,6 +6166,11 @@ msgstr "Modell: %v"
 #, fuzzy
 msgid "Modification date"
 msgstr "Ogiltigt utgångsdatum: %w"
+
+#: cmd/incus/utils_sftp.go:737
+#, fuzzy, c-format
+msgid "Modified: %s"
+msgstr "Modell: %s"
 
 #: cmd/incus/monitor.go:37
 msgid "Monitor a local or remote server"
@@ -6165,7 +6190,7 @@ msgstr ""
 msgid "More than one device matches, specify the device name"
 msgstr "Fler än en enhet matchar, ange enhetens namn"
 
-#: cmd/incus/file.go:489
+#: cmd/incus/file.go:493
 msgid "More than one file to download, but target is not a directory"
 msgstr "Fler än en fil att hämta ner, men målet är inte en katalog"
 
@@ -6175,11 +6200,11 @@ msgid ""
 "\"instance_nvram_bulk_update\" API extension"
 msgstr ""
 
-#: cmd/incus/storage_volume_file.go:391
+#: cmd/incus/storage_volume_file.go:449
 msgid "Mount files from custom storage volumes"
 msgstr "Montera filer från anpassade lagringsvolymer"
 
-#: cmd/incus/storage_volume_file.go:392
+#: cmd/incus/storage_volume_file.go:450
 msgid ""
 "Mount files from custom storage volumes.\n"
 "If no target path is provided, start an SSH SFTP listener instead."
@@ -6187,11 +6212,11 @@ msgstr ""
 "Montera filer från anpassade lagringsvolymer.\n"
 "Om ingen målsökväg anges, starta en SSH SFTP-lyssnare istället."
 
-#: cmd/incus/file.go:957
+#: cmd/incus/file.go:1015
 msgid "Mount files from instances"
 msgstr "Montera filer från instanser"
 
-#: cmd/incus/file.go:958
+#: cmd/incus/file.go:1016
 msgid ""
 "Mount files from instances.\n"
 "If no target path is provided, start an SSH SFTP listener instead."
@@ -6451,7 +6476,7 @@ msgid "Name of the storage pool:"
 msgstr "Namn på lagringspoolen:"
 
 #: cmd/incus/info.go:672 cmd/incus/network.go:913
-#: cmd/incus/storage_volume.go:1436
+#: cmd/incus/storage_volume.go:1436 cmd/incus/utils_sftp.go:715
 #, c-format
 msgid "Name: %s"
 msgstr "Namn: %s"
@@ -6620,8 +6645,8 @@ msgstr "Nätverkszonpost %s skapad"
 msgid "Network zone record %s deleted"
 msgstr "Nätverkszonpost %s raderad"
 
-#: cmd/incus/file.go:443 cmd/incus/file.go:673
-#: cmd/incus/storage_volume_file.go:579 cmd/incus/storage_volume_file.go:776
+#: cmd/incus/file.go:447 cmd/incus/file.go:677
+#: cmd/incus/storage_volume_file.go:637 cmd/incus/storage_volume_file.go:834
 msgid "Never follow symbolic links in source path"
 msgstr "Följ aldrig symboliska länkar i källsökvägen"
 
@@ -6864,11 +6889,11 @@ msgstr "Operation %s raderad"
 msgid "Optimized Storage"
 msgstr "Optimerad lagring"
 
-#: cmd/incus/main.go:177
+#: cmd/incus/main.go:182
 msgid "Override the source project"
 msgstr "Åsidosätt källprojektet"
 
-#: cmd/incus/exec.go:67
+#: cmd/incus/exec.go:73
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 "Åsidosätt terminalläget (automatiskt, interaktivt eller icke-interaktivt)"
@@ -6959,7 +6984,7 @@ msgstr "Skickade paket"
 msgid "Partitions:"
 msgstr "Partitioner:"
 
-#: cmd/incus/main.go:577 cmd/incus/remote.go:232 cmd/incus/remote.go:948
+#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
 #: cmd/incus/remote.go:1139
 #, c-format
 msgid "Password for %s: "
@@ -7073,8 +7098,8 @@ msgstr "Uppdateringsinstans: %s"
 msgid "Pre-seed mode, expects YAML config from the given file or from stdin"
 msgstr "Pre-seed-läge, förväntar sig YAML-konfiguration från stdin"
 
-#: cmd/incus/file.go:441 cmd/incus/file.go:671
-#: cmd/incus/storage_volume_file.go:577 cmd/incus/storage_volume_file.go:774
+#: cmd/incus/file.go:445 cmd/incus/file.go:675
+#: cmd/incus/storage_volume_file.go:635 cmd/incus/storage_volume_file.go:832
 msgid "Preserve ownership, timestamps and mode (implies --recursive)"
 msgstr ""
 
@@ -7115,7 +7140,7 @@ msgstr ""
 msgid "Pretty rendering (short for --format=pretty)"
 msgstr "Snygg rendering (förkortning för --format=pretty)"
 
-#: cmd/incus/main.go:175
+#: cmd/incus/main.go:180
 msgid "Print help"
 msgstr "Skriv ut hjälp"
 
@@ -7128,7 +7153,7 @@ msgstr ""
 msgid "Print the raw response"
 msgstr "Skriv ut det råa svaret"
 
-#: cmd/incus/main.go:174
+#: cmd/incus/main.go:179
 msgid "Print version number"
 msgstr "Skriv ut versionsnummer"
 
@@ -7317,29 +7342,29 @@ msgstr "Publicera instanser som avbildningar"
 msgid "Publishing instance: %s"
 msgstr "Publiceringsinstans: %s"
 
-#: cmd/incus/storage_volume_file.go:566 cmd/incus/storage_volume_file.go:567
+#: cmd/incus/storage_volume_file.go:624 cmd/incus/storage_volume_file.go:625
 msgid "Pull files from custom volumes"
 msgstr "Hämta filer från anpassade volymer"
 
-#: cmd/incus/file.go:430 cmd/incus/file.go:431
+#: cmd/incus/file.go:434 cmd/incus/file.go:435
 msgid "Pull files from instances"
 msgstr "Hämta filer från instanser"
 
-#: cmd/incus/file.go:573 cmd/incus/storage_volume_file.go:687
+#: cmd/incus/file.go:577 cmd/incus/storage_volume_file.go:745
 #: cmd/incus/utils_sftp.go:327
 #, c-format
 msgid "Pulling %s from %s: %%s"
 msgstr "Drar ner %s från %s: %%s"
 
-#: cmd/incus/storage_volume_file.go:760 cmd/incus/storage_volume_file.go:761
+#: cmd/incus/storage_volume_file.go:818 cmd/incus/storage_volume_file.go:819
 msgid "Push files into custom volumes"
 msgstr "Skicka filer till anpassade volymer"
 
-#: cmd/incus/file.go:657 cmd/incus/file.go:658
+#: cmd/incus/file.go:661 cmd/incus/file.go:662
 msgid "Push files into instances"
 msgstr "Skicka filer till instanser"
 
-#: cmd/incus/file.go:826 cmd/incus/storage_volume_file.go:918
+#: cmd/incus/file.go:830 cmd/incus/storage_volume_file.go:976
 #: cmd/incus/utils_sftp.go:471
 #, c-format
 msgid "Pushing %s to %s: %%s"
@@ -7436,8 +7461,8 @@ msgstr ""
 "  som finns i poolerna men inte i databasen. Därefter erbjuder det sig att "
 "återskapa dessa databasposter."
 
-#: cmd/incus/file.go:442 cmd/incus/file.go:672
-#: cmd/incus/storage_volume_file.go:578 cmd/incus/storage_volume_file.go:775
+#: cmd/incus/file.go:446 cmd/incus/file.go:676
+#: cmd/incus/storage_volume_file.go:636 cmd/incus/storage_volume_file.go:833
 msgid "Recursively transfer files"
 msgstr "Överför filer rekursivt"
 
@@ -8032,7 +8057,7 @@ msgstr "Ställ in en keepalive-timeout för en fjärr"
 msgid "Set a metadata property (key=value, may be passed multiple times)"
 msgstr "Nytt alias att definiera vid målet"
 
-#: cmd/incus/file.go:972 cmd/incus/storage_volume_file.go:404
+#: cmd/incus/file.go:1030 cmd/incus/storage_volume_file.go:462
 msgid "Set authentication user when using SSH SFTP listener"
 msgstr "Ställ in autentiseringsanvändare vid användning av SSH SFTP-lyssnare"
 
@@ -8129,23 +8154,23 @@ msgstr ""
 msgid "Set the URL(s) for the remote"
 msgstr "Ställ in URL:erna för fjärr"
 
-#: cmd/incus/file.go:116 cmd/incus/storage_volume_file.go:112
+#: cmd/incus/file.go:120 cmd/incus/storage_volume_file.go:116
 msgid "Set the file's gid on create"
 msgstr "Ställ in filens gid vid skapandet"
 
-#: cmd/incus/storage_volume_file.go:772
+#: cmd/incus/storage_volume_file.go:830
 msgid "Set the file's gid on push"
 msgstr "Ställ in filens gid vid push"
 
-#: cmd/incus/file.go:118 cmd/incus/storage_volume_file.go:114
+#: cmd/incus/file.go:122 cmd/incus/storage_volume_file.go:118
 msgid "Set the file's perms on create"
 msgstr "Ställ in filens behörigheter vid skapandet"
 
-#: cmd/incus/storage_volume_file.go:773
+#: cmd/incus/storage_volume_file.go:831
 msgid "Set the file's perms on push"
 msgstr "Ställ in filens behörigheter vid push"
 
-#: cmd/incus/file.go:670
+#: cmd/incus/file.go:674
 msgid ""
 "Set the file's perms on push (in recursive mode, only sets the target "
 "directory's permissions)"
@@ -8153,19 +8178,19 @@ msgstr ""
 "Ange filbehörigheter vid pushing (i rekursivt läge, ange behörigheter för "
 "målkatalogen)"
 
-#: cmd/incus/file.go:117 cmd/incus/storage_volume_file.go:113
+#: cmd/incus/file.go:121 cmd/incus/storage_volume_file.go:117
 msgid "Set the file's uid on create"
 msgstr "Ställ in filens uid vid skapandet"
 
-#: cmd/incus/storage_volume_file.go:771
+#: cmd/incus/storage_volume_file.go:829
 msgid "Set the file's uid on push"
 msgstr "Ställ in filens uid vid push"
 
-#: cmd/incus/file.go:669
+#: cmd/incus/file.go:673
 msgid "Set the files' GIDs on push"
 msgstr "Ställ in filernas gruppidentifierare (GID) vid push"
 
-#: cmd/incus/file.go:668
+#: cmd/incus/file.go:672
 msgid "Set the files' UIDs on push"
 msgstr "Ställ in filernas användaridentifierare (UID) vid push"
 
@@ -8261,7 +8286,7 @@ msgstr "Hämta värden för UEFI-variabler"
 msgid "Set values for UEFI variables."
 msgstr "Hämta värden för UEFI-variabler"
 
-#: cmd/incus/file.go:970 cmd/incus/storage_volume_file.go:402
+#: cmd/incus/file.go:1028 cmd/incus/storage_volume_file.go:460
 msgid "Setup SSH SFTP listener on address:port instead of mounting"
 msgstr "Konfigurera SSH SFTP-lyssnare på adress:port istället för att montera"
 
@@ -8289,11 +8314,11 @@ msgstr ""
 msgid "Show a summary of used IP ranges per subnet"
 msgstr "Visa en sammanfattning av använda IP-intervall per subnät"
 
-#: cmd/incus/main.go:178
+#: cmd/incus/main.go:183
 msgid "Show all debug messages"
 msgstr "Visa alla felsökningsmeddelanden"
 
-#: cmd/incus/main.go:179
+#: cmd/incus/main.go:184
 msgid "Show all information messages"
 msgstr "Visa alla informationsmeddelanden"
 
@@ -8329,6 +8354,28 @@ msgstr "Visa fullständig enhetskonfiguration"
 msgid "Show image properties"
 msgstr "Visa avbildningsegenskaper"
 
+#: cmd/incus/storage_volume_file.go:337
+#, fuzzy
+msgid "Show information on files in custom volumes"
+msgstr "Skicka filer till anpassade volymer"
+
+#: cmd/incus/storage_volume_file.go:338
+msgid ""
+"Show information on files in custom volumes.\n"
+"The command fails if the file doesn't exist."
+msgstr ""
+
+#: cmd/incus/file.go:903
+#, fuzzy
+msgid "Show information on files in instances"
+msgstr "Redigera filer i instanser"
+
+#: cmd/incus/file.go:904
+msgid ""
+"Show information on files in instances.\n"
+"The command fails if the file doesn't exist."
+msgstr ""
+
 #: cmd/incus/config_metadata.go:182 cmd/incus/config_metadata.go:183
 msgid "Show instance metadata files"
 msgstr "Visa instansmetadatafiler"
@@ -8345,7 +8392,7 @@ msgstr "Visa instans- eller serverinformation"
 msgid "Show instance snapshot configuration"
 msgstr "Visa konfiguration för instansöversikt"
 
-#: cmd/incus/main.go:384 cmd/incus/main.go:385
+#: cmd/incus/main.go:389 cmd/incus/main.go:390
 msgid "Show less common commands"
 msgstr "Visa mindre vanliga kommandon"
 
@@ -8553,7 +8600,7 @@ msgstr "Storlek i GiB för den nya slinganheten"
 msgid "Size: %.2fMiB"
 msgstr "Storlek: %.2fMiB"
 
-#: cmd/incus/info.go:296 cmd/incus/info.go:312
+#: cmd/incus/info.go:296 cmd/incus/info.go:312 cmd/incus/utils_sftp.go:727
 #, c-format
 msgid "Size: %s"
 msgstr "Storlek: %s"
@@ -8847,7 +8894,7 @@ msgstr "Byt aktuellt projekt"
 msgid "Switch the default remote"
 msgstr "Byt standardfjärrkontroll"
 
-#: cmd/incus/file.go:152 cmd/incus/storage_volume_file.go:148
+#: cmd/incus/file.go:156 cmd/incus/storage_volume_file.go:152
 msgid "Symlink target path can only be used for type \"symlink\""
 msgstr "Symlink-målvägen kan endast användas för typen \"symlink\""
 
@@ -8911,17 +8958,22 @@ msgstr "Målet är inte ett kluster"
 msgid "Target path %q already exists"
 msgstr "Målvägen %q finns redan"
 
-#: cmd/incus/file.go:1018 cmd/incus/storage_volume_file.go:454
+#: cmd/incus/file.go:1076 cmd/incus/storage_volume_file.go:512
 msgid "Target path and --listen flag cannot be used together"
 msgstr "Målsökvägen och flaggan --listen kan inte användas tillsammans"
 
-#: cmd/incus/file.go:1012 cmd/incus/storage_volume_file.go:449
+#: cmd/incus/file.go:1070 cmd/incus/storage_volume_file.go:507
 msgid "Target path must be a directory"
 msgstr "Målvägen måste vara en katalog"
 
 #: cmd/incus/cluster.go:921
 msgid "Target server is already clustered"
 msgstr "Målservern är redan klustrad"
+
+#: cmd/incus/utils_sftp.go:724
+#, fuzzy, c-format
+msgid "Target: %s"
+msgstr "mål %s"
 
 #: cmd/incus/admin_shutdown.go:34
 msgid "Tell the daemon to shutdown all instances and exit"
@@ -9266,7 +9318,7 @@ msgstr ""
 msgid "The specified disk is not in the given pool (found %s)"
 msgstr "Den angivna disken finns inte i den givna poolen (hittade %s)"
 
-#: cmd/incus/file.go:119 cmd/incus/storage_volume_file.go:115
+#: cmd/incus/file.go:123 cmd/incus/storage_volume_file.go:119
 msgid "The type to create (file, symlink, or directory)"
 msgstr "Den typ som ska skapas (fil, symlänk eller katalog)"
 
@@ -9275,7 +9327,7 @@ msgid "There is no config key to set on an instance snapshot."
 msgstr ""
 "Det finns ingen konfigurationsnyckel att ställa in på en instanssnapshot."
 
-#: cmd/incus/main.go:436
+#: cmd/incus/main.go:441
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9351,7 +9403,7 @@ msgstr "För att skapa ett nytt nätverk, använd: incus network create"
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "För att koppla bort från konsolen, tryck på: <ctrl>+a q"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:624
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -9455,7 +9507,7 @@ msgstr "Typ av nätverkspeern (lokal eller fjärrstyrd)"
 
 #: cmd/incus/image.go:988 cmd/incus/info.go:293 cmd/incus/info.go:454
 #: cmd/incus/info.go:465 cmd/incus/info.go:689 cmd/incus/network.go:921
-#: cmd/incus/storage_volume.go:1445
+#: cmd/incus/storage_volume.go:1445 cmd/incus/utils_sftp.go:716
 #, c-format
 msgid "Type: %s"
 msgstr "Typ: %s"
@@ -9474,6 +9526,11 @@ msgstr "UEFI-variabel %s:%s borttagen den %s"
 #, fuzzy
 msgid "UID"
 msgstr "GUID"
+
+#: cmd/incus/utils_sftp.go:729
+#, fuzzy, c-format
+msgid "UID: %d"
+msgstr "ID: %d"
 
 #: cmd/incus/project.go:947
 msgid "UNLIMITED"
@@ -9523,7 +9580,7 @@ msgstr ""
 "Det går inte att ansluta till någon av klustermedlemmarna som anges i "
 "anslutningstoken"
 
-#: cmd/incus/file.go:389 cmd/incus/storage_volume_file.go:523
+#: cmd/incus/file.go:393 cmd/incus/storage_volume_file.go:581
 #, c-format
 msgid "Unable to create a temporary file: %v"
 msgstr "Det går inte att skapa en tillfällig fil: %v"
@@ -9929,7 +9986,7 @@ msgstr ""
 "Använd lagringsdrivrutinens optimerade format (kan endast återställas på en "
 "liknande pool, ignoreras för ISO-lagringsvolymer)"
 
-#: cmd/incus/main.go:181
+#: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Använd med help eller --help för att visa underkommandon"
 
@@ -9939,7 +9996,7 @@ msgstr "Använd med help eller --help för att visa underkommandon"
 msgid "Used: %v"
 msgstr "Använd: %v"
 
-#: cmd/incus/exec.go:71
+#: cmd/incus/exec.go:77
 msgid "User ID to run the command as (default 0)"
 msgstr "Användar-ID för att köra kommandot som (standard 0)"
 
@@ -10337,11 +10394,11 @@ msgstr "JA"
 msgid "You are currently missing the following:"
 msgstr "Du saknar för närvarande följande:"
 
-#: cmd/incus/exec.go:128
+#: cmd/incus/exec.go:144
 msgid "You can't pass -t and -T at the same time"
 msgstr "Du kan inte använda -t och -T samtidigt"
 
-#: cmd/incus/exec.go:132
+#: cmd/incus/exec.go:148
 msgid "You can't pass -t or -T at the same time as --mode"
 msgstr "Du kan inte ange -t eller -T samtidigt som --mode"
 
@@ -10697,7 +10754,7 @@ msgstr ""
 "incus export u1 -\n"
 "\tLadda ner en säkerhetskopia som skrivs till standard ut."
 
-#: cmd/incus/file.go:106
+#: cmd/incus/file.go:110
 msgid ""
 "incus file create foo/bar\n"
 "   To create a file /bar in the foo instance.\n"
@@ -10711,13 +10768,19 @@ msgstr ""
 "incus file create --type=symlink foo/bar baz\n"
 "   Skapar en symlänk /bar i instansen foo med målet baz."
 
-#: cmd/incus/file.go:901
+#: cmd/incus/file.go:908
+msgid ""
+"incus file info foo/etc/hosts\n"
+"    Show information on the /etc/hosts file of instance \"foo\"."
+msgstr ""
+
+#: cmd/incus/file.go:959
 msgid ""
 "incus file list foo/etc\n"
 "    List the files in the /etc directory of instance \"foo\"."
 msgstr ""
 
-#: cmd/incus/file.go:962
+#: cmd/incus/file.go:1020
 msgid ""
 "incus file mount foo/root fooroot\n"
 "   To mount /root from the instance foo onto the local fooroot directory.\n"
@@ -10731,7 +10794,7 @@ msgstr ""
 "från instansen\n"
 "foo till den lokala katalogen fooroot."
 
-#: cmd/incus/file.go:432
+#: cmd/incus/file.go:436
 msgid ""
 "incus file pull foo/etc/hosts .\n"
 "   To pull /etc/hosts from the instance and write it to the current "
@@ -10749,7 +10812,7 @@ msgstr ""
 "   För att hämta /etc/hosts från instansen och skriva dess utdata till "
 "standard ut."
 
-#: cmd/incus/file.go:659
+#: cmd/incus/file.go:663
 msgid ""
 "incus file push /etc/hosts foo/etc/hosts\n"
 "   To push /etc/hosts into the instance \"foo\".\n"
@@ -11392,7 +11455,7 @@ msgstr ""
 "anpassad lagringsvolym \"foo\" i pool \"default\" med hjälp av innehållet i "
 "volume.yaml"
 
-#: cmd/incus/storage_volume_file.go:102
+#: cmd/incus/storage_volume_file.go:106
 msgid ""
 "incus storage volume file create foo bar/baz\n"
 "   To create a file baz in the bar volume on the foo pool.\n"
@@ -11407,13 +11470,19 @@ msgstr ""
 "file create --type=symlink foo bar/baz qux För\n"
 "att skapa en symlänk qux i lagringsvolymen bar på poolen foo med målet baz."
 
-#: cmd/incus/storage_volume_file.go:335
+#: cmd/incus/storage_volume_file.go:342
+msgid ""
+"incus storage volume file info default vol1/data/foo\n"
+"    Show information on the data/foo file of custom volume \"vol1\"."
+msgstr ""
+
+#: cmd/incus/storage_volume_file.go:393
 msgid ""
 "incus storage volume file list default vol1/data\n"
 "    List the files in the data directory of custom volume \"vol1\"."
 msgstr ""
 
-#: cmd/incus/storage_volume_file.go:396
+#: cmd/incus/storage_volume_file.go:454
 msgid ""
 "incus storage volume file mount mypool myvolume localdir\n"
 "   To mount the storage volume myvolume from pool mypool onto the local "
@@ -11431,7 +11500,7 @@ msgstr ""
 "   För att starta en SSH SFTP-lyssnare för lagringsvolymen myvolume från "
 "poolen mypool."
 
-#: cmd/incus/storage_volume_file.go:568
+#: cmd/incus/storage_volume_file.go:626
 #, fuzzy
 msgid ""
 "incus storage volume file pull local v1/etc/hosts .\n"
@@ -11450,7 +11519,7 @@ msgstr ""
 "   För att hämta /etc/hosts från den anpassade volymen och skriva dess "
 "utdata till standard ut."
 
-#: cmd/incus/storage_volume_file.go:762
+#: cmd/incus/storage_volume_file.go:820
 #, fuzzy
 msgid ""
 "incus storage volume file push /etc/hosts local v1/etc/hosts\n"
@@ -11772,7 +11841,7 @@ msgstr "sshfs har stoppat"
 msgid "sshfs mounting %q on %q"
 msgstr "sshfs monterar %q på %q"
 
-#: cmd/incus/file.go:763
+#: cmd/incus/file.go:767
 msgid "stdin can only be used once, with no other source arguments"
 msgstr "stdin kan bara användas en gång, utan andra källargument"
 
