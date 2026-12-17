@@ -157,6 +157,23 @@ func (c *cmdFileCopy) run(cmd *cobra.Command, args []string) error {
 		d = d.UseProject(c.flagTargetProject)
 	}
 
+	dstInfo, err := d.GetConnectionInfo()
+	if err != nil {
+		return err
+	}
+
+	// Copying within an instance would need to be handled on the server.
+	for _, p := range parsed[0].List {
+		srcInfo, err := p.RemoteServer.GetConnectionInfo()
+		if err != nil {
+			return err
+		}
+
+		if p.RemoteName == parsed[1].RemoteName && srcInfo.Project == dstInfo.Project && p.RemoteObject.List[0].String == parsed[1].RemoteObject.List[0].String {
+			return fmt.Errorf(i18n.G("Cannot copy within the same instance %s"), p.RemoteObject.List[0].String)
+		}
+	}
+
 	dstInstance := parsed[1].RemoteObject.List[0].String
 	sftpConn, err := d.GetInstanceFileSFTP(dstInstance)
 	if err != nil {
@@ -178,10 +195,6 @@ func (c *cmdFileCopy) run(cmd *cobra.Command, args []string) error {
 		srcInstance := p.RemoteObject.List[0].String
 		if p.RemoteName != c.global.conf.DefaultRemote {
 			srcInstance = p.RemoteName + ":" + srcInstance
-		}
-
-		if srcInstance == dstInstance {
-			errs = append(errs, fmt.Errorf("Cannot copy from and to the same instance %s", dstInstance))
 		}
 
 		handler.setSource(srcInstance)
