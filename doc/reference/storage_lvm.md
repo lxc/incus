@@ -57,6 +57,28 @@ To use this with Incus, you must:
 
 The volumes of a running instance (its root disk, the configuration volume of a VM and its dependent custom volumes) are locked exclusively by the cluster member running it. Other members can't activate them until the instance is stopped or moved, which also prevents cluster healing from starting an instance that's still running on an unreachable member. Snapshots, images, ISO volumes and other custom volumes are activated in shared mode. Protection against a member which lost access to the shared storage relies on the `sanlock` watchdog (`wdmd`).
 
+### Updates of the locking daemons
+
+`lvmlockd`, `sanlock` and `wdmd` must not be stopped or restarted on a cluster member that has the storage pool in use.
+Those daemons ignore the request while the shared volume group is in use, which leaves their `systemd` units in a failed state and can make LVM believe that `lvmlockd` is gone.
+From that point on, volumes can't be created, activated or deactivated on that member until it is rebooted.
+
+Make sure that package updates never restart those services on their own and only update them as part of a planned reboot of an evacuated cluster member (see {ref}`cluster-evacuate`).
+
+On Debian and Ubuntu, this takes two changes:
+
+- The `lvm2-lockd` package restarts `lvmlockd.service` and `lvmlocks.service` whenever it gets updated.
+  Either hold the `lvm2`, `lvm2-lockd` and `sanlock` packages (`apt-mark hold`), or deploy a `/usr/sbin/policy-rc.d` script which exits with `101` for the `stop` and `restart` actions on `lvmlockd.service`, `lvmlocks.service`, `sanlock.service` and `wdmd.service`.
+- `needrestart` restarts services after library updates and does so automatically on Ubuntu 24.04 and later, including during unattended upgrades.
+  Exclude the services through a file such as `/etc/needrestart/conf.d/lvmcluster.conf`:
+
+  ```
+  $nrconf{override_rc}{qr(^lvmlockd\.service$)} = 0;
+  $nrconf{override_rc}{qr(^lvmlocks\.service$)} = 0;
+  $nrconf{override_rc}{qr(^sanlock\.service$)} = 0;
+  $nrconf{override_rc}{qr(^wdmd\.service$)} = 0;
+  ```
+
 ```{warning}
 `lvmcluster` has the following limitations:
 
