@@ -14430,32 +14430,25 @@ func (d *qemu) checkFeatures(hostArch int, qemuPath string) (map[string]any, err
 			features["sme"] = struct{}{} // codespell:ignore sme
 		}
 
-		// Check if SEV/SEV-ES are enabled
-		sev, err := os.ReadFile("/sys/module/kvm_amd/parameters/sev")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		} else if strings.TrimSpace(string(sev)) == "Y" {
-			// Host supports SEV, check if QEMU supports it as well.
+		// Check which SEV guest types can be created (KVM_CAP_VM_TYPES).
+		vmTypes, err := linux.KVMCheckExtension(235)
+		if err != nil {
+			logger.Debug("Failed querying SEV support during VM feature check", logger.Ctx{"err": err})
+		} else if vmTypes&(1<<2) != 0 {
+			// Host supports SEV (KVM_X86_SEV_VM), check if QEMU supports it as well.
 			capabilities, err := monitor.SEVCapabilities()
 			if err != nil {
 				logger.Debug("Failed querying SEV capability during VM feature check", logger.Ctx{"err": err})
 			} else {
 				features["sev"] = capabilities
 
-				// If SEV is enabled on host and supported by QEMU,
-				// check if the SEV-ES extension is enabled.
-				sevES, err := os.ReadFile("/sys/module/kvm_amd/parameters/sev_es")
-				if err != nil {
-					logger.Debug("Failed querying SEV-ES capability during VM feature check", logger.Ctx{"err": err})
-				} else if strings.TrimSpace(string(sevES)) == "Y" {
+				// Check for SEV-ES (KVM_X86_SEV_ES_VM).
+				if vmTypes&(1<<3) != 0 {
 					features["sev-es"] = struct{}{}
 				}
 
-				// Check if SEV-SNP guests can be created (KVM_X86_SNP_VM in KVM_CAP_VM_TYPES).
-				vmTypes, err := linux.KVMCheckExtension(235)
-				if err != nil {
-					logger.Debug("Failed querying SEV-SNP capability during VM feature check", logger.Ctx{"err": err})
-				} else if vmTypes&(1<<4) != 0 {
+				// Check for SEV-SNP (KVM_X86_SNP_VM).
+				if vmTypes&(1<<4) != 0 {
 					features["sev-snp"] = struct{}{}
 				}
 			}
