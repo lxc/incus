@@ -611,6 +611,27 @@ test_filemanip() {
     [ "$(incus exec filemanip3 -- stat -c "%g" /dir/second)" = "400" ]
     [ "$(incus exec filemanip3 -- stat -c "%a" /dir/second)" = "600" ]
 
+    # A failing push must not leave the copy hanging.
+    ! timeout 60 incus file copy --mode bad filemanip2/tmp/second filemanip3/dir/bad || false
+
+    # A recursive copy can be repeated and merges into existing directories.
+    incus exec filemanip -- mkdir -p /tmp/copydir/sub
+    incus exec filemanip -- touch /tmp/copydir/file /tmp/copydir/sub/file
+    incus file copy -r --uid 100 --gid 200 filemanip/tmp/copydir filemanip3/dir/
+    incus file copy -r filemanip/tmp/copydir filemanip3/dir/
+    incus file copy -r filemanip/tmp/copydir/. filemanip3/dir
+    incus exec filemanip3 -- [ -f /dir/copydir/sub/file ]
+    incus exec filemanip3 -- [ -f /dir/sub/file ]
+    [ "$(incus exec filemanip3 -- stat -c "%u:%g" /dir/copydir)" = "100:200" ]
+    [ "$(incus exec filemanip3 -- stat -c "%u:%g" /dir/copydir/sub)" = "100:200" ]
+    ! incus file copy -r filemanip/tmp/copydir/. filemanip3/dir/first || false
+
+    # Copying within an instance is refused.
+    ! incus file copy -r filemanip/tmp/copydir filemanip/tmp/copydir/sub || false
+    ! incus file copy filemanip/tmp/first filemanip/tmp/third || false
+    incus exec filemanip -- [ ! -e /tmp/third ]
+    incus exec filemanip -- [ ! -e /tmp/copydir/sub/copydir ]
+
     # Test incus file list.
     incus file delete -f filemanip/tmp/foo
     incus file create --type=directory filemanip/tmp/foo

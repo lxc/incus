@@ -305,20 +305,22 @@ test_storage_volume_filemanip() {
 
 
     # Test `incus file copy` edge cases.
-    dd if=/dev/zero bs=1M count=64 status=none | incus storage volume file push - "${pool}" vol1/tmp/64M
-    ! incus storage volume file copy "${pool}" vol1/tmp/64M "${pool}" vol2/64M/ || false
-    ! incus storage volume file list "${pool}" vol2/64M/ || false
-    incus storage volume file copy -p "${pool}" vol1/tmp/64M "${pool}" vol2/tmp/64M/
-    [ "$(incus storage volume file list "${pool}" vol2/tmp/64M/ -fcsv -cntmug)" = "64M,file,0644,0,0" ]
-    incus storage volume file delete "${pool}" vol2/tmp/64M/64M
-    incus storage volume file pull "${pool}" vol1/tmp/64M "${TEST_DIR}/tmp/64M"
-    chown 100:200 "${TEST_DIR}/tmp/64M"
-    chmod 4775 "${TEST_DIR}/tmp/64M"
-    incus storage volume file push -a "${TEST_DIR}/tmp/64M" "${pool}" vol1/tmp/64M
-    incus storage volume file copy "${pool}" vol1/tmp/64M "${pool}" vol2/tmp/64M
-    [ "$(incus storage volume file list "${pool}" vol2/tmp/64M/ -fcsv -cntmug)" = "64M,file,0755,0,0" ]
-    incus storage volume file copy -a "${pool}" vol1/tmp/64M "${pool}" vol2/tmp/64M
-    [ "$(incus storage volume file list "${pool}" vol2/tmp/64M/ -fcsv -cntmug)" = "64M,file,4775,100,200" ]
+    dd if=/dev/zero bs=1M count=1 status=none | incus storage volume file push - "${pool}" vol1/tmp/1M
+    ! incus storage volume file copy "${pool}" vol1/tmp/1M "${pool}" vol2/1M/ || false
+    ! incus storage volume file list "${pool}" vol2/1M/ || false
+    incus storage volume file copy -p "${pool}" vol1/tmp/1M "${pool}" vol2/tmp/1M/
+    [ "$(incus storage volume file list "${pool}" vol2/tmp/1M/ -fcsv -cntmug)" = "1M,file,0644,0,0" ]
+    incus storage volume file delete "${pool}" vol2/tmp/1M/1M
+    incus storage volume file pull "${pool}" vol1/tmp/1M "${TEST_DIR}/tmp/1M"
+    chown 100:200 "${TEST_DIR}/tmp/1M"
+    chmod 4775 "${TEST_DIR}/tmp/1M"
+    incus storage volume file push -a "${TEST_DIR}/tmp/1M" "${pool}" vol1/tmp/1M
+    incus storage volume file copy "${pool}" vol1/tmp/1M "${pool}" vol2/tmp/1M
+    [ "$(incus storage volume file list "${pool}" vol2/tmp/1M/ -fcsv -cntmug)" = "1M,file,0755,0,0" ]
+    incus storage volume file copy -a "${pool}" vol1/tmp/1M "${pool}" vol2/tmp/1M
+    [ "$(incus storage volume file list "${pool}" vol2/tmp/1M/ -fcsv -cntmug)" = "1M,file,4775,100,200" ]
+    ! incus storage volume file copy "${pool}" vol1/tmp/1M "${pool}" vol1/tmp/copy || false
+    ! incus storage volume file list "${pool}" vol1/tmp/copy || false
 
     # Test storage volume file list.
     incus storage volume file create --type=directory "${pool}" vol1/tmp/list
