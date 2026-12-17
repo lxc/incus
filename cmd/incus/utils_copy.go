@@ -127,6 +127,8 @@ func (p *pullable) statFile(sftpConn *sftp.Client, path string) (os.FileInfo, st
 // pushable abstracts commands that push files.
 type pushable struct {
 	fileCopiable
+
+	forceProject string
 }
 
 // statFile returns the proper stat struct for the given flags, along with the walkable file name.
