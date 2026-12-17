@@ -539,6 +539,18 @@ test_filemanip() {
     [ "$(incus file list filemanip/tmp/foo --format json --project=test | jq -r '.[1].mode')" = "0644" ]
     ! incus file list filemanip/tmp/missing --project=test || false
 
+    # Test incus file info.
+    incus file info filemanip/tmp/foo/file --project=test | grep -xF "Type: file"
+    incus file info filemanip/tmp/foo/dir --project=test | grep -xF "Type: directory"
+    incus file info filemanip/tmp/foo/link --project=test | grep -xF "Target: file"
+    incus file info -L filemanip/tmp/foo/link --project=test | grep -xF "Type: file"
+    incus file create --type=symlink filemanip/tmp/foo/dangling missing --project=test
+    incus file info filemanip/tmp/foo/dangling --project=test
+    ! incus file info -L filemanip/tmp/foo/dangling --project=test || false
+    incus file delete filemanip/tmp/foo/dangling --project=test
+    incus file info filemanip/tmp/foo/file --project=test | grep -xF "Mode: 0644"
+    ! incus file info filemanip/tmp/missing --project=test || false
+
     # Test SFTP functionality.
     cmd=$(
         unset -f incus
