@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	posixpath "path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/pkg/sftp"
 
+	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/internal/i18n"
 	internalIO "github.com/lxc/incus/v7/internal/io"
 )
@@ -190,8 +192,10 @@ type pullHandler interface {
 	chmod(string, os.FileMode) error
 	chown(string, int, int) error
 	chtimes(string, time.Time, time.Time) error
+	dir(string) string
 	err() error
 	isLocal() bool
+	join(...string) string
 	lchown(string, int, int) error
 	lchtimes(string, time.Time, time.Time) error
 	lstat(string) (os.FileInfo, error)
@@ -218,12 +222,20 @@ func (h *pullHandlerLocal) chtimes(path string, atime time.Time, mtime time.Time
 	return os.Chtimes(path, atime, mtime)
 }
 
+func (h *pullHandlerLocal) dir(p string) string {
+	return filepath.Dir(p)
+}
+
 func (h *pullHandlerLocal) err() error {
 	return nil
 }
 
 func (h *pullHandlerLocal) isLocal() bool {
 	return true
+}
+
+func (h *pullHandlerLocal) join(elem ...string) string {
+	return filepath.Join(elem...)
 }
 
 func (h *pullHandlerLocal) lchown(path string, uid int, gid int) error {
@@ -290,6 +302,15 @@ func (h *pullHandlerSFTP) chmod(path string, perm os.FileMode) error {
 }
 
 func (h *pullHandlerSFTP) chown(path string, uid int, gid int) error {
+	// An explicit owner takes precedence over the source one.
+	if h.uid >= 0 {
+		uid = h.uid
+	}
+
+	if h.gid >= 0 {
+		gid = h.gid
+	}
+
 	err := h.conn.Chown(path, uid, gid)
 	if err != nil {
 		return fmt.Errorf(i18n.G("Failed setting owner %d/%d on %s in %s: %w"), uid, gid, path, h.dst, err)
@@ -307,6 +328,10 @@ func (h *pullHandlerSFTP) chtimes(path string, atime time.Time, mtime time.Time)
 	return nil
 }
 
+func (h *pullHandlerSFTP) dir(p string) string {
+	return posixpath.Dir(p)
+}
+
 func (h *pullHandlerSFTP) err() error {
 	err := <-h.e
 	go func() { h.e <- nil }()
@@ -315,6 +340,10 @@ func (h *pullHandlerSFTP) err() error {
 
 func (h *pullHandlerSFTP) isLocal() bool {
 	return false
+}
+
+func (h *pullHandlerSFTP) join(elem ...string) string {
+	return posixpath.Join(elem...)
 }
 
 func (h *pullHandlerSFTP) lchown(path string, uid int, gid int) error {
@@ -338,7 +367,21 @@ func (h *pullHandlerSFTP) lstat(path string) (os.FileInfo, error) {
 func (h *pullHandlerSFTP) mkdir(path string, perm os.FileMode) error {
 	err := h.conn.Mkdir(path)
 	if err != nil {
+		// The SFTP error doesn't tell an existing path apart.
+		_, statErr := h.conn.Lstat(path)
+		if statErr == nil {
+			err = os.ErrExist
+		}
+
 		return fmt.Errorf(i18n.G("Failed creating directory %s in %s: %w"), path, h.dst, err)
+	}
+
+	// Apply the requested owner first as changing it can reset mode bits.
+	if h.uid >= 0 || h.gid >= 0 {
+		err = sftpSetOwnerMode(h.conn, path, incus.InstanceFileArgs{UID: int64(h.uid), GID: int64(h.gid), Mode: -1})
+		if err != nil {
+			return err
+		}
 	}
 
 	return h.chmod(path, perm)
@@ -371,6 +414,9 @@ func (h *pullHandlerSFTP) open(path string, fi os.FileInfo, initialPath string) 
 		if err != nil {
 			err = fmt.Errorf(i18n.G("Failed pushing %s to %s in %s: %w"), f, path, h.dst, err)
 		}
+
+		// Unblock the writer if the push failed before reading everything.
+		_ = r.Close()
 
 		h.e <- err
 	}()

@@ -596,7 +596,7 @@ func (c *cmdFilePull) pull(handler pullHandler, parsedFiles []*u.Parsed, target 
 			targetExists = true
 			targetIsDir = true
 		} else {
-			err = handler.mkdirAll(filepath.Dir(target), DirMode)
+			err = handler.mkdirAll(handler.dir(target), DirMode)
 		}
 
 		if err != nil {
@@ -663,7 +663,7 @@ func (c *cmdFilePull) pull(handler pullHandler, parsedFiles []*u.Parsed, target 
 			// Determine the target path.
 			var targetPath string
 			if targetIsDir {
-				targetPath = filepath.Join(target, path.Base(normalizedPath))
+				targetPath = handler.join(target, path.Base(normalizedPath))
 			} else {
 				targetPath = target
 			}

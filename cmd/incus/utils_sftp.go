@@ -259,7 +259,7 @@ func sftpRecursivePullEntry(sftpConn *sftp.Client, handler pullHandler, fInfo os
 			root = ""
 		}
 
-		target = filepath.Join(targetDir, root)
+		target = handler.join(targetDir, root)
 	}
 
 	logger.Infof(i18n.G("Pulling %s from %s (%s)"), target, normalizedSource, fileType)
