@@ -14,6 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/tcp"
@@ -80,7 +81,7 @@ type migrationConn struct {
 
 // AllowExtra lets the secret be used for more than one connection, the additional ones are handed out by ExtraWebsocketIO.
 func (c *migrationConn) AllowExtra() {
-	c.extra = make(chan *websocket.Conn, 16)
+	c.extra = make(chan *websocket.Conn, localMigration.MaxExtraConns)
 }
 
 // upgradeIncoming upgrades an incoming request to a websocket with the usual TCP timeouts.

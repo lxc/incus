@@ -430,6 +430,7 @@ type qemu struct {
 	// Stateful migration streams.
 	migrationReceiveStateful   map[string]io.ReadWriteCloser
 	migrationReceiveStateExtra []io.ReadWriteCloser
+	migrationReceiveDiskConns  []io.ReadWriteCloser
 	migrationDirtyBitmaps      bool
 
 	// Cancelled if the migration source fails partway through.
@@ -1714,22 +1715,56 @@ func (d *qemu) restoreStateWait(ctx context.Context, monitor *qmp.Monitor) error
 
 // startMigrationSnapshotExport starts the NBD server an incoming disk snapshot gets written through.
 func (d *qemu) startMigrationSnapshotExport(monitor *qmp.Monitor, blockExport string) (net.Conn, error) {
-	nbdConn, err := monitor.NBDServerStart(d.nbdPath(), 1)
+	nbdConns, err := d.startMigrationSnapshotExports(monitor, []string{blockExport})
+	if err != nil {
+		return nil, err
+	}
+
+	return nbdConns[0], nil
+}
+
+// startMigrationSnapshotExports starts the NBD server incoming disk snapshots get written through.
+// It returns a connection to it per export, as the source picks the export on each connection.
+func (d *qemu) startMigrationSnapshotExports(monitor *qmp.Monitor, blockExports []string) ([]net.Conn, error) {
+	nbdConn, err := monitor.NBDServerStart(d.nbdPath(), len(blockExports))
 	if err != nil {
 		return nil, fmt.Errorf("Failed starting NBD server: %w", err)
 	}
 
 	d.logger.Debug("Migration NBD server started")
 
-	err = monitor.NBDBlockExportAdd(blockExport, blockExport, true, "", nil)
-	if err != nil {
-		_ = nbdConn.Close()
-		_ = monitor.NBDServerStop()
+	nbdConns := []net.Conn{nbdConn}
 
-		return nil, fmt.Errorf("Failed adding disk to NBD server: %w", err)
+	reverter := revert.New()
+	defer reverter.Fail()
+
+	reverter.Add(func() {
+		for _, conn := range nbdConns {
+			_ = conn.Close()
+		}
+
+		_ = monitor.NBDServerStop()
+	})
+
+	for range len(blockExports) - 1 {
+		conn, err := net.Dial("unix", d.nbdPath())
+		if err != nil {
+			return nil, fmt.Errorf("Failed connecting to NBD server: %w", err)
+		}
+
+		nbdConns = append(nbdConns, conn)
 	}
 
-	return nbdConn, nil
+	for _, blockExport := range blockExports {
+		err = monitor.NBDBlockExportAdd(blockExport, blockExport, true, "", nil)
+		if err != nil {
+			return nil, fmt.Errorf("Failed adding disk to NBD server: %w", err)
+		}
+	}
+
+	reverter.Success()
+
+	return nbdConns, nil
 }
 
 // receiveMigrationSnapshot handles an incoming disk snapshot during migration.
@@ -1744,10 +1779,93 @@ func (d *qemu) receiveMigrationSnapshot(monitor *qmp.Monitor, blockExport string
 		}
 	}
 
-	defer func() {
-		_ = nbdConn.Close()
+	defer func() { _ = monitor.NBDServerStop() }()
+
+	d.forwardMigrationSnapshot(filesystemConn, nbdConn)
+
+	return nil
+}
+
+// receiveMigrationSnapshots exports the root disk and all dependent volumes at once, each over its own
+// connection, so the source can keep them in sync while the guest runs.
+func (d *qemu) receiveMigrationSnapshots(monitor *qmp.Monitor, filesystemConn io.ReadWriteCloser) error {
+	diskNames, err := d.migrationDependentDiskNames()
+	if err != nil {
+		return err
+	}
+
+	if len(diskNames) != len(d.migrationReceiveDiskConns) {
+		return fmt.Errorf("Expected %d disk transfer connections, got %d", len(diskNames), len(d.migrationReceiveDiskConns))
+	}
+
+	blockExports := diskNames
+	conns := d.migrationReceiveDiskConns
+
+	if d.migrationRootDisk {
+		rootDevName, _, err := internalInstance.GetRootDiskDevice(d.expandedDevices.CloneNative())
+		if err != nil {
+			return fmt.Errorf("Failed getting instance root disk: %w", err)
+		}
+
+		blockExports = append([]string{d.blockNodeName(linux.PathNameEncode(rootDevName))}, diskNames...)
+		conns = append([]io.ReadWriteCloser{filesystemConn}, conns...)
+	}
+
+	// Exporting freshly received disks can hold the monitor for a while on slow storage,
+	// so have it done before the state transfer commands are sent.
+	nbdConns, err := d.startMigrationSnapshotExports(monitor, blockExports)
+	if err != nil {
+		return err
+	}
+
+	go func() {
+		var wg sync.WaitGroup
+
+		for i, nbdConn := range nbdConns {
+			wg.Go(func() { d.forwardMigrationSnapshot(conns[i], nbdConn) })
+		}
+
+		wg.Wait()
 		_ = monitor.NBDServerStop()
 	}()
+
+	return nil
+}
+
+// migrationDependentDiskNames returns the block node names of the dependent volumes being migrated.
+func (d *qemu) migrationDependentDiskNames() ([]string, error) {
+	if len(d.disksToMigrate) == 0 {
+		return nil, nil
+	}
+
+	pool, err := d.getStoragePool()
+	if err != nil {
+		return nil, fmt.Errorf("Failed fetching instance storage pool: %w", err)
+	}
+
+	config, err := pool.GenerateInstanceBackupConfig(d, false, true, nil)
+	if err != nil {
+		return nil, fmt.Errorf("Failed generating instance backup config: %w", err)
+	}
+
+	devicesMap := storagePools.DevicesMapFromBackupConfig(config)
+
+	diskNames := make([]string, 0, len(d.disksToMigrate))
+	for _, vol := range d.disksToMigrate {
+		deviceName := storagePools.DeviceByPoolAndVolume(devicesMap, vol.Pool, vol.Name)
+		if deviceName == "" {
+			return nil, fmt.Errorf("Failed to find device for volume %q on pool %q", vol.Name, vol.Pool)
+		}
+
+		diskNames = append(diskNames, d.blockNodeName(linux.PathNameEncode(deviceName)))
+	}
+
+	return diskNames, nil
+}
+
+// forwardMigrationSnapshot relays an incoming disk snapshot between the source and the local NBD server.
+func (d *qemu) forwardMigrationSnapshot(filesystemConn io.ReadWriteCloser, nbdConn net.Conn) {
+	defer func() { _ = nbdConn.Close() }()
 
 	d.logger.Debug("Migration storage NBD export starting")
 
@@ -1773,8 +1891,6 @@ func (d *qemu) receiveMigrationSnapshot(monitor *qmp.Monitor, blockExport string
 
 	filesystemConn.Close()
 	d.logger.Debug("Migration storage NBD export finished")
-
-	return nil
 }
 
 // restoreState restores VM state from state file or from migration source if d.migrationReceiveStateful set.
@@ -1787,7 +1903,12 @@ func (d *qemu) restoreState(monitor *qmp.Monitor) error {
 
 		// Perform non-shared storage transfer if requested.
 		filesystemConn := d.migrationReceiveStateful[api.SecretNameFilesystem]
-		if filesystemConn != nil {
+		if filesystemConn != nil && len(d.migrationReceiveDiskConns) > 0 {
+			err := d.receiveMigrationSnapshots(monitor, filesystemConn)
+			if err != nil {
+				return err
+			}
+		} else if filesystemConn != nil {
 			var rootDiskName string
 			var rootNBDConn net.Conn
 
@@ -1816,29 +1937,14 @@ func (d *qemu) restoreState(monitor *qmp.Monitor) error {
 					}
 				}
 
-				pool, err := d.getStoragePool()
+				diskNames, err := d.migrationDependentDiskNames()
 				if err != nil {
-					d.logger.Error("Failed fetching instance storage pool", logger.Ctx{"err": err})
+					d.logger.Error("Failed resolving dependent volumes", logger.Ctx{"err": err})
 					return
 				}
 
-				config, err := pool.GenerateInstanceBackupConfig(d, false, true, nil)
-				if err != nil {
-					d.logger.Error("Failed generating instance backup config", logger.Ctx{"err": err})
-					return
-				}
-
-				devicesMap := storagePools.DevicesMapFromBackupConfig(config)
-
-				for _, vol := range d.disksToMigrate {
-					d.logger.Debug("Receiving dependent volume", logger.Ctx{"name": vol.Name, "pool": vol.Pool})
-					deviceName := storagePools.DeviceByPoolAndVolume(devicesMap, vol.Pool, vol.Name)
-					if deviceName == "" {
-						d.logger.Error("Failed to find requested device", logger.Ctx{"pool": vol.Pool, "volName": vol.Name})
-						return
-					}
-
-					diskName := d.blockNodeName(linux.PathNameEncode(deviceName))
+				for i, diskName := range diskNames {
+					d.logger.Debug("Receiving dependent volume", logger.Ctx{"name": d.disksToMigrate[i].Name, "pool": d.disksToMigrate[i].Pool})
 
 					err = d.receiveMigrationSnapshot(monitor, diskName, filesystemConn, nil)
 					if err != nil {
@@ -10489,6 +10595,11 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 
 		// Offer to carry the persistent bitmaps in the state transfer.
 		offerHeader.DirtyBitmaps = new(true)
+
+		// Offer a connection per dependent volume so they can all be synced before the guest pauses.
+		if args.FilesystemConnExtra != nil {
+			offerHeader.DiskChannels = new(uint32(localMigration.MaxExtraConns))
+		}
 	}
 
 	reverter := revert.New()
@@ -10645,6 +10756,7 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 	// wait for the connection to be established.
 	var stateConn io.ReadWriteCloser
 	var stateConnExtra []io.ReadWriteCloser
+	var diskConns []io.ReadWriteCloser
 	if args.Live && respHeader.Criu != nil && *respHeader.Criu == migration.CRIUType_VM_QEMU {
 		// Negotiation can take a while on a busy server, so the state connections get their own timeout.
 		stateCtx, stateCancel := context.WithTimeout(context.Background(), time.Second*10)
@@ -10667,6 +10779,22 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 			}
 
 			stateConnExtra, err = args.StateConnExtra(stateCtx, int(channels))
+			if err != nil {
+				op.Done(err)
+				return err
+			}
+		}
+
+		// The target asks for a connection per dependent volume when it can take them all at once.
+		diskChannels := respHeader.GetDiskChannels()
+		if diskChannels > 0 {
+			if diskChannels > localMigration.MaxExtraConns || int(diskChannels) != len(dependentVolumes) || args.FilesystemConnExtra == nil {
+				err = fmt.Errorf("Unexpected request for %d disk transfer channels", diskChannels)
+				op.Done(err)
+				return err
+			}
+
+			diskConns, err = args.FilesystemConnExtra(stateCtx, int(diskChannels))
 			if err != nil {
 				op.Done(err)
 				return err
@@ -10751,7 +10879,7 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 				targetResult = chTarget
 			}
 
-			err = d.migrateSendLive(ctx, pool, args.ClusterMoveSourceName, args.StoragePool, blockSize, filesystemConn, stateConn, stateConnExtra, volSourceArgs, respHeader.GetDirtyBitmaps(), &committed, targetResult)
+			err = d.migrateSendLive(ctx, pool, args.ClusterMoveSourceName, args.StoragePool, blockSize, filesystemConn, diskConns, stateConn, stateConnExtra, volSourceArgs, respHeader.GetDirtyBitmaps(), &committed, targetResult)
 			if err != nil {
 				return err
 			}
@@ -11628,7 +11756,7 @@ func (d *qemu) migrationHandOverRevertDevices() {
 
 // migrateSendLive performs live migration send process.
 // When targetResult is set, the guest is left paused once the target reports success rather than resumed.
-func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clusterMoveSourceName string, storagePool string, rootDiskSize int64, filesystemConn io.ReadWriteCloser, stateConn io.ReadWriteCloser, stateConnExtra []io.ReadWriteCloser, volSourceArgs *localMigration.VolumeSourceArgs, dirtyBitmaps bool, committed *bool, targetResult <-chan error) error {
+func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clusterMoveSourceName string, storagePool string, rootDiskSize int64, filesystemConn io.ReadWriteCloser, diskConns []io.ReadWriteCloser, stateConn io.ReadWriteCloser, stateConnExtra []io.ReadWriteCloser, volSourceArgs *localMigration.VolumeSourceArgs, dirtyBitmaps bool, committed *bool, targetResult <-chan error) error {
 	monitor, err := d.qmpConnect()
 	if err != nil {
 		return err
@@ -11889,6 +12017,37 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 		})
 	}
 
+	// With a connection each, the dependent volumes are synced while the guest runs too, leaving little for the pause.
+	var finalizeDiskTransfers []func() error
+	if len(diskConns) > 0 {
+		for i, vol := range volSourceArgs.DependentVolumes {
+			diskName := d.blockNodeName(linux.PathNameEncode(vol.DeviceName))
+
+			finalize, err := d.sendMigrationSnapshot(ctx, diskName, diskConns[i], false)
+			if err != nil {
+				return fmt.Errorf("Failed transferring snapshot disk: %w", err)
+			}
+
+			transferDone := false
+			reverter.Add(func() {
+				if !transferDone {
+					d.cancelMigrationSnapshot(monitor, diskName)
+				}
+			})
+
+			finalizeDiskTransfers = append(finalizeDiskTransfers, func() error {
+				err := finalize()
+				if err != nil {
+					return err
+				}
+
+				transferDone = true
+
+				return nil
+			})
+		}
+	}
+
 	d.logger.Debug("Stateful migration checkpoint send starting")
 
 	// Send checkpoint to QEMU process on target. This will pause the guest OS (if not already paused).
@@ -11977,21 +12136,47 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 
 	// Non-shared storage snapshot transfer finalization.
 	if !sameSharedStorage || dependentVolumeMove {
-		if finalizeRootTransfer != nil {
-			err = finalizeRootTransfer()
-			if err != nil {
-				return fmt.Errorf("Failed transferring root snapshot disk: %w", err)
-			}
+		// The guest is paused, so finish all mirrors at once.
+		var g errgroup.Group
 
-			rootTransferDone = true
+		if finalizeRootTransfer != nil {
+			g.Go(func() error {
+				err := finalizeRootTransfer()
+				if err != nil {
+					return fmt.Errorf("Failed transferring root snapshot disk: %w", err)
+				}
+
+				rootTransferDone = true
+
+				return nil
+			})
 		}
 
-		for _, vol := range volSourceArgs.DependentVolumes {
-			diskName := d.blockNodeName(linux.PathNameEncode(vol.DeviceName))
+		for _, finalize := range finalizeDiskTransfers {
+			g.Go(func() error {
+				err := finalize()
+				if err != nil {
+					return fmt.Errorf("Failed transferring snapshot disk: %w", err)
+				}
 
-			_, err = d.sendMigrationSnapshot(ctx, diskName, filesystemConn, true)
-			if err != nil {
-				return fmt.Errorf("Failed transferring snapshot disk: %w", err)
+				return nil
+			})
+		}
+
+		err = g.Wait()
+		if err != nil {
+			return err
+		}
+
+		// Without their own connections, the dependent volumes are synced one after another over the shared one.
+		if len(finalizeDiskTransfers) == 0 {
+			for _, vol := range volSourceArgs.DependentVolumes {
+				diskName := d.blockNodeName(linux.PathNameEncode(vol.DeviceName))
+
+				_, err = d.sendMigrationSnapshot(ctx, diskName, filesystemConn, true)
+				if err != nil {
+					return fmt.Errorf("Failed transferring snapshot disk: %w", err)
+				}
 			}
 		}
 
@@ -12271,6 +12456,7 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 	poolInfo := pool.Driver().Info()
 	var useStateConn bool
 	var channels uint32
+	var diskChannels uint32
 	if args.Live && offerHeader.Criu != nil && *offerHeader.Criu == migration.CRIUType_VM_QEMU {
 		respHeader.Criu = migration.CRIUType_VM_QEMU.Enum()
 		useStateConn = true
@@ -12288,6 +12474,12 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			respHeader.DirtyBitmaps = new(true)
 			d.migrationDirtyBitmaps = true
 		}
+
+		// Take a connection per dependent volume so the source can sync them all before the guest pauses.
+		if args.FilesystemConnExtra != nil && len(dependentVolumes) > 0 && len(dependentVolumes) <= int(min(offerHeader.GetDiskChannels(), localMigration.MaxExtraConns)) {
+			diskChannels = uint32(len(dependentVolumes))
+			respHeader.DiskChannels = &diskChannels
+		}
 	}
 
 	// Send response to source.
@@ -12302,6 +12494,7 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 	// Establish state transfer connection if needed.
 	var stateConn io.ReadWriteCloser
 	var stateConnExtra []io.ReadWriteCloser
+	var diskConns []io.ReadWriteCloser
 	if args.Live && useStateConn {
 		// Negotiation can take a while on a busy server, so the state connections get their own timeout.
 		stateCtx, stateCancel := context.WithTimeout(context.Background(), time.Second*10)
@@ -12314,6 +12507,13 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 
 		if channels > 0 {
 			stateConnExtra, err = args.StateConnExtra(stateCtx, int(channels))
+			if err != nil {
+				return err
+			}
+		}
+
+		if diskChannels > 0 {
+			diskConns, err = args.FilesystemConnExtra(stateCtx, int(diskChannels))
 			if err != nil {
 				return err
 			}
@@ -12658,6 +12858,7 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 				}
 
 				d.migrationReceiveStateExtra = stateConnExtra
+				d.migrationReceiveDiskConns = diskConns
 				d.migrationReceiveCtx = ctx
 
 				d.disksToMigrate = append(d.disksToMigrate, dependentVolumes...)

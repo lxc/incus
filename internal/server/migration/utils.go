@@ -9,6 +9,9 @@ import (
 // IndexHeaderVersion version of the index header to be sent/recv.
 const IndexHeaderVersion uint32 = 1
 
+// MaxExtraConns is how many additional connections a migration channel accepts.
+const MaxExtraConns = 16
+
 // ControlResponse encapsulates MigrationControl with a receive error.
 type ControlResponse struct {
 	migration.MigrationControl
