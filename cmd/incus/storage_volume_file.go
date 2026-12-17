@@ -772,7 +772,7 @@ func (c *cmdStorageVolumeFilePull) pull(handler pullHandler, parsedPool *u.Parse
 		// If -p is passed, we can only create directories up to the one containing the target, as the
 		// target itself is to be manually created only if it ends with a `/` and the source is not a
 		// directory.
-		err = handler.mkdirAll(filepath.Dir(target), DirMode)
+		err = handler.mkdirAll(handler.dir(target), DirMode)
 		if err != nil {
 			return err
 		}
@@ -811,7 +811,7 @@ func (c *cmdStorageVolumeFilePull) pull(handler pullHandler, parsedPool *u.Parse
 
 	var targetPath string
 	if targetIsDir {
-		targetPath = filepath.Join(target, path.Base(normalizedPath))
+		targetPath = handler.join(target, path.Base(normalizedPath))
 	} else {
 		targetPath = target
 	}
