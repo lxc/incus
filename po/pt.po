@@ -8,17 +8,17 @@ msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
 "POT-Creation-Date: 2026-12-17 10:25-0500\n"
-"PO-Revision-Date: 2026-12-10 09:05+0000\n"
+"PO-Revision-Date: 2026-12-17 20:22+0000\n"
 "Last-Translator: Américo Monteiro <a-"
 "monteiro@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/"
-">\n"
+"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/>"
+"\n"
 "Language: pt\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
 
 #: cmd/incus/info.go:459
 msgid "  Chassis:"
@@ -957,9 +957,9 @@ msgid "Access the expanded configuration"
 msgstr "Acesso à configuração expandida"
 
 #: cmd/incus/utils_sftp.go:734
-#, fuzzy, c-format
+#, c-format
 msgid "Accessed: %s"
-msgstr "Chave de acesso: %s"
+msgstr "Acedido: %s"
 
 #: cmd/incus/warning.go:172 cmd/incus/warning.go:173
 msgid "Acknowledge warning"
@@ -3923,9 +3923,8 @@ msgid "Follow command-line symbolic links in source path"
 msgstr "Seguir os links simbólicos de linha de comandos no caminho da fonte"
 
 #: cmd/incus/file.go:913 cmd/incus/storage_volume_file.go:347
-#, fuzzy
 msgid "Follow symbolic links"
-msgstr "Links simbólico cíclico %q"
+msgstr "Seguir os links simbólicos"
 
 #: cmd/incus/cluster.go:1309
 msgid ""
@@ -4154,9 +4153,9 @@ msgid "GID"
 msgstr "GID"
 
 #: cmd/incus/utils_sftp.go:730
-#, fuzzy, c-format
+#, c-format
 msgid "GID: %d"
-msgstr "ID: %d"
+msgstr "GID: %d"
 
 #: cmd/incus/remote.go:1293
 msgid "GLOBAL"
@@ -6043,9 +6042,9 @@ msgid "Mode"
 msgstr "Modo"
 
 #: cmd/incus/utils_sftp.go:728
-#, fuzzy, c-format
+#, c-format
 msgid "Mode: %s"
-msgstr "Modelo: %s"
+msgstr "Modo: %s"
 
 #: cmd/incus/info.go:289
 #, c-format
@@ -6062,9 +6061,9 @@ msgid "Modification date"
 msgstr "Data de modificação"
 
 #: cmd/incus/utils_sftp.go:737
-#, fuzzy, c-format
+#, c-format
 msgid "Modified: %s"
-msgstr "Modelo: %s"
+msgstr "Modificado: %s"
 
 #: cmd/incus/monitor.go:37
 msgid "Monitor a local or remote server"
@@ -8233,26 +8232,28 @@ msgid "Show image properties"
 msgstr "Mostra propriedades de imagem"
 
 #: cmd/incus/storage_volume_file.go:337
-#, fuzzy
 msgid "Show information on files in custom volumes"
-msgstr "Lista ficheiros em volumes personalizados"
+msgstr "Mostra informação em ficheiros em volumes personalizados"
 
 #: cmd/incus/storage_volume_file.go:338
 msgid ""
 "Show information on files in custom volumes.\n"
 "The command fails if the file doesn't exist."
 msgstr ""
+"Mostra informação em ficheiros em volumes personalizados.\n"
+"Este comando falha se o ficheiro não existir."
 
 #: cmd/incus/file.go:903
-#, fuzzy
 msgid "Show information on files in instances"
-msgstr "Edita ficheiros em instâncias"
+msgstr "Mostra informação em ficheiros em instâncias"
 
 #: cmd/incus/file.go:904
 msgid ""
 "Show information on files in instances.\n"
 "The command fails if the file doesn't exist."
 msgstr ""
+"Mostra informação em ficheiros em instâncias.\n"
+"Este comando falha se o ficheiro não existir."
 
 #: cmd/incus/config_metadata.go:182 cmd/incus/config_metadata.go:183
 msgid "Show instance metadata files"
@@ -8837,9 +8838,9 @@ msgid "Target server is already clustered"
 msgstr "Servidor alvo já está agrupado"
 
 #: cmd/incus/utils_sftp.go:724
-#, fuzzy, c-format
+#, c-format
 msgid "Target: %s"
-msgstr "alvo %s"
+msgstr "Alvo: %s"
 
 #: cmd/incus/admin_shutdown.go:34
 msgid "Tell the daemon to shutdown all instances and exit"
@@ -9406,9 +9407,9 @@ msgid "UID"
 msgstr "UID"
 
 #: cmd/incus/utils_sftp.go:729
-#, fuzzy, c-format
+#, c-format
 msgid "UID: %d"
-msgstr "ID: %d"
+msgstr "UID: %d"
 
 #: cmd/incus/project.go:947
 msgid "UNLIMITED"
@@ -10653,13 +10654,12 @@ msgstr ""
 "\t   Para criar um link simbólico /bar na instância foo cujo alvo é baz."
 
 #: cmd/incus/file.go:908
-#, fuzzy
 msgid ""
 "incus file info foo/etc/hosts\n"
 "    Show information on the /etc/hosts file of instance \"foo\"."
 msgstr ""
-"incus file list foo/etc\n"
-"    Lista os ficheiros no diretório /etc da instância \"foo\"."
+"incus file info foo/etc/hosts\n"
+"    Mostra informação no ficheiro /etc/hosts da instância \"foo\"."
 
 #: cmd/incus/file.go:959
 msgid ""
@@ -11393,14 +11393,12 @@ msgstr ""
 "foo cujo alvo é baz."
 
 #: cmd/incus/storage_volume_file.go:342
-#, fuzzy
 msgid ""
 "incus storage volume file info default vol1/data/foo\n"
 "    Show information on the data/foo file of custom volume \"vol1\"."
 msgstr ""
-"incus storage volume file list default vol1/data\n"
-"    Lista os ficheiros no diretório de dados do volume personalizado "
-"\"vol1\"."
+"incus storage volume file info default vol1/data/foo\n"
+"    Mostra informação no ficheiro data/foo do volume personalizado \"vol1\"."
 
 #: cmd/incus/storage_volume_file.go:393
 msgid ""
