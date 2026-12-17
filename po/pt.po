@@ -8,11 +8,11 @@ msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
 "POT-Creation-Date: 2026-12-17 17:01-0500\n"
-"PO-Revision-Date: 2026-12-17 20:22+0000\n"
+"PO-Revision-Date: 2026-12-17 23:16+0000\n"
 "Last-Translator: Américo Monteiro <a-"
 "monteiro@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/"
-">\n"
+"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/>"
+"\n"
 "Language: pt\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -646,7 +646,7 @@ msgstr "%d (id: %d, online: %v, nó NUMA: %v)"
 #: cmd/incus/utils_sftp.go:517
 #, c-format
 msgid "%d%% (%s/s)"
-msgstr ""
+msgstr "%d%% (%s/s)"
 
 #: cmd/incus/admin_init_interactive.go:440
 #, c-format
@@ -676,9 +676,9 @@ msgstr "%s (%s) (%d disponível)"
 #: cmd/incus/file.go:720 cmd/incus/file.go:982
 #: cmd/incus/storage_volume_file.go:868 cmd/incus/storage_volume_file.go:1108
 #: cmd/incus/utils_sftp.go:361
-#, fuzzy, c-format
+#, c-format
 msgid "%s (%s/s)"
-msgstr "MAD: %s (%s)"
+msgstr "%s (%s/s)"
 
 #: cmd/incus/admin_recover.go:63
 #, c-format
@@ -686,9 +686,9 @@ msgid "%s (backend=%q, source=%q)"
 msgstr "%s (backend=%q, fonte=%q)"
 
 #: cmd/incus/utils_copy.go:526
-#, fuzzy, c-format
+#, c-format
 msgid "%s from %s"
-msgstr "A puxar %s de %s: %%s"
+msgstr "%s de %s"
 
 #: cmd/incus/file.go:856 cmd/incus/storage_volume_file.go:994
 #: cmd/incus/utils_copy.go:108 cmd/incus/utils_sftp.go:597
@@ -964,7 +964,7 @@ msgstr "Aceitar certificado"
 
 #: cmd/incus/storage_bucket.go:830
 msgid "Access key (auto-generated if empty)"
-msgstr "Chave de acesso (autogerada se vazia)"
+msgstr "Chave de acesso (auto-gerada se vazia)"
 
 #: cmd/incus/storage_bucket.go:895
 #, c-format
@@ -1572,7 +1572,7 @@ msgstr "Incapaz de unir endereço %q: %w"
 
 #: cmd/incus/move.go:127
 msgid "Can't override configuration or profiles in local rename"
-msgstr "Incapaz de sobrepor configuração ou perfis em renomeação local"
+msgstr "Incapaz de sobrepor configuração ou perfis em re-nomeação local"
 
 #: cmd/incus/move.go:131
 msgid "Can't perform an incremental transfer in local rename"
@@ -1621,7 +1621,7 @@ msgstr ""
 #: cmd/incus/config.go:620
 #, c-format
 msgid "Can't unset key '%s', it's not currently set"
-msgstr "Não pode des-definir chave '%s', não está definida atualmente"
+msgstr "Não pode remover definição de chave '%s', não está definida atualmente"
 
 #: cmd/incus/admin_init.go:74
 msgid "Can't use --auto and --preseed together"
@@ -1652,14 +1652,14 @@ msgid "Cannot add signature without --bundle"
 msgstr "Não pode adicionar assinatura sem --bundle"
 
 #: cmd/incus/file.go:173
-#, fuzzy, c-format
+#, c-format
 msgid "Cannot copy within the same instance %s"
-msgstr "A lançar a instância"
+msgstr "Não pode copiar dentro da mesma instância %s"
 
 #: cmd/incus/storage_volume_file.go:182
-#, fuzzy, c-format
+#, c-format
 msgid "Cannot copy within the same volume %s"
-msgstr "A copiar o volume de armazenamento: %s"
+msgstr "Não pode copiar dentro do mesmo volume %s"
 
 #: cmd/incus/remote.go:629
 msgid "Cannot mix HTTPS and Unix URLs"
@@ -2035,17 +2035,15 @@ msgstr "Copia nomes alternativos (aliases) da fonte"
 
 #: cmd/incus/storage_volume.go:394 cmd/incus/storage_volume.go:395
 msgid "Copy custom storage volumes"
-msgstr "Copiar volumes de armazenamento personalizados"
+msgstr "Copia volumes de armazenamento personalizados"
 
 #: cmd/incus/storage_volume_file.go:108 cmd/incus/storage_volume_file.go:110
-#, fuzzy
 msgid "Copy files across different custom volumes"
-msgstr "Empurra ficheiros para volumes personalizados"
+msgstr "Copia ficheiros entre diferentes volumes personalizados"
 
 #: cmd/incus/file.go:112 cmd/incus/file.go:114
-#, fuzzy
 msgid "Copy files across different instances"
-msgstr "Cria ficheiros e directórios em instâncias"
+msgstr "Copia ficheiros entre diferentes instâncias"
 
 #: cmd/incus/image.go:167
 msgid "Copy images between servers"
@@ -2374,9 +2372,9 @@ msgid "Creating %s"
 msgstr "A criar %s"
 
 #: cmd/incus/utils_sftp.go:625
-#, fuzzy, c-format
+#, c-format
 msgid "Creating %s (%s)"
-msgstr "A criar %s: %%s"
+msgstr "A criar %s (%s)"
 
 #: cmd/incus/file.go:349 cmd/incus/storage_volume_file.go:331
 #, c-format
@@ -2840,7 +2838,7 @@ msgstr "Deseja configurar uma nova pool de armazenamento?"
 
 #: cmd/incus/admin_init_interactive.go:518
 msgid "Do you want to continue without thin provisioning?"
-msgstr "Deseja continuar sem provisionamento fino?"
+msgstr "Deseja continuar sem aprovisionamento fino?"
 
 #: cmd/incus/cluster.go:609
 msgid "Don't require user confirmation for using --force"
@@ -3402,7 +3400,7 @@ msgid ""
 msgstr ""
 "Exporta o estado de memória atual de uma máquina virtual em execução em um "
 "ficheiro de descarga.\n"
-"\t\tIsso pode ser útil para fins de depuração ou análise."
+"\t\tIsto pode ser útil para fins de depuração ou análise."
 
 #: cmd/incus/export.go:53
 msgid "Export the instance without its dependent volumes"
@@ -3489,9 +3487,9 @@ msgstr "Falhou ao ligar ao daemon (tentativa %d): %v"
 
 #: cmd/incus/storage_volume_file.go:157 cmd/incus/storage_volume_file.go:622
 #: cmd/incus/storage_volume_file.go:797 cmd/incus/storage_volume_file.go:981
-#, fuzzy, c-format
+#, c-format
 msgid "Failed connecting to volume SFTP: %w"
-msgstr "Falhada ligação a instância SFTP: %w"
+msgstr "Falhada ligação ao volume SFTP: %w"
 
 #: cmd/incus/config_trust.go:143
 #, c-format
@@ -3507,9 +3505,9 @@ msgstr ""
 "Falhou ao converter testemunho de operação para testemunho de junção: %w"
 
 #: cmd/incus/utils_copy.go:376 cmd/incus/utils_copy.go:393
-#, fuzzy, c-format
+#, c-format
 msgid "Failed creating directory %s in %s: %w"
-msgstr "Falhou ao criar instantâneo de pré-cópia %q: %w"
+msgstr "Falhou ao criar diretório %s em %s: %w"
 
 #: cmd/incus/delete.go:146
 #, c-format
@@ -3538,9 +3536,9 @@ msgstr "Falhou ao obter pools de armazenamento existentes: %w"
 
 #: cmd/incus/file.go:654 cmd/incus/utils_copy.go:361
 #: cmd/incus/utils_copy.go:443
-#, fuzzy, c-format
+#, c-format
 msgid "Failed getting information on %s in %s: %w"
-msgstr "Falhou ao apagar instância %s no projeto %q: %w"
+msgstr "Falhou ao obter informação sobre %s em %s: %w"
 
 #: cmd/incus/network_peer.go:319
 #, c-format
@@ -3553,9 +3551,9 @@ msgid "Failed import request: %w"
 msgstr "Falhou ao importar pedido: %w"
 
 #: cmd/incus/utils_copy.go:452
-#, fuzzy, c-format
+#, c-format
 msgid "Failed linking %s to %s in %s: %w"
-msgstr "Falha ao verificar se instância %s existe: %w"
+msgstr "Falhou ao vincular %s a %s em %s: %w"
 
 #: cmd/incus/create.go:152
 #, c-format
@@ -3583,9 +3581,9 @@ msgid "Failed parsing validation response: %w"
 msgstr "Falhou ao analisar resposta de validação: %w"
 
 #: cmd/incus/utils_copy.go:415
-#, fuzzy, c-format
+#, c-format
 msgid "Failed pushing %s to %s in %s: %w"
-msgstr "Falha ao verificar se instância %s existe: %w"
+msgstr "Falhou ao empurrar %s para %s em %s: %w"
 
 #: cmd/incus/low_level.go:1169 cmd/incus/low_level.go:1463
 #, c-format
@@ -3593,9 +3591,9 @@ msgid "Failed reading input file: %w"
 msgstr "Falhou ao ler o ficheiro de entrada: %w"
 
 #: cmd/incus/utils_copy.go:429
-#, fuzzy, c-format
+#, c-format
 msgid "Failed removing %s in %s: %w"
-msgstr "Falhou ao remover alias %s: %w"
+msgstr "Falhou ao remover %s em %s: %w"
 
 #: cmd/incus/action.go:355
 #, c-format
@@ -3605,17 +3603,17 @@ msgstr "Falhou ao definir BootNext: %w"
 #: cmd/incus/utils_copy.go:325
 #, c-format
 msgid "Failed setting access and modification times on %s in %s: %w"
-msgstr ""
+msgstr "Falhou ao definir tempos de acesso e modificação em %s em %s: %w"
 
 #: cmd/incus/utils_copy.go:298
-#, fuzzy, c-format
+#, c-format
 msgid "Failed setting mode %s on %s in %s: %w"
-msgstr "Falhou ao iniciar sshfs: %w"
+msgstr "Falhou ao definir modo %s em %s em %s: %w"
 
 #: cmd/incus/utils_copy.go:316
-#, fuzzy, c-format
+#, c-format
 msgid "Failed setting owner %d/%d on %s in %s: %w"
-msgstr "Falhou ao obter estado do peer: %w"
+msgstr "Falhou ao definir dono %d/%d em %s em %s: %w"
 
 #: cmd/incus/console.go:435
 #, c-format
@@ -3931,19 +3929,19 @@ msgid "Failed to set UEFI variable %s:%s: %w"
 msgstr "Falhou ao definir variável UEFI %s:%s: %w"
 
 #: cmd/incus/utils_sftp.go:67 cmd/incus/utils_sftp.go:99
-#, fuzzy, c-format
+#, c-format
 msgid "Failed to set mode on %s: %v"
-msgstr "Falhou ao remover alias %s: %w"
+msgstr "Falhou ao definir modo em %s: %v"
 
 #: cmd/incus/utils_sftp.go:59 cmd/incus/utils_sftp.go:91
-#, fuzzy, c-format
+#, c-format
 msgid "Failed to set owner on %s: %v"
-msgstr "Incapaz de analisar dono %s: %w"
+msgstr "Incapaz de definir dono em %s: %v"
 
 #: cmd/incus/utils_sftp.go:112 cmd/incus/utils_sftp.go:121
-#, fuzzy, c-format
+#, c-format
 msgid "Failed to set timestamps on %s: %v"
-msgstr "Falhou ao parar instância %q: %w"
+msgstr "Falhou ao definir marcas temporais em %s: %v"
 
 #: cmd/incus/cluster.go:1661
 #, c-format
@@ -6288,11 +6286,11 @@ msgstr "A mover o volume de armazenamento: %s"
 
 #: cmd/incus/network_forward.go:892 cmd/incus/network_load_balancer.go:1019
 msgid "Multiple ports match. Use --force to remove them all"
-msgstr "Múltiplos portos correspondem. Use --force para removê-los a todos"
+msgstr "Múltiplos portos correspondem. Use --force para remove-los a todos"
 
 #: cmd/incus/network_acl.go:1025
 msgid "Multiple rules match. Use --force to remove them all"
-msgstr "Múltiplas regras correspondem. Use --force para removê-las a todas"
+msgstr "Múltiplas regras correspondem. Use --force para remove-las a todas"
 
 #: cmd/incus/image.go:738
 msgid "Must run as root to import from directory"
@@ -7343,9 +7341,9 @@ msgid "Pull files from instances"
 msgstr "Puxa ficheiros de instâncias"
 
 #: cmd/incus/utils_sftp.go:265
-#, fuzzy, c-format
+#, c-format
 msgid "Pulling %s from %s (%s)"
-msgstr "A puxar %s de %s: %%s"
+msgstr "A puxar %s de %s (%s)"
 
 #: cmd/incus/file.go:707 cmd/incus/storage_volume_file.go:855
 #: cmd/incus/utils_sftp.go:352
@@ -7363,9 +7361,9 @@ msgstr "Envia ficheiros para instâncias"
 
 #: cmd/incus/file.go:989 cmd/incus/storage_volume_file.go:1115
 #: cmd/incus/utils_sftp.go:529
-#, fuzzy, c-format
+#, c-format
 msgid "Pushing %s to %s (%s)"
-msgstr "A enviar %s to %s: %%s"
+msgstr "A empurrar %s para %s (%s)"
 
 #: cmd/incus/file.go:965 cmd/incus/storage_volume_file.go:1091
 #: cmd/incus/utils_sftp.go:496
@@ -9019,7 +9017,7 @@ msgstr ""
 #: cmd/incus/admin_init_interactive.go:524
 msgid "The LVM thin provisioning tools couldn't be found on the system"
 msgstr ""
-"As ferramentas de provisionamento fino LVM não podem ser encontradas no "
+"As ferramentas de aprovisionamento fino LVM não podem ser encontradas no "
 "sistema"
 
 #: cmd/incus/admin_init_interactive.go:512
@@ -9035,13 +9033,13 @@ msgid ""
 "and make sure that your user can see and run the \"thin_check\" command "
 "before running \"init\" again."
 msgstr ""
-"As ferramentas de provisionamento fino LVM não podem ser encontradas.\n"
-"LVM ainda pode se usado sem provisionamento fino mas isto vai desactivar o "
-"sobre-provisionamento,\n"
+"As ferramentas de aprovisionamento fino LVM não podem ser encontradas.\n"
+"LVM ainda pode se usado sem aprovisionamento fino mas isto vai desactivar o "
+"sobre-aprovisionamento,\n"
 "aumentar os requerimentos de espaço e o tempo de criação da imagens, "
 "instâncias e instantâneos.\n"
 "\n"
-"Se você deseja usar provisionamento fino, aborte agora, instale as "
+"Se você deseja usar aprovisionamento fino, aborte agora, instale as "
 "ferramentas da sua distribuição Linux\n"
 "e certifique-se que o seu utilizador consegue ver e correr o comando "
 "\"thin_check\" antes de correr \"init\" outra vez."
@@ -10822,10 +10820,10 @@ msgid ""
 "output."
 msgstr ""
 "incus file pull foo/etc/hosts .\n"
-"   Para puxar /etc/hosts da instância e escrevê-lo no directório atual.\n"
+"   Para puxar /etc/hosts da instância e escreve-lo no directório atual.\n"
 "\n"
 "incus file pull foo/etc/hosts -\n"
-"   Para puxar /etc/hosts da instância e escrevê-lo na saída standard."
+"   Para puxar /etc/hosts da instância e escreve-lo na saída standard."
 
 #: cmd/incus/file.go:793
 msgid ""
@@ -10840,7 +10838,7 @@ msgstr ""
 "   Para empurrar /etc/hosts para a instância \"foo\".\n"
 "\n"
 "echo \"Hello world\" | incus file push - foo/root/test\n"
-"   Para ler \"Hello world\" a partir da entrada standard e escrevê-lo em /"
+"   Para ler \"Hello world\" a partir da entrada standard e escreve-lo em /"
 "root/test na instância \"foo\"."
 
 #: cmd/incus/image.go:399
@@ -11565,7 +11563,7 @@ msgid ""
 "standard output."
 msgstr ""
 "incus storage volume file pull local v1/etc/hosts .\n"
-"   Para puxar /etc/hosts do volume personalizado \"v1\" e escrevê-lo no "
+"   Para puxar /etc/hosts do volume personalizado \"v1\" e escreve-lo no "
 "diretório atual.\n"
 "\n"
 "incus storage volume file pull local v1/etc/hosts -\n"
@@ -11585,7 +11583,7 @@ msgstr ""
 "   Para empurrar /etc/hosts para o volume personalizado \"v1\".\n"
 "\n"
 "echo \"Hello world\" | incus storage volume file push - local v1/test\n"
-"   Para ler \"Hello world\" a partir da entrada standard e escrevê-lo em "
+"   Para ler \"Hello world\" a partir da entrada standard e escreve-lo em "
 "test no volume \"v1\"."
 
 #: cmd/incus/storage_volume.go:1168
