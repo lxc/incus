@@ -165,9 +165,22 @@ func (c *cmdStorageVolumeFileCopy) run(cmd *cobra.Command, args []string) error 
 		return c.filePush.push(src, parsed[2], parsed[3])
 	})
 
+	// Copying within a volume would need to be handled on the server.
 	srcLocation := formatRemote(c.global.conf, parsed[0]) + "/custom/" + parsed[1].StringList[0]
 	if srcLocation == dstLocation {
-		return fmt.Errorf("Cannot copy from and to the same volume %s", dstLocation)
+		srcInfo, err := parsed[0].RemoteServer.GetConnectionInfo()
+		if err != nil {
+			return err
+		}
+
+		dstInfo, err := d.GetConnectionInfo()
+		if err != nil {
+			return err
+		}
+
+		if srcInfo.Project == dstInfo.Project {
+			return fmt.Errorf(i18n.G("Cannot copy within the same volume %s"), dstLocation)
+		}
 	}
 
 	handler.setSource(srcLocation)
