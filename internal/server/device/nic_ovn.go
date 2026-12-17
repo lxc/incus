@@ -931,7 +931,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 		delete(saveData, "host_name") // Nested NICs don't have a host side interface.
 	} else {
 		switch d.config["acceleration"] {
-		case "sriov":
+		case pcidev.AccelerationSRIOV:
 			vswitch, err := d.state.OVS()
 			if err != nil {
 				return nil, fmt.Errorf("Failed to connect to OVS: %w", err)
@@ -946,36 +946,51 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 				return nil, errors.New("SR-IOV acceleration requires hardware offloading be enabled in OVS")
 			}
 
-			// If VM, then try and load the vfio-pci module first.
+			driver := pcidev.DriverKeep
 			if d.inst.Type() == instancetype.VM {
-				err := linux.LoadModule("vfio-pci")
-				if err != nil {
-					return nil, fmt.Errorf("Error loading %q module: %w", "vfio-pci", err)
-				}
+				driver = pcidev.DriverVFIOGeneric
 			}
 
 			integrationBridge := d.state.GlobalConfig.NetworkOVNIntegrationBridge()
 
 			// Find free VF exclusively.
 			network.SRIOVVirtualFunctionMutex.Lock()
-			vfParent, vfRepresentor, vfDev, vfID, err := network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge)
+			var vfParent, vfRepresentor, vfDev string
+			var vfID int
+			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge, driver)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed finding a suitable free virtual function on %q: %w", integrationBridge, err)
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			vfPCIDev, pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfParent, vfDev, vfID, saveData, "vfio-pci")
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, driver)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed setting up VF: %w", err)
 			}
 
-			reverter.Add(func() {
+			// Save volatile keys early to properly detect the VF as in use.
+			err = d.volatileSet(saveData)
+			if err != nil {
+				// This can’t yet be put in a reverter since we want the volatile key cleanup to be done
+				// after restoring the VF.
 				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
-			})
+				network.SRIOVVirtualFunctionMutex.Unlock()
+				return nil, err
+			}
 
 			network.SRIOVVirtualFunctionMutex.Unlock()
+
+			reverter.Add(func() {
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				blank := make(map[string]string)
+				for k := range saveData {
+					blank[k] = ""
+				}
+
+				_ = d.volatileSet(blank)
+			})
 
 			// Setup the guest network interface.
 			if d.inst.Type() == instancetype.Container {
@@ -987,7 +1002,11 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 
 			integrationBridgeNICName = vfRepresentor
 			peerName = vfDev
-		case "vdpa":
+		case pcidev.AccelerationVDPA:
+			if d.inst.Type() == instancetype.Container {
+				return nil, errors.New("VDPA acceleration is not supported for containers")
+			}
+
 			vswitch, err := d.state.OVS()
 			if err != nil {
 				return nil, fmt.Errorf("Failed to connect to OVS: %w", err)
@@ -1002,16 +1021,16 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 				return nil, errors.New("SR-IOV acceleration requires hardware offloading be enabled in OVS")
 			}
 
-			err = linux.LoadModule("vdpa")
+			err = linux.LoadModule(pcidev.DriverVDPA)
 			if err != nil {
-				return nil, fmt.Errorf("Error loading %q module: %w", "vdpa", err)
+				return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVDPA, err)
 			}
 
 			// If VM, then try and load the vhost_vdpa module first.
 			if d.inst.Type() == instancetype.VM {
-				err = linux.LoadModule("vhost_vdpa")
+				err = linux.LoadModule(pcidev.DriverVhostVDPA)
 				if err != nil {
-					return nil, fmt.Errorf("Error loading %q module: %w", "vhost_vdpa", err)
+					return nil, fmt.Errorf("Error loading %q module: %w", pcidev.DriverVhostVDPA, err)
 				}
 			}
 
@@ -1019,37 +1038,54 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 
 			// Find free VF exclusively.
 			network.SRIOVVirtualFunctionMutex.Lock()
-			vfParent, vfRepresentor, vfDev, vfID, err := network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge)
+			var vfParent, vfRepresentor, vfDev string
+			var vfID int
+			vfParent, vfRepresentor, vfDev, vfID, vfPCIDev, err = network.SRIOVFindFreeVFAndRepresentor(d.state, integrationBridge, pcidev.DriverKeep)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed finding a suitable free virtual function on %q: %w", integrationBridge, err)
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			vfPCIDev, pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfParent, vfDev, vfID, saveData, "vfio-pci")
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, pcidev.DriverKeep)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
 			}
 
-			reverter.Add(func() {
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
-			})
-
 			// Create the vDPA management device
 			vDPADevice, err = ip.AddVDPADevice(vfPCIDev.SlotName, saveData)
 			if err != nil {
+				// This can’t yet be put in a reverter since we want the volatile key cleanup to be done
+				// after restoring the VF.
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				network.SRIOVVirtualFunctionMutex.Unlock()
+				return nil, err
+			}
+
+			// Save volatile keys early to properly detect the VF as in use.
+			err = d.volatileSet(saveData)
+			if err != nil {
+				_ = ip.DeleteVDPADevice(vDPADevice.Name)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
 			}
 
 			network.SRIOVVirtualFunctionMutex.Unlock()
 
-			// Setup the guest network interface.
-			if d.inst.Type() == instancetype.Container {
-				return nil, errors.New("VDPA acceleration is not supported for containers")
-			}
+			reverter.Add(func() {
+				_ = ip.DeleteVDPADevice(vDPADevice.Name)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				blank := make(map[string]string)
+				for k := range saveData {
+					blank[k] = ""
+				}
 
+				_ = d.volatileSet(blank)
+			})
+
+			// Setup the guest network interface.
 			integrationBridgeNICName = vfRepresentor
 			peerName = vfDev
 		default:
@@ -1195,13 +1231,13 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 					{Key: "mtu", Value: fmt.Sprintf("%d", mtu)},
 				}...)
 			switch d.config["acceleration"] {
-			case "sriov":
+			case pcidev.AccelerationSRIOV:
 				runConf.NetworkInterface = append(runConf.NetworkInterface,
 					[]deviceConfig.RunConfigItem{
 						{Key: "pciSlotName", Value: vfPCIDev.SlotName},
 						{Key: "pciIOMMUGroup", Value: fmt.Sprintf("%d", pciIOMMUGroup)},
 					}...)
-			case "vdpa":
+			case pcidev.AccelerationVDPA:
 				if vDPADevice == nil {
 					return nil, errors.New("vDPA device is nil")
 				}
@@ -1436,7 +1472,7 @@ func (d *nicOVN) Stop() (*deviceConfig.RunConfig, error) {
 	}
 
 	integrationBridgeNICName := d.config["host_name"]
-	if d.config["acceleration"] == "sriov" || d.config["acceleration"] == "vdpa" {
+	if d.config["acceleration"] == pcidev.AccelerationSRIOV || d.config["acceleration"] == pcidev.AccelerationVDPA {
 		integrationBridgeNICName, err = d.findRepresentorPort(v)
 		if err != nil {
 			d.logger.Error("Failed finding representor port to detach from OVS integration bridge", logger.Ctx{"err": err})
@@ -1513,7 +1549,7 @@ func (d *nicOVN) postStop() error {
 
 	networkVethFillFromVolatile(d.config, v)
 
-	if d.config["acceleration"] == "sriov" {
+	if d.config["acceleration"] == pcidev.AccelerationSRIOV {
 		// Restoring host-side interface.
 		network.SRIOVVirtualFunctionMutex.Lock()
 		err := networkSRIOVRestoreVF(d.deviceCommon, false, v)
@@ -1524,12 +1560,14 @@ func (d *nicOVN) postStop() error {
 
 		network.SRIOVVirtualFunctionMutex.Unlock()
 
-		link := &ip.Link{Name: d.config["host_name"]}
-		err = link.SetDown()
-		if err != nil {
-			return fmt.Errorf("Failed to bring down the host interface %s: %w", d.config["host_name"], err)
+		if d.config["host_name"] != "" {
+			link := &ip.Link{Name: d.config["host_name"]}
+			err = link.SetDown()
+			if err != nil {
+				return fmt.Errorf("Failed to bring down the host interface %s: %w", d.config["host_name"], err)
+			}
 		}
-	} else if d.config["acceleration"] == "vdpa" {
+	} else if d.config["acceleration"] == pcidev.AccelerationVDPA {
 		// Retrieve the last state vDPA device name.
 		network.SRIOVVirtualFunctionMutex.Lock()
 		vDPADevName, ok := v["last_state.vdpa.name"]
@@ -1546,7 +1584,6 @@ func (d *nicOVN) postStop() error {
 		}
 
 		// Restoring host-side interface.
-		network.SRIOVVirtualFunctionMutex.Lock()
 		err = networkSRIOVRestoreVF(d.deviceCommon, false, v)
 		if err != nil {
 			network.SRIOVVirtualFunctionMutex.Unlock()
@@ -1593,7 +1630,7 @@ func (d *nicOVN) removeStaleHostPort() {
 // Remove is run when the device is removed from the instance or the instance is deleted.
 func (d *nicOVN) Remove(cleanupDependencies bool) error {
 	// An accelerated NIC records a host device that must be kept.
-	if d.config["acceleration"] != "sriov" && d.config["acceleration"] != "vdpa" {
+	if d.config["acceleration"] != pcidev.AccelerationSRIOV && d.config["acceleration"] != pcidev.AccelerationVDPA {
 		d.removeStaleHostPort()
 	}
 

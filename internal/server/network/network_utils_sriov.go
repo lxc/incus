@@ -16,6 +16,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	"github.com/lxc/incus/v7/internal/server/device/pci"
+	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/ip"
 	"github.com/lxc/incus/v7/internal/server/state"
 	"github.com/lxc/incus/v7/shared/api"
@@ -75,6 +76,13 @@ func SRIOVGetHostDevicesInUse(s *state.State) (map[string]struct{}, error) {
 				if hostName != "" {
 					reservedDevices[hostName] = struct{}{}
 				}
+
+				// Mark the parent/VF ID pair if they are specified.
+				vfParent := dbInst.Config[fmt.Sprintf("volatile.%s.last_state.vf.parent", name)]
+				vfID := dbInst.Config[fmt.Sprintf("volatile.%s.last_state.vf.id", name)]
+				if vfParent != "" && vfID != "" {
+					reservedDevices[vfParent+"/"+vfID] = struct{}{}
+				}
 			}
 
 			return nil
@@ -99,132 +107,196 @@ func SRIOVGetHostDevicesInUse(s *state.State) (map[string]struct{}, error) {
 }
 
 // SRIOVFindFreeVirtualFunction looks on the specified parent device for an unused virtual function.
-// Returns the name of the interface and virtual function index ID if found, error if not.
-func SRIOVFindFreeVirtualFunction(s *state.State, parentDev string) (string, int, error) {
+// Returns the name of the interface, the virtual function ID, and the parsed PCI device.
+func SRIOVFindFreeVirtualFunction(s *state.State, parentDev string, preferredDriver string) (string, int, pci.Device, error) {
 	reservedDevices, err := SRIOVGetHostDevicesInUse(s)
 	if err != nil {
-		return "", -1, fmt.Errorf("Failed getting in use device list: %w", err)
+		return "", -1, pci.Device{}, fmt.Errorf("Failed getting in use device list: %w", err)
 	}
 
 	sriovNumVFsFile := fmt.Sprintf("/sys/class/net/%s/device/sriov_numvfs", parentDev)
 
 	// Verify that this is indeed a SR-IOV enabled device.
 	if !util.PathExists(sriovNumVFsFile) {
-		return "", -1, fmt.Errorf("Parent device %q doesn't support SR-IOV", parentDev)
+		return "", -1, pci.Device{}, fmt.Errorf("Parent device %q doesn't support SR-IOV", parentDev)
 	}
 
 	// Get parent dev_port and dev_id values.
 	pfDevPort, err := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/dev_port", parentDev))
 	if err != nil {
-		return "", -1, err
+		return "", -1, pci.Device{}, err
 	}
 
 	pfDevID, err := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/dev_id", parentDev))
 	if err != nil {
-		return "", -1, err
+		return "", -1, pci.Device{}, err
 	}
 
 	// Get number of currently enabled VFs.
 	sriovNumVFsBuf, err := os.ReadFile(sriovNumVFsFile)
 	if err != nil {
-		return "", -1, err
+		return "", -1, pci.Device{}, err
 	}
 
 	sriovNumVFs, err := strconv.Atoi(strings.TrimSpace(string(sriovNumVFsBuf)))
 	if err != nil {
-		return "", -1, err
+		return "", -1, pci.Device{}, err
 	}
 
 	// Ensure parent is up (needed for Intel at least).
 	link := &ip.Link{Name: parentDev}
 	err = link.SetUp()
 	if err != nil {
-		return "", -1, err
+		return "", -1, pci.Device{}, err
 	}
 
 	// Check if any free VFs are already enabled.
-	vfID, nicName, err := sriovGetFreeVFInterface(reservedDevices, parentDev, sriovNumVFs, 0, pfDevID, pfDevPort)
+	vfID, slot, nicName, err := sriovGetFreeVFInterface(reservedDevices, parentDev, sriovNumVFs, 0, pfDevID, pfDevPort, preferredDriver)
 	if err != nil {
-		return "", -1, err
+		return "", -1, pci.Device{}, err
 	}
 
-	if nicName == "" {
-		return "", -1, fmt.Errorf("All virtual functions on parent device %q are already in use", parentDev)
+	if vfID == -1 {
+		return "", -1, pci.Device{}, fmt.Errorf("All virtual functions on parent device %q are already in use", parentDev)
 	}
 
 	// Found a free VF.
-	return nicName, vfID, nil
+	return nicName, vfID, slot, nil
 }
 
-// sriovGetFreeVFInterface checks the system for a free VF interface that belongs to the same device and port as
-// the parent device starting from the startVFID to the vfCount-1. Returns VF ID and VF interface name if found or
-// -1 and empty string if no free interface found. A free interface is one that is bound on the host, not in the
-// reservedDevices map, is down and has no global IPs defined on it.
-func sriovGetFreeVFInterface(reservedDevices map[string]struct{}, parentDev string, vfCount int, startVFID int, pfDevID []byte, pfDevPort []byte) (int, string, error) {
+// sriovGetFreeVFInterface checks the system for a free VF interface that belongs to the same device
+// and port as the parent device starting from the startVFID to the vfCount-1. Returns the VF ID,
+// the parsed PCI device, and the VF interface name (if the VF is seen as a NIC on the host). A free
+// interface is either a VF not seen as a NIC (unless specifically requested) or one that is bound
+// on the host, is down, and has no global IPs defined on it. The reserved devices are checked to
+// avoid reusing a VF.
+func sriovGetFreeVFInterface(reservedDevices map[string]struct{}, parentDev string, vfCount int, startVFID int, pfDevID []byte, pfDevPort []byte, preferredDriver string) (int, pci.Device, string, error) {
+	var fallbackVFID int
+	var fallbackSlot pci.Device
+	var fallbackNICName string
+	foundCandidate := false
+	candidateMustBeUnbound := false
 	for vfID := startVFID; vfID < vfCount; vfID++ {
 		vfListPath := fmt.Sprintf("/sys/class/net/%s/device/virtfn%d/net", parentDev, vfID)
+		var nicName string
 
 		if !util.PathExists(vfListPath) {
-			continue // The vfListPath won't exist if the VF has been unbound and used with a VM.
-		}
-
-		ents, err := os.ReadDir(vfListPath)
-		if err != nil {
-			return -1, "", fmt.Errorf("Failed reading VF interface directory %q: %w", vfListPath, err)
-		}
-
-		for _, ent := range ents {
-			// We expect the entry to be a directory for the VF's interface name.
-			if !ent.IsDir() {
+			if preferredDriver == pci.DriverKeep {
 				continue
 			}
 
-			nicName := ent.Name()
+			// The caller requesting a VF allows the VF to be unbound, or bound to a driver which doesn’t
+			// expose it as a NIC to the host (this is the case with VFIO). In this case, we expect its
+			// reference counter to be 0.
+			refs, err := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/device/virtfn%d/enable", parentDev, vfID))
+			if err != nil || !bytes.Equal(refs, []byte{'0', '\n'}) {
+				continue
+			}
 
 			// We can't use this VF interface as it is reserved by another device.
-			_, exists := reservedDevices[nicName]
+			_, exists := reservedDevices[fmt.Sprintf("%s/%d", parentDev, vfID)]
 			if exists {
 				continue
 			}
-
-			// Get VF dev_port and dev_id values.
-			vfDevPort, err := os.ReadFile(fmt.Sprintf("%s/%s/dev_port", vfListPath, nicName))
+		} else {
+			ents, err := os.ReadDir(vfListPath)
 			if err != nil {
-				return -1, "", err
+				return -1, pci.Device{}, "", fmt.Errorf("Failed reading VF interface directory %q: %w", vfListPath, err)
 			}
 
-			vfDevID, err := os.ReadFile(fmt.Sprintf("%s/%s/dev_id", vfListPath, nicName))
-			if err != nil {
-				return -1, "", err
+			foundNIC := false
+			for _, ent := range ents {
+				// We expect the entry to be a directory for the VF's interface name.
+				if !ent.IsDir() {
+					continue
+				}
+
+				nicName = ent.Name()
+
+				// We can't use this VF interface as it is reserved by another device.
+				_, exists := reservedDevices[nicName]
+				if exists {
+					continue
+				}
+
+				// Get VF dev_port and dev_id values.
+				vfDevPort, err := os.ReadFile(fmt.Sprintf("%s/%s/dev_port", vfListPath, nicName))
+				if err != nil {
+					return -1, pci.Device{}, "", err
+				}
+
+				vfDevID, err := os.ReadFile(fmt.Sprintf("%s/%s/dev_id", vfListPath, nicName))
+				if err != nil {
+					return -1, pci.Device{}, "", err
+				}
+
+				// Skip VFs if they do not relate to the same device and port as the parent PF.
+				// Some card vendors change the device ID for each port.
+				if !bytes.Equal(pfDevPort, vfDevPort) || !bytes.Equal(pfDevID, vfDevID) {
+					continue
+				}
+
+				addresses, isUp, err := InterfaceStatus(nicName)
+				if err != nil {
+					return -1, pci.Device{}, "", err
+				}
+
+				// Ignore if interface is up or if interface has unicast IP addresses (may be in use by
+				// another application already).
+				if isUp || len(addresses) > 0 {
+					continue
+				}
+
+				foundNIC = true
+				break
 			}
 
-			// Skip VFs if they do not relate to the same device and port as the parent PF.
-			// Some card vendors change the device ID for each port.
-			if !bytes.Equal(pfDevPort, vfDevPort) || !bytes.Equal(pfDevID, vfDevID) {
+			if !foundNIC {
 				continue
 			}
+		}
 
-			addresses, isUp, err := InterfaceStatus(nicName)
-			if err != nil {
-				return -1, "", err
-			}
+		// Found a free VF. Check if it is bound to the preferred driver.
+		slot, err := SRIOVGetVFDevicePCISlot(parentDev, strconv.Itoa(vfID))
+		if err != nil {
+			return -1, pci.Device{}, "", err
+		}
 
-			// Ignore if interface is up or if interface has unicast IP addresses (may be in use by
-			// another application already).
-			if isUp || len(addresses) > 0 {
-				continue
-			}
+		// With DriverKeep, if a VF is found, then it is suitable for us. DriverAny is used to count
+		// available VFs, so we want to count them all, and thus return early here.
+		if preferredDriver == pci.DriverKeep || preferredDriver == pci.DriverAny {
+			return vfID, slot, nicName, nil
+		}
 
-			// Found a free VF.
-			return vfID, nicName, err
+		if slot.Driver == preferredDriver {
+			// If we have found a VF with our preferred driver, use it.
+			return vfID, slot, nicName, nil
+		} else if slot.Driver == "" && (!foundCandidate || candidateMustBeUnbound) {
+			// If we have found a VF that doesn’t need to be unbound, prefer it over one that needs to.
+			fallbackVFID = vfID
+			fallbackSlot = slot
+			fallbackNICName = nicName
+			foundCandidate = true
+			candidateMustBeUnbound = false
+		} else if !foundCandidate {
+			// As a last resort, accept a VF that will need to be unbound later.
+			fallbackVFID = vfID
+			fallbackSlot = slot
+			fallbackNICName = nicName
+			foundCandidate = true
+			candidateMustBeUnbound = true
 		}
 	}
 
-	return -1, "", nil
+	if foundCandidate {
+		return fallbackVFID, fallbackSlot, fallbackNICName, nil
+	}
+
+	return -1, pci.Device{}, "", nil
 }
 
 // SRIOVCountFreeVirtualFunctions returns the number of available SR-IOV virtual functions.
-func SRIOVCountFreeVirtualFunctions(s *state.State, parentDev string) (int, int, error) {
+func SRIOVCountFreeVirtualFunctions(s *state.State, parentDev string, instType instancetype.Type) (int, int, error) {
 	reservedDevices, err := SRIOVGetHostDevicesInUse(s)
 	if err != nil {
 		return -1, -1, fmt.Errorf("Failed getting in use device list: %w", err)
@@ -271,7 +343,12 @@ func SRIOVCountFreeVirtualFunctions(s *state.State, parentDev string) (int, int,
 
 	for {
 		// Check if any free VFs are already enabled.
-		vfID, _, err := sriovGetFreeVFInterface(reservedDevices, parentDev, sriovNumVFs, nextVf, pfDevID, pfDevPort)
+		driver := pci.DriverKeep
+		if instType == instancetype.VM {
+			driver = pci.DriverAny
+		}
+
+		vfID, _, _, err := sriovGetFreeVFInterface(reservedDevices, parentDev, sriovNumVFs, nextVf, pfDevID, pfDevPort, driver)
 		if err != nil {
 			return -1, -1, err
 		}
@@ -400,22 +477,22 @@ func SRIOVGetSwitchAndPFID(parentDev string) (string, int, error) {
 // SRIOVFindFreeVFAndRepresentor tries to find a free SR-IOV virtual function of a PF connected to an OVS bridge.
 // To do this it first looks at the ports on the OVS bridge specified and identifies which ones are PF ports in
 // switchdev mode. It then tries to find a free VF on that PF and the representor port associated to the VF ID.
-// It returns the PF name, representor port name, VF name, and VF ID.
-func SRIOVFindFreeVFAndRepresentor(s *state.State, ovsBridgeName string) (string, string, string, int, error) {
+// It returns the PF name, representor port name, VF name, VF ID, and parsed PCI device.
+func SRIOVFindFreeVFAndRepresentor(s *state.State, ovsBridgeName string, preferredDriver string) (string, string, string, int, pci.Device, error) {
 	nics, err := os.ReadDir(sysClassNet)
 	if err != nil {
-		return "", "", "", -1, fmt.Errorf("Failed to read directory %q: %w", sysClassNet, err)
+		return "", "", "", -1, pci.Device{}, fmt.Errorf("Failed to read directory %q: %w", sysClassNet, err)
 	}
 
 	vswitch, err := s.OVS()
 	if err != nil {
-		return "", "", "", -1, fmt.Errorf("Failed to connect to OVS: %w", err)
+		return "", "", "", -1, pci.Device{}, fmt.Errorf("Failed to connect to OVS: %w", err)
 	}
 
 	// Get all ports on the integration bridge.
 	ports, err := vswitch.GetBridgePorts(context.TODO(), ovsBridgeName)
 	if err != nil {
-		return "", "", "", -1, fmt.Errorf("Failed to get port list: %w", err)
+		return "", "", "", -1, pci.Device{}, fmt.Errorf("Failed to get port list: %w", err)
 	}
 
 	// Iterate through the list of ports and identify the PFs by trying to locate a VF (virtual function).
@@ -425,7 +502,7 @@ func SRIOVFindFreeVFAndRepresentor(s *state.State, ovsBridgeName string) (string
 			continue
 		}
 
-		vfName, vfID, err := SRIOVFindFreeVirtualFunction(s, port)
+		vfName, vfID, vfPCIDev, err := SRIOVFindFreeVirtualFunction(s, port, preferredDriver)
 		if err != nil {
 			continue
 		}
@@ -435,9 +512,9 @@ func SRIOVFindFreeVFAndRepresentor(s *state.State, ovsBridgeName string) (string
 		// multiple PFs on one switch.
 		representorPort := SRIOVFindRepresentorPort(nics, string(physSwitchID), pfID, vfID)
 		if representorPort != "" {
-			return port, representorPort, vfName, vfID, nil
+			return port, representorPort, vfName, vfID, vfPCIDev, nil
 		}
 	}
 
-	return "", "", "", -1, errors.New("No free virtual function and representor port found")
+	return "", "", "", -1, pci.Device{}, errors.New("No free virtual function and representor port found")
 }

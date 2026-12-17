@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/lxc/incus/v7/internal/linux"
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	pcidev "github.com/lxc/incus/v7/internal/server/device/pci"
 	"github.com/lxc/incus/v7/internal/server/instance"
@@ -195,7 +194,7 @@ func (d *nicSRIOV) validateConfig(instConf instance.ConfigReader, partialValidat
 		}
 
 		if d.network.Type() != "sriov" {
-			return errors.New("Specified network must be of type macvlan")
+			return errors.New("Specified network must be of type sriov")
 		}
 
 		netConfig := d.network.Config()
@@ -313,16 +312,11 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	saveData := make(map[string]string)
 
-	// If VM, then try and load the relevant module first.
-	driver := "vfio-pci"
+	driver := pcidev.DriverKeep
 	if d.inst.Type() == instancetype.VM {
+		driver = pcidev.DriverVFIOGeneric
 		if d.config["variant"] == "mlx5" {
-			driver = "mlx5_vfio_pci"
-		}
-
-		err = linux.LoadModule(driver)
-		if err != nil {
-			return nil, fmt.Errorf("Error loading %q module: %w", driver, err)
+			driver = pcidev.DriverVFIOMLX5
 		}
 	}
 
@@ -352,32 +346,46 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 	// Find free VF exclusively.
 	network.SRIOVVirtualFunctionMutex.Lock()
-	vfDev, vfID, err := network.SRIOVFindFreeVirtualFunction(d.state, parent)
+	vfDev, vfID, vfPCIDev, err := network.SRIOVFindFreeVirtualFunction(d.state, parent, driver)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
 	}
 
 	// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-	vfPCIDev, pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, parent, vfDev, vfID, saveData, driver)
+	pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, parent, vfDev, vfID, saveData, driver)
 	if err != nil {
+		network.SRIOVVirtualFunctionMutex.Unlock()
+		return nil, err
+	}
+
+	// Save new volatile keys.
+	err = d.volatileSet(saveData)
+	if err != nil {
+		// This can’t yet be put in a reverter since we want the volatile key cleanup to be done after
+		// restoring the VF.
+		_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
 	}
 
 	network.SRIOVVirtualFunctionMutex.Unlock()
 
+	reverter.Add(func() {
+		_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+		blank := make(map[string]string)
+		for k := range saveData {
+			blank[k] = ""
+		}
+
+		_ = d.volatileSet(blank)
+	})
+
 	if d.inst.Type() == instancetype.Container {
 		err := networkSRIOVSetupContainerVFNIC(saveData["host_name"], d.inst.MACPattern(), d.config)
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	// Save new volatile keys.
-	err = d.volatileSet(saveData)
-	if err != nil {
-		return nil, err
 	}
 
 	// Get all volatile keys.
@@ -518,7 +526,7 @@ func (d *nicSRIOV) findParent() (string, error) {
 
 		network.SRIOVVirtualFunctionMutex.Lock()
 		for _, port := range nic.Ports {
-			freeVf, totalVf, err := network.SRIOVCountFreeVirtualFunctions(d.state, port.ID)
+			freeVf, totalVf, err := network.SRIOVCountFreeVirtualFunctions(d.state, port.ID, d.inst.Type())
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return "", err
