@@ -695,3 +695,46 @@ func sftpListFiles(sftpConn *sftp.Client, filePath string) ([]fileListEntry, err
 
 	return entries, nil
 }
+
+// sftpShowFileInfo prints the details of a remote path, following a symlink only when dereferencing.
+func sftpShowFileInfo(sftpConn *sftp.Client, filePath string, dereference bool) error {
+	normalizedPath, _ := normalizePath(filePath)
+
+	statFunc := sftpConn.Lstat
+	if dereference {
+		statFunc = sftpConn.Stat
+	}
+
+	fInfo, err := statFunc(normalizedPath)
+	if err != nil {
+		return err
+	}
+
+	entry := fileListEntryFromInfo(fInfo)
+
+	fmt.Printf(i18n.G("Name: %s")+"\n", entry.Name)
+	fmt.Printf(i18n.G("Type: %s")+"\n", entry.Type)
+
+	if entry.Type == "symlink" {
+		target, err := sftpConn.ReadLink(normalizedPath)
+		if err != nil {
+			return err
+		}
+
+		fmt.Printf(i18n.G("Target: %s")+"\n", target)
+	}
+
+	fmt.Printf(i18n.G("Size: %s")+"\n", units.GetByteSizeStringIEC(entry.Size, 2))
+	fmt.Printf(i18n.G("Mode: %s")+"\n", entry.Mode)
+	fmt.Printf(i18n.G("UID: %d")+"\n", entry.UID)
+	fmt.Printf(i18n.G("GID: %d")+"\n", entry.GID)
+
+	stat, ok := fInfo.Sys().(*sftp.FileStat)
+	if ok {
+		fmt.Printf(i18n.G("Accessed: %s")+"\n", time.Unix(int64(stat.Atime), 0).Local().Format(dateLayout))
+	}
+
+	fmt.Printf(i18n.G("Modified: %s")+"\n", entry.Modified.Local().Format(dateLayout))
+
+	return nil
+}

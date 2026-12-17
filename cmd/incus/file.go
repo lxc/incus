@@ -59,6 +59,10 @@ func (c *cmdFile) command() *cobra.Command {
 	fileDeleteCmd := cmdFileDelete{global: c.global, file: c}
 	cmd.AddCommand(fileDeleteCmd.command())
 
+	// Info
+	fileInfoCmd := cmdFileInfo{global: c.global, file: c}
+	cmd.AddCommand(fileInfoCmd.command())
+
 	// List
 	fileListCmd := cmdFileList{global: c.global, file: c, lister: &listable[fileListEntry]{global: c.global}}
 	cmd.AddCommand(fileListCmd.command())
@@ -881,6 +885,60 @@ func (c *cmdFilePush) run(cmd *cobra.Command, args []string) error {
 	}
 
 	return c.push(parsed[0].StringList, parsed[1])
+}
+
+// Info.
+type cmdFileInfo struct {
+	global *cmdGlobal
+	file   *cmdFile
+
+	flagDereference bool
+}
+
+var cmdFileInfoUsage = u.Usage{u.MakePath(u.Instance, u.Path).Remote()}
+
+func (c *cmdFileInfo) command() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.Use = cli.U("info", cmdFileInfoUsage...)
+	cmd.Short = i18n.G("Show information on files in instances")
+	cmd.Long = cli.FormatSection(color.DescriptionPrefix, i18n.G(
+		`Show information on files in instances.
+The command fails if the file doesn't exist.`,
+	))
+	cmd.Example = cli.FormatSection("", i18n.G(
+		`incus file info foo/etc/hosts
+    Show information on the /etc/hosts file of instance "foo".`,
+	))
+
+	cli.AddBoolFlag(cmd.Flags(), &c.flagDereference, "dereference|L", i18n.G("Follow symbolic links"))
+
+	cmd.RunE = c.run
+
+	cmd.ValidArgsFunction = func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return c.global.cmpFiles(toComplete, false)
+	}
+
+	return cmd
+}
+
+func (c *cmdFileInfo) run(cmd *cobra.Command, args []string) error {
+	parsed, err := c.global.Parse(cmdFileInfoUsage, cmd, args)
+	if err != nil {
+		return err
+	}
+
+	d := parsed[0].RemoteServer
+	instanceName := parsed[0].RemoteObject.List[0].String
+	filePath := parsed[0].RemoteObject.List[1].String
+
+	sftpConn, err := d.GetInstanceFileSFTP(instanceName)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(sftpConn.Close, "Failed to close SFTP connection")
+
+	return sftpShowFileInfo(sftpConn, filePath, c.flagDereference)
 }
 
 // List.
