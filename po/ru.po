@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-03 09:26+0000\n"
+"POT-Creation-Date: 2026-12-17 10:25-0500\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/incus/cli/ru/>\n"
@@ -666,7 +666,7 @@ msgstr "%s (%s) (%d доступно)"
 msgid "%s (backend=%q, source=%q)"
 msgstr "%s (бэкенд=%q, источник=%q)"
 
-#: cmd/incus/file.go:718 cmd/incus/storage_volume_file.go:822
+#: cmd/incus/file.go:722 cmd/incus/storage_volume_file.go:880
 #: cmd/incus/utils_copy.go:102 cmd/incus/utils_sftp.go:572
 #, c-format
 msgid "%s is not a directory"
@@ -892,7 +892,7 @@ msgstr ""
 msgid "A client certificate is already present"
 msgstr "Сертификат клиента хранится на сервере"
 
-#: cmd/incus/file.go:767 cmd/incus/storage_volume_file.go:860
+#: cmd/incus/file.go:771 cmd/incus/storage_volume_file.go:918
 msgid ""
 "A target file name must be specified when pushing from stdin; the target is "
 "a directory"
@@ -961,6 +961,11 @@ msgstr "Ключ доступа: %s"
 #: cmd/incus/config.go:385 cmd/incus/config_device.go:327
 msgid "Access the expanded configuration"
 msgstr "Расширенная конфигурация"
+
+#: cmd/incus/utils_sftp.go:734
+#, fuzzy, c-format
+msgid "Accessed: %s"
+msgstr "Ключ доступа: %s"
 
 #: cmd/incus/warning.go:172 cmd/incus/warning.go:173
 msgid "Acknowledge warning"
@@ -1235,12 +1240,12 @@ msgstr ""
 msgid "Alternative certificate name"
 msgstr "Альтернативное имя сертификата"
 
-#: cmd/incus/file.go:445 cmd/incus/file.go:675
-#: cmd/incus/storage_volume_file.go:581 cmd/incus/storage_volume_file.go:778
+#: cmd/incus/file.go:449 cmd/incus/file.go:679
+#: cmd/incus/storage_volume_file.go:639 cmd/incus/storage_volume_file.go:836
 msgid "Always follow symbolic links in source path"
 msgstr "Всегда переходить по символическим ссылкам в пути к источнику"
 
-#: cmd/incus/file.go:1023
+#: cmd/incus/file.go:1081
 #, c-format
 msgid "An instance path is required for %s"
 msgstr "Для %s требуется путь к экземпляру"
@@ -1870,11 +1875,11 @@ msgstr "Кластеризация включена"
 msgid "Columns"
 msgstr "Столбцы"
 
-#: cmd/incus/main.go:156
+#: cmd/incus/main.go:161
 msgid "Command line client for Incus"
 msgstr "Клиент командной строки для Incus"
 
-#: cmd/incus/main.go:157
+#: cmd/incus/main.go:162
 msgid ""
 "Command line client for Incus\n"
 "\n"
@@ -2218,21 +2223,21 @@ msgstr "Создать пустой экземпляр"
 msgid "Create and start instances from images"
 msgstr "Создание и запуск экземпляров из образов"
 
-#: cmd/incus/file.go:114 cmd/incus/file.go:440 cmd/incus/file.go:667
-#: cmd/incus/storage_volume_file.go:110 cmd/incus/storage_volume_file.go:576
-#: cmd/incus/storage_volume_file.go:770
+#: cmd/incus/file.go:118 cmd/incus/file.go:444 cmd/incus/file.go:671
+#: cmd/incus/storage_volume_file.go:114 cmd/incus/storage_volume_file.go:634
+#: cmd/incus/storage_volume_file.go:828
 msgid "Create any directories necessary"
 msgstr "Создать любые необходимые директории"
 
-#: cmd/incus/storage_volume_file.go:98
+#: cmd/incus/storage_volume_file.go:102
 msgid "Create files and directories in custom vollume"
 msgstr "Создать файлы и каталоги в пользовательском томе"
 
-#: cmd/incus/storage_volume_file.go:99
+#: cmd/incus/storage_volume_file.go:103
 msgid "Create files and directories in custom volume"
 msgstr "Создавайте файлы и каталоги в пользовательском томе"
 
-#: cmd/incus/file.go:102 cmd/incus/file.go:103
+#: cmd/incus/file.go:106 cmd/incus/file.go:107
 msgid "Create files and directories in instances"
 msgstr "Создать файлы и каталоги в экземплярах"
 
@@ -2350,7 +2355,7 @@ msgstr "Создан: %s"
 msgid "Creating %s"
 msgstr "Создание %s"
 
-#: cmd/incus/file.go:230 cmd/incus/storage_volume_file.go:223
+#: cmd/incus/file.go:234 cmd/incus/storage_volume_file.go:227
 #, c-format
 msgid "Creating %s: %%s"
 msgstr "Создание %s: %%s"
@@ -2484,11 +2489,11 @@ msgstr "Удалять кластерные группы"
 msgid "Delete custom storage volumes"
 msgstr "Удалить пользовательские тома хранения"
 
-#: cmd/incus/storage_volume_file.go:268 cmd/incus/storage_volume_file.go:269
+#: cmd/incus/storage_volume_file.go:272 cmd/incus/storage_volume_file.go:273
 msgid "Delete files in custom volume"
 msgstr "Удаление файлов в пользовательском томе"
 
-#: cmd/incus/file.go:273 cmd/incus/file.go:274
+#: cmd/incus/file.go:277 cmd/incus/file.go:278
 msgid "Delete files in instances"
 msgstr "Удаление файлов в экземплярах"
 
@@ -2723,19 +2728,19 @@ msgstr "Не удалось получить имя нового момента�
 msgid "Directory import is not available on this platform"
 msgstr "На этой платформе недоступен импорт директорий"
 
-#: cmd/incus/exec.go:73
+#: cmd/incus/exec.go:79
 msgid "Directory to run the command in (default /root)"
 msgstr "Директория в которой выполняется команда (по умолчанию /root)"
 
-#: cmd/incus/file.go:971 cmd/incus/storage_volume_file.go:403
+#: cmd/incus/file.go:1029 cmd/incus/storage_volume_file.go:461
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "Отключить аутентификацию при использовании SSH SFTP сервера"
 
-#: cmd/incus/exec.go:69
+#: cmd/incus/exec.go:75
 msgid "Disable pseudo-terminal allocation"
 msgstr "Отключить выделение псевдотерминалов"
 
-#: cmd/incus/exec.go:70
+#: cmd/incus/exec.go:76
 msgid "Disable stdin (reads from /dev/null)"
 msgstr "Отключить стандартный ввод (чтение из /dev/null)"
 
@@ -2817,7 +2822,7 @@ msgid "Don't require user confirmation for using --force"
 msgstr ""
 "Не требовать подтверждение пользователя для использования параметра --force"
 
-#: cmd/incus/main.go:180
+#: cmd/incus/main.go:185
 msgid "Don't show progress information"
 msgstr "Не показывать информацию о прогрессе"
 
@@ -2893,11 +2898,11 @@ msgstr "Редактировать кластерную группу"
 msgid "Edit cluster member configurations as YAML"
 msgstr "Редактировать конфигурации участников кластера в формате YAML"
 
-#: cmd/incus/file.go:357 cmd/incus/file.go:358
+#: cmd/incus/file.go:361 cmd/incus/file.go:362
 msgid "Edit files in instances"
 msgstr "Редактировать файлы в экземплярах"
 
-#: cmd/incus/storage_volume_file.go:491 cmd/incus/storage_volume_file.go:492
+#: cmd/incus/storage_volume_file.go:549 cmd/incus/storage_volume_file.go:550
 msgid "Edit files in storage volumes"
 msgstr "Редактирование файлов в томах хранения"
 
@@ -3071,7 +3076,7 @@ msgstr ""
 msgid "Entry TTL"
 msgstr "TTL записи"
 
-#: cmd/incus/exec.go:66
+#: cmd/incus/exec.go:72
 #, fuzzy
 msgid ""
 "Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple "
@@ -3142,7 +3147,7 @@ msgstr "Ошибка при сбросе свойства: %v"
 msgid "Error updating template file: %s"
 msgstr "Ошибка обновления шаблона файла: %s"
 
-#: cmd/incus/main.go:445
+#: cmd/incus/main.go:450
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Ошибка при выполнении расширения псевдонима: %s\n"
@@ -3454,8 +3459,8 @@ msgstr "Ошибка проверки существования экземпл�
 msgid "Failed connecting to instance SFTP for client %q: %v"
 msgstr "Не удалось подключиться к экземпляру SFTP для клиента %q: %v"
 
-#: cmd/incus/file.go:1041 cmd/incus/storage_volume_file.go:460
-#: cmd/incus/storage_volume_file.go:642 cmd/incus/storage_volume_file.go:809
+#: cmd/incus/file.go:1099 cmd/incus/storage_volume_file.go:518
+#: cmd/incus/storage_volume_file.go:700 cmd/incus/storage_volume_file.go:867
 #, c-format
 msgid "Failed connecting to instance SFTP: %w"
 msgstr "Не удалось подключиться к экземпляру SFTP: %w"
@@ -3736,7 +3741,7 @@ msgstr "Не удалось загрузить конфигурацию: %s"
 msgid "Failed to open input file %q: %w"
 msgstr "Не удалось открыть целевой файл %q: %w"
 
-#: cmd/incus/file.go:793 cmd/incus/storage_volume_file.go:885
+#: cmd/incus/file.go:797 cmd/incus/storage_volume_file.go:943
 #: cmd/incus/utils_sftp.go:460
 #, c-format
 msgid "Failed to open source file %q: %v"
@@ -3781,7 +3786,7 @@ msgstr "Не удалось прочитать из файла: %w"
 msgid "Failed to read from stdin: %w"
 msgstr "Не удалось прочитать из стандартного ввода: %w"
 
-#: cmd/incus/exec.go:252
+#: cmd/incus/exec.go:268
 #, fuzzy, c-format
 msgid "Failed to receive the command output: %w"
 msgstr "Не удалось обработать конфигурацию: %w"
@@ -3944,10 +3949,15 @@ msgstr ""
 msgid "Flags"
 msgstr "Флаги:"
 
-#: cmd/incus/file.go:444 cmd/incus/file.go:674
-#: cmd/incus/storage_volume_file.go:580 cmd/incus/storage_volume_file.go:777
+#: cmd/incus/file.go:448 cmd/incus/file.go:678
+#: cmd/incus/storage_volume_file.go:638 cmd/incus/storage_volume_file.go:835
 msgid "Follow command-line symbolic links in source path"
 msgstr "Переходить по символическим ссылкам командной строки в исходном пути"
+
+#: cmd/incus/file.go:913 cmd/incus/storage_volume_file.go:347
+#, fuzzy
+msgid "Follow symbolic links"
+msgstr "Никогда не переходить по символическим ссылкам в исходном пути"
 
 #: cmd/incus/cluster.go:1309
 msgid ""
@@ -3960,7 +3970,7 @@ msgstr ""
 msgid "Force a particular restoration action (only \"skip\" is supported)"
 msgstr "Принудительное выполнение определенного действия восстановления"
 
-#: cmd/incus/file.go:115 cmd/incus/storage_volume_file.go:111
+#: cmd/incus/file.go:119 cmd/incus/storage_volume_file.go:115
 msgid "Force creating files or directories"
 msgstr "Принудительное создание файлов или каталогов"
 
@@ -3968,7 +3978,7 @@ msgstr "Принудительное создание файлов или кат
 msgid "Force delete the project and everything it contains."
 msgstr "Принудительно удалить проект и все его содержимое."
 
-#: cmd/incus/file.go:276 cmd/incus/storage_volume_file.go:271
+#: cmd/incus/file.go:280 cmd/incus/storage_volume_file.go:275
 msgid "Force deleting files, directories, and subdirectories"
 msgstr "Принудительное удаление файлов, каталогов и подкаталогов"
 
@@ -3987,7 +3997,7 @@ msgstr "Принудительное перезаписывание сущест
 msgid "Force overwriting existing backup file"
 msgstr "Принудительное перезаписывание существующего файла резервной копии"
 
-#: cmd/incus/exec.go:68
+#: cmd/incus/exec.go:74
 msgid "Force pseudo-terminal allocation"
 msgstr "Принудительное создание псевдотерминалов"
 
@@ -4003,7 +4013,7 @@ msgstr "Принудительно остановить экземпляр"
 msgid "Force the removal of running instances"
 msgstr "Принудительное удаление запущенных экземпляров"
 
-#: cmd/incus/main.go:176
+#: cmd/incus/main.go:181
 msgid "Force using the local unix socket"
 msgstr "Принудительное использование локального Unix сокета"
 
@@ -4185,6 +4195,11 @@ msgstr "Частота: %vМГц (мин: %vМГц, макс: %vМГц)"
 #, fuzzy
 msgid "GID"
 msgstr "GUID идентификатор"
+
+#: cmd/incus/utils_sftp.go:730
+#, fuzzy, c-format
+msgid "GID: %d"
+msgstr "ИДЕНТИФИКАТОР: %d"
 
 #: cmd/incus/remote.go:1293
 msgid "GLOBAL"
@@ -4481,7 +4496,7 @@ msgstr ""
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr "Гранулярность «грязной» битовой карты в байтах"
 
-#: cmd/incus/exec.go:72
+#: cmd/incus/exec.go:78
 msgid "Group ID to run the command as (default 0)"
 msgstr ""
 "Идентификатор группы, от имени которой выполнять команду (по умолчанию 0)"
@@ -4633,7 +4648,7 @@ msgstr "Если псевдоним уже существует, удалить 
 msgid "If an instance is running, stop it and then rebuild it"
 msgstr "Если экземпляр запущен, остановите его, а затем пересоздайте"
 
-#: cmd/incus/main.go:182
+#: cmd/incus/main.go:187
 msgid ""
 "If the command is valid, explain its parsed arguments instead of running it"
 msgstr ""
@@ -4649,7 +4664,7 @@ msgid "If the snapshot name already exists, delete and create a new one"
 msgstr ""
 "Если имя моментального снимка уже существует, удалить его и создать новый"
 
-#: cmd/incus/main.go:611
+#: cmd/incus/main.go:616
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4865,7 +4880,7 @@ msgstr "Клиент %q отключен от экземпляра"
 msgid "Instance name is: %s"
 msgstr "Название экземпляра: %s"
 
-#: cmd/incus/file.go:1028
+#: cmd/incus/file.go:1086
 msgid "Instance path cannot be used in SSH SFTP listener mode"
 msgstr "В режиме прослушивания SSH SFTP нельзя использовать путь экземпляра"
 
@@ -5050,7 +5065,7 @@ msgstr "Предоставлен недопустимый тип сортиро�
 msgid "Invalid subnet %q for network %q: %w"
 msgstr "Недопустимая подсеть %q для сети %q: %w"
 
-#: cmd/incus/file.go:147 cmd/incus/storage_volume_file.go:144
+#: cmd/incus/file.go:151 cmd/incus/storage_volume_file.go:148
 #, c-format
 msgid "Invalid type %q"
 msgstr "Недопустимый тип %q"
@@ -5299,12 +5314,12 @@ msgstr "Вывести доступные пулы хранения"
 msgid "List background operations"
 msgstr "Вывести фоновые операции"
 
-#: cmd/incus/storage_volume_file.go:333 cmd/incus/storage_volume_file.go:334
+#: cmd/incus/storage_volume_file.go:391 cmd/incus/storage_volume_file.go:392
 #, fuzzy
 msgid "List files in custom volumes"
 msgstr "Поместить файлы в пользовательские тома"
 
-#: cmd/incus/file.go:899 cmd/incus/file.go:900
+#: cmd/incus/file.go:957 cmd/incus/file.go:958
 #, fuzzy
 msgid "List files in instances"
 msgstr "Редактировать файлы в экземплярах"
@@ -6178,13 +6193,18 @@ msgstr ""
 msgid "Minimum size is 1GiB"
 msgstr "Минимальный размер 1 ГиБ"
 
-#: cmd/incus/file.go:721
+#: cmd/incus/file.go:725
 msgid "Missing target directory"
 msgstr "Отсутствует целевой каталог"
 
 #: cmd/incus/network.go:946 cmd/incus/utils_sftp.go:625
 msgid "Mode"
 msgstr "Режим"
+
+#: cmd/incus/utils_sftp.go:728
+#, fuzzy, c-format
+msgid "Mode: %s"
+msgstr "Модель: %s"
 
 #: cmd/incus/info.go:289
 #, c-format
@@ -6200,6 +6220,11 @@ msgstr "Модель: %v"
 #, fuzzy
 msgid "Modification date"
 msgstr "Недопустимый срок годности: %w"
+
+#: cmd/incus/utils_sftp.go:737
+#, fuzzy, c-format
+msgid "Modified: %s"
+msgstr "Модель: %s"
 
 #: cmd/incus/monitor.go:37
 msgid "Monitor a local or remote server"
@@ -6219,7 +6244,7 @@ msgstr ""
 msgid "More than one device matches, specify the device name"
 msgstr "Найдено более одного устройства, задайте название устройства"
 
-#: cmd/incus/file.go:489
+#: cmd/incus/file.go:493
 msgid "More than one file to download, but target is not a directory"
 msgstr ""
 "Для загрузки доступно несколько файлов, но целевой объект не является "
@@ -6233,11 +6258,11 @@ msgstr ""
 "Было передано более одной переменной, но на сервере отсутствует обязательное "
 "расширение API «instance_nvram_bulk_update»"
 
-#: cmd/incus/storage_volume_file.go:391
+#: cmd/incus/storage_volume_file.go:449
 msgid "Mount files from custom storage volumes"
 msgstr "Монтирование файлов из пользовательских томов хранения"
 
-#: cmd/incus/storage_volume_file.go:392
+#: cmd/incus/storage_volume_file.go:450
 msgid ""
 "Mount files from custom storage volumes.\n"
 "If no target path is provided, start an SSH SFTP listener instead."
@@ -6245,11 +6270,11 @@ msgstr ""
 "Монтировать файлы из пользовательских томов хранения.\n"
 "Если целевой путь не указан, запустить вместо этого SSH SFTP сервер."
 
-#: cmd/incus/file.go:957
+#: cmd/incus/file.go:1015
 msgid "Mount files from instances"
 msgstr "Монтирование файлов из экземпляров"
 
-#: cmd/incus/file.go:958
+#: cmd/incus/file.go:1016
 msgid ""
 "Mount files from instances.\n"
 "If no target path is provided, start an SSH SFTP listener instead."
@@ -6515,7 +6540,7 @@ msgid "Name of the storage pool:"
 msgstr "Название пула хранения:"
 
 #: cmd/incus/info.go:672 cmd/incus/network.go:913
-#: cmd/incus/storage_volume.go:1436
+#: cmd/incus/storage_volume.go:1436 cmd/incus/utils_sftp.go:715
 #, c-format
 msgid "Name: %s"
 msgstr "Название: %s"
@@ -6686,8 +6711,8 @@ msgstr "Создана запись %s сетевой DNS зоны"
 msgid "Network zone record %s deleted"
 msgstr "Удалена запись %s сетевой DNS зоны"
 
-#: cmd/incus/file.go:443 cmd/incus/file.go:673
-#: cmd/incus/storage_volume_file.go:579 cmd/incus/storage_volume_file.go:776
+#: cmd/incus/file.go:447 cmd/incus/file.go:677
+#: cmd/incus/storage_volume_file.go:637 cmd/incus/storage_volume_file.go:834
 msgid "Never follow symbolic links in source path"
 msgstr "Никогда не переходить по символическим ссылкам в исходном пути"
 
@@ -6938,11 +6963,11 @@ msgstr "Операция %s удалена"
 msgid "Optimized Storage"
 msgstr "Оптимизированное хранилище"
 
-#: cmd/incus/main.go:177
+#: cmd/incus/main.go:182
 msgid "Override the source project"
 msgstr "Переопределить исходный проект"
 
-#: cmd/incus/exec.go:67
+#: cmd/incus/exec.go:73
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 "Переопределить режим работы терминала (автоматический, интерактивный или "
@@ -7034,7 +7059,7 @@ msgstr "Пакетов отправлено"
 msgid "Partitions:"
 msgstr "Разделы:"
 
-#: cmd/incus/main.go:577 cmd/incus/remote.go:232 cmd/incus/remote.go:948
+#: cmd/incus/main.go:582 cmd/incus/remote.go:232 cmd/incus/remote.go:948
 #: cmd/incus/remote.go:1139
 #, c-format
 msgid "Password for %s: "
@@ -7150,8 +7175,8 @@ msgstr ""
 "Режим предварительной настройки, ожидает конфигурацию в формате YAML из "
 "стандартного ввода"
 
-#: cmd/incus/file.go:441 cmd/incus/file.go:671
-#: cmd/incus/storage_volume_file.go:577 cmd/incus/storage_volume_file.go:774
+#: cmd/incus/file.go:445 cmd/incus/file.go:675
+#: cmd/incus/storage_volume_file.go:635 cmd/incus/storage_volume_file.go:832
 msgid "Preserve ownership, timestamps and mode (implies --recursive)"
 msgstr ""
 
@@ -7192,7 +7217,7 @@ msgstr ""
 msgid "Pretty rendering (short for --format=pretty)"
 msgstr "Красивая отрисовка (сокращенно --format=pretty)"
 
-#: cmd/incus/main.go:175
+#: cmd/incus/main.go:180
 msgid "Print help"
 msgstr "Вывести справку"
 
@@ -7206,7 +7231,7 @@ msgstr ""
 msgid "Print the raw response"
 msgstr "Вывести необработанный ответ"
 
-#: cmd/incus/main.go:174
+#: cmd/incus/main.go:179
 msgid "Print version number"
 msgstr "Вывести номер версии"
 
@@ -7395,29 +7420,29 @@ msgstr "Опубликовать экземпляры как образы"
 msgid "Publishing instance: %s"
 msgstr "Публикация экземпляра: %s"
 
-#: cmd/incus/storage_volume_file.go:566 cmd/incus/storage_volume_file.go:567
+#: cmd/incus/storage_volume_file.go:624 cmd/incus/storage_volume_file.go:625
 msgid "Pull files from custom volumes"
 msgstr "Извлечь файлы из пользовательских томов"
 
-#: cmd/incus/file.go:430 cmd/incus/file.go:431
+#: cmd/incus/file.go:434 cmd/incus/file.go:435
 msgid "Pull files from instances"
 msgstr "Получить файлы из экземпляров"
 
-#: cmd/incus/file.go:573 cmd/incus/storage_volume_file.go:687
+#: cmd/incus/file.go:577 cmd/incus/storage_volume_file.go:745
 #: cmd/incus/utils_sftp.go:327
 #, c-format
 msgid "Pulling %s from %s: %%s"
 msgstr "Получение %s из %s: %%s"
 
-#: cmd/incus/storage_volume_file.go:760 cmd/incus/storage_volume_file.go:761
+#: cmd/incus/storage_volume_file.go:818 cmd/incus/storage_volume_file.go:819
 msgid "Push files into custom volumes"
 msgstr "Поместить файлы в пользовательские тома"
 
-#: cmd/incus/file.go:657 cmd/incus/file.go:658
+#: cmd/incus/file.go:661 cmd/incus/file.go:662
 msgid "Push files into instances"
 msgstr "Отправка файлов в экземпляры"
 
-#: cmd/incus/file.go:826 cmd/incus/storage_volume_file.go:918
+#: cmd/incus/file.go:830 cmd/incus/storage_volume_file.go:976
 #: cmd/incus/utils_sftp.go:471
 #, c-format
 msgid "Pushing %s to %s: %%s"
@@ -7515,8 +7540,8 @@ msgstr ""
 "  пулах, но отсутствуют в базе данных. Затем программа предложит воссоздать "
 "эти записи в базе данных."
 
-#: cmd/incus/file.go:442 cmd/incus/file.go:672
-#: cmd/incus/storage_volume_file.go:578 cmd/incus/storage_volume_file.go:775
+#: cmd/incus/file.go:446 cmd/incus/file.go:676
+#: cmd/incus/storage_volume_file.go:636 cmd/incus/storage_volume_file.go:833
 msgid "Recursively transfer files"
 msgstr "Рекурсивно передать файлы"
 
@@ -8124,7 +8149,7 @@ msgstr "Задать время ожидания для удаленного с�
 msgid "Set a metadata property (key=value, may be passed multiple times)"
 msgstr "Новый псевдоним для заданной цели"
 
-#: cmd/incus/file.go:972 cmd/incus/storage_volume_file.go:404
+#: cmd/incus/file.go:1030 cmd/incus/storage_volume_file.go:462
 msgid "Set authentication user when using SSH SFTP listener"
 msgstr "Задать пользователя для аутентификации при использовании SSH SFTP"
 
@@ -8221,23 +8246,23 @@ msgstr ""
 msgid "Set the URL(s) for the remote"
 msgstr "Указать URL-адрес(а) дистанционного ресурса"
 
-#: cmd/incus/file.go:116 cmd/incus/storage_volume_file.go:112
+#: cmd/incus/file.go:120 cmd/incus/storage_volume_file.go:116
 msgid "Set the file's gid on create"
 msgstr "Задать идентификатор группы (gid) создаваемых файлов"
 
-#: cmd/incus/storage_volume_file.go:772
+#: cmd/incus/storage_volume_file.go:830
 msgid "Set the file's gid on push"
 msgstr "Задать идентификатор группы (gid) передаваемых файлов"
 
-#: cmd/incus/file.go:118 cmd/incus/storage_volume_file.go:114
+#: cmd/incus/file.go:122 cmd/incus/storage_volume_file.go:118
 msgid "Set the file's perms on create"
 msgstr "Задать права доступа к создаваемым файлам"
 
-#: cmd/incus/storage_volume_file.go:773
+#: cmd/incus/storage_volume_file.go:831
 msgid "Set the file's perms on push"
 msgstr "Задать права доступа на передаваемые файлы"
 
-#: cmd/incus/file.go:670
+#: cmd/incus/file.go:674
 msgid ""
 "Set the file's perms on push (in recursive mode, only sets the target "
 "directory's permissions)"
@@ -8245,19 +8270,19 @@ msgstr ""
 "Задать права доступа на передаваемые файлы (в рекурсивном режиме, задаёт "
 "права только на целевую директорию)"
 
-#: cmd/incus/file.go:117 cmd/incus/storage_volume_file.go:113
+#: cmd/incus/file.go:121 cmd/incus/storage_volume_file.go:117
 msgid "Set the file's uid on create"
 msgstr "Задать идентификатор пользователя (uid) создаваемых файлов"
 
-#: cmd/incus/storage_volume_file.go:771
+#: cmd/incus/storage_volume_file.go:829
 msgid "Set the file's uid on push"
 msgstr "Задать идентификатор пользователя (uid) передаваемых файлов"
 
-#: cmd/incus/file.go:669
+#: cmd/incus/file.go:673
 msgid "Set the files' GIDs on push"
 msgstr "Задать идентификатор группы (GID) на передаваемые файлы"
 
-#: cmd/incus/file.go:668
+#: cmd/incus/file.go:672
 msgid "Set the files' UIDs on push"
 msgstr "Задать идентификатор пользователя (UID) на передаваемые файлы"
 
@@ -8353,7 +8378,7 @@ msgstr "Задать значения для переменных UEFI"
 msgid "Set values for UEFI variables."
 msgstr "Задать значения для переменных UEFI."
 
-#: cmd/incus/file.go:970 cmd/incus/storage_volume_file.go:402
+#: cmd/incus/file.go:1028 cmd/incus/storage_volume_file.go:460
 msgid "Setup SSH SFTP listener on address:port instead of mounting"
 msgstr "Настроить SSH SFTP сервер по адресу:порту вместо монтирования"
 
@@ -8384,11 +8409,11 @@ msgstr ""
 "Показать сводную информацию об используемых диапазонах IP-адресов для каждой "
 "подсети"
 
-#: cmd/incus/main.go:178
+#: cmd/incus/main.go:183
 msgid "Show all debug messages"
 msgstr "Показать все отладочные сообщения"
 
-#: cmd/incus/main.go:179
+#: cmd/incus/main.go:184
 msgid "Show all information messages"
 msgstr "Показать все информационные сообщения"
 
@@ -8424,6 +8449,28 @@ msgstr "Показать полную конфигурацию устройст�
 msgid "Show image properties"
 msgstr "Показать свойства образа"
 
+#: cmd/incus/storage_volume_file.go:337
+#, fuzzy
+msgid "Show information on files in custom volumes"
+msgstr "Поместить файлы в пользовательские тома"
+
+#: cmd/incus/storage_volume_file.go:338
+msgid ""
+"Show information on files in custom volumes.\n"
+"The command fails if the file doesn't exist."
+msgstr ""
+
+#: cmd/incus/file.go:903
+#, fuzzy
+msgid "Show information on files in instances"
+msgstr "Редактировать файлы в экземплярах"
+
+#: cmd/incus/file.go:904
+msgid ""
+"Show information on files in instances.\n"
+"The command fails if the file doesn't exist."
+msgstr ""
+
 #: cmd/incus/config_metadata.go:182 cmd/incus/config_metadata.go:183
 msgid "Show instance metadata files"
 msgstr "Показать файлы метаданных экземпляра"
@@ -8440,7 +8487,7 @@ msgstr "Показать информацию об экземпляре или �
 msgid "Show instance snapshot configuration"
 msgstr "Показать конфигурацию моментального снимка экземпляра"
 
-#: cmd/incus/main.go:384 cmd/incus/main.go:385
+#: cmd/incus/main.go:389 cmd/incus/main.go:390
 msgid "Show less common commands"
 msgstr "Показать менее распространенные команды"
 
@@ -8647,7 +8694,7 @@ msgstr "Размер нового loop устройства в ГиБ"
 msgid "Size: %.2fMiB"
 msgstr "Размер: %.2fМиБ"
 
-#: cmd/incus/info.go:296 cmd/incus/info.go:312
+#: cmd/incus/info.go:296 cmd/incus/info.go:312 cmd/incus/utils_sftp.go:727
 #, c-format
 msgid "Size: %s"
 msgstr "Размер: %s"
@@ -8941,7 +8988,7 @@ msgstr "Переключить текущий проект"
 msgid "Switch the default remote"
 msgstr "Переключить дистанционный сервер по умолчанию"
 
-#: cmd/incus/file.go:152 cmd/incus/storage_volume_file.go:148
+#: cmd/incus/file.go:156 cmd/incus/storage_volume_file.go:152
 msgid "Symlink target path can only be used for type \"symlink\""
 msgstr "Целевой путь ссылки может использоваться только для типа «symlink»"
 
@@ -9005,17 +9052,22 @@ msgstr "Цель - не кластер"
 msgid "Target path %q already exists"
 msgstr "Целевой путь %q уже существует"
 
-#: cmd/incus/file.go:1018 cmd/incus/storage_volume_file.go:454
+#: cmd/incus/file.go:1076 cmd/incus/storage_volume_file.go:512
 msgid "Target path and --listen flag cannot be used together"
 msgstr "Целевой путь и флаг --listen не могут использоваться вместе"
 
-#: cmd/incus/file.go:1012 cmd/incus/storage_volume_file.go:449
+#: cmd/incus/file.go:1070 cmd/incus/storage_volume_file.go:507
 msgid "Target path must be a directory"
 msgstr "Целевой путь должен быть директорией"
 
 #: cmd/incus/cluster.go:921
 msgid "Target server is already clustered"
 msgstr "Целевой сервер уже в кластере"
+
+#: cmd/incus/utils_sftp.go:724
+#, fuzzy, c-format
+msgid "Target: %s"
+msgstr "цель %s"
 
 #: cmd/incus/admin_shutdown.go:34
 msgid "Tell the daemon to shutdown all instances and exit"
@@ -9364,7 +9416,7 @@ msgstr "Заданный диск не ссылается на указанны�
 msgid "The specified disk is not in the given pool (found %s)"
 msgstr "Указанный диск не находится в заданном пуле (найден %s)"
 
-#: cmd/incus/file.go:119 cmd/incus/storage_volume_file.go:115
+#: cmd/incus/file.go:123 cmd/incus/storage_volume_file.go:119
 msgid "The type to create (file, symlink, or directory)"
 msgstr "Тип для создания (файл, ссылка или каталог)"
 
@@ -9374,7 +9426,7 @@ msgstr ""
 "Конфигурационного параметра для установки на моментальный снимок экземпляра "
 "нет."
 
-#: cmd/incus/main.go:436
+#: cmd/incus/main.go:441
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9450,7 +9502,7 @@ msgstr "Для создания новой сети используйте ко�
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "Чтобы отсоединиться от консоли, нажмите: <ctrl>+a q"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:624
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -9559,7 +9611,7 @@ msgstr "Тип точки обмена трафиком (локальная ил
 
 #: cmd/incus/image.go:988 cmd/incus/info.go:293 cmd/incus/info.go:454
 #: cmd/incus/info.go:465 cmd/incus/info.go:689 cmd/incus/network.go:921
-#: cmd/incus/storage_volume.go:1445
+#: cmd/incus/storage_volume.go:1445 cmd/incus/utils_sftp.go:716
 #, c-format
 msgid "Type: %s"
 msgstr "Тип: %s"
@@ -9578,6 +9630,11 @@ msgstr "Переменная UEFI %s удалена на %s\n"
 #, fuzzy
 msgid "UID"
 msgstr "GUID идентификатор"
+
+#: cmd/incus/utils_sftp.go:729
+#, fuzzy, c-format
+msgid "UID: %d"
+msgstr "ИДЕНТИФИКАТОР: %d"
 
 #: cmd/incus/project.go:947
 msgid "UNLIMITED"
@@ -9627,7 +9684,7 @@ msgstr ""
 "Не получается подключиться к любому из участников кластера, указанных в "
 "токене присоединения"
 
-#: cmd/incus/file.go:389 cmd/incus/storage_volume_file.go:523
+#: cmd/incus/file.go:393 cmd/incus/storage_volume_file.go:581
 #, c-format
 msgid "Unable to create a temporary file: %v"
 msgstr "Невозможно создать временный файл: %v"
@@ -10033,7 +10090,7 @@ msgstr ""
 "Использовать формат, оптимизированный для драйвера хранилища (может быть "
 "восстановлен только в аналогичном пуле, игнорируется для томов хранения ISO)"
 
-#: cmd/incus/main.go:181
+#: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Используйте с командой help или --help для просмотра подкоманд"
 
@@ -10043,7 +10100,7 @@ msgstr "Используйте с командой help или --help для п�
 msgid "Used: %v"
 msgstr "Использовано: %v"
 
-#: cmd/incus/exec.go:71
+#: cmd/incus/exec.go:77
 msgid "User ID to run the command as (default 0)"
 msgstr ""
 "Идентификатор пользователя, от имени которого будет выполняться команда (по "
@@ -10453,11 +10510,11 @@ msgstr "ДА (YES)"
 msgid "You are currently missing the following:"
 msgstr "В настоящее время у вас отсутствует следующее:"
 
-#: cmd/incus/exec.go:128
+#: cmd/incus/exec.go:144
 msgid "You can't pass -t and -T at the same time"
 msgstr "Нельзя одновременно передавать параметры -t и -T"
 
-#: cmd/incus/exec.go:132
+#: cmd/incus/exec.go:148
 msgid "You can't pass -t or -T at the same time as --mode"
 msgstr "Нельзя одновременно передавать параметры -t или -T и --mode"
 
@@ -10815,7 +10872,7 @@ msgstr ""
 "\tСкачать резервную копию в формате архива, которая будет выведена в "
 "стандартный вывод."
 
-#: cmd/incus/file.go:106
+#: cmd/incus/file.go:110
 msgid ""
 "incus file create foo/bar\n"
 "   To create a file /bar in the foo instance.\n"
@@ -10830,13 +10887,19 @@ msgstr ""
 "    Создать символическую ссылку /bar в экземпляре foo, целевым объектом "
 "которой является baz."
 
-#: cmd/incus/file.go:901
+#: cmd/incus/file.go:908
+msgid ""
+"incus file info foo/etc/hosts\n"
+"    Show information on the /etc/hosts file of instance \"foo\"."
+msgstr ""
+
+#: cmd/incus/file.go:959
 msgid ""
 "incus file list foo/etc\n"
 "    List the files in the /etc directory of instance \"foo\"."
 msgstr ""
 
-#: cmd/incus/file.go:962
+#: cmd/incus/file.go:1020
 msgid ""
 "incus file mount foo/root fooroot\n"
 "   To mount /root from the instance foo onto the local fooroot directory.\n"
@@ -10851,7 +10914,7 @@ msgstr ""
 "incus file mount foo\n"
 "    Запуск SSH SFTP-сервера для корневой файловой системы экземпляра foo."
 
-#: cmd/incus/file.go:432
+#: cmd/incus/file.go:436
 msgid ""
 "incus file pull foo/etc/hosts .\n"
 "   To pull /etc/hosts from the instance and write it to the current "
@@ -10868,7 +10931,7 @@ msgstr ""
 "    Извлечь файл /etc/hosts из экземпляра и записать его содержимое в "
 "стандартный поток вывода."
 
-#: cmd/incus/file.go:659
+#: cmd/incus/file.go:663
 msgid ""
 "incus file push /etc/hosts foo/etc/hosts\n"
 "   To push /etc/hosts into the instance \"foo\".\n"
@@ -11520,7 +11583,7 @@ msgstr ""
 "    Изменить пользовательский том хранения \"foo\" в пуле \"default\", "
 "используя содержимое файла volume.yaml"
 
-#: cmd/incus/storage_volume_file.go:102
+#: cmd/incus/storage_volume_file.go:106
 msgid ""
 "incus storage volume file create foo bar/baz\n"
 "   To create a file baz in the bar volume on the foo pool.\n"
@@ -11536,13 +11599,19 @@ msgstr ""
 "    Создаст символическую ссылку qux в томе хранения bar из пула foo, целью "
 "которой является baz."
 
-#: cmd/incus/storage_volume_file.go:335
+#: cmd/incus/storage_volume_file.go:342
+msgid ""
+"incus storage volume file info default vol1/data/foo\n"
+"    Show information on the data/foo file of custom volume \"vol1\"."
+msgstr ""
+
+#: cmd/incus/storage_volume_file.go:393
 msgid ""
 "incus storage volume file list default vol1/data\n"
 "    List the files in the data directory of custom volume \"vol1\"."
 msgstr ""
 
-#: cmd/incus/storage_volume_file.go:396
+#: cmd/incus/storage_volume_file.go:454
 msgid ""
 "incus storage volume file mount mypool myvolume localdir\n"
 "   To mount the storage volume myvolume from pool mypool onto the local "
@@ -11559,7 +11628,7 @@ msgstr ""
 "incus storage volume file mount mypool myvolume\n"
 "    Запустит SSH SFTP сервер для тома хранения myvolume из пула mypool."
 
-#: cmd/incus/storage_volume_file.go:568
+#: cmd/incus/storage_volume_file.go:626
 #, fuzzy
 msgid ""
 "incus storage volume file pull local v1/etc/hosts .\n"
@@ -11578,7 +11647,7 @@ msgstr ""
 "    Извлечет файл /etc/hosts из пользовательского тома и записать его "
 "содержимое в стандартный вывод."
 
-#: cmd/incus/storage_volume_file.go:762
+#: cmd/incus/storage_volume_file.go:820
 #, fuzzy
 msgid ""
 "incus storage volume file push /etc/hosts local v1/etc/hosts\n"
@@ -11902,7 +11971,7 @@ msgstr "sshfs остановлен"
 msgid "sshfs mounting %q on %q"
 msgstr "sshfs монтирует %q в %q"
 
-#: cmd/incus/file.go:763
+#: cmd/incus/file.go:767
 msgid "stdin can only be used once, with no other source arguments"
 msgstr ""
 "Функция stdin может быть использована только один раз, без каких-либо других "
