@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-17 10:25-0500\n"
+"POT-Creation-Date: 2026-12-17 17:01-0500\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: KATOH Yasufumi "
 "<tenforward@users.noreply.hosted.weblate.org>\n"
@@ -634,6 +634,13 @@ msgstr ""
 msgid "%d (id: %d, online: %v, NUMA node: %v)"
 msgstr "%d（id: %d, オンライン: %v, NUMA ノード: %v）"
 
+#: cmd/incus/file.go:360 cmd/incus/file.go:980
+#: cmd/incus/storage_volume_file.go:342 cmd/incus/storage_volume_file.go:1106
+#: cmd/incus/utils_sftp.go:517
+#, c-format
+msgid "%d%% (%s/s)"
+msgstr ""
+
 #: cmd/incus/admin_init_interactive.go:440
 #, c-format
 msgid "%q is not a block device"
@@ -660,13 +667,25 @@ msgstr "%s（他%d個）"
 msgid "%s (%s) (%d available)"
 msgstr "%s (%s) (%d個使用可能)"
 
+#: cmd/incus/file.go:720 cmd/incus/file.go:982
+#: cmd/incus/storage_volume_file.go:868 cmd/incus/storage_volume_file.go:1108
+#: cmd/incus/utils_sftp.go:361
+#, fuzzy, c-format
+msgid "%s (%s/s)"
+msgstr "MAD: %s (%s)"
+
 #: cmd/incus/admin_recover.go:63
 #, c-format
 msgid "%s (backend=%q, source=%q)"
 msgstr "%s（バックエンド=%q, ソース=%q）"
 
-#: cmd/incus/file.go:722 cmd/incus/storage_volume_file.go:880
-#: cmd/incus/utils_copy.go:102 cmd/incus/utils_sftp.go:572
+#: cmd/incus/utils_copy.go:526
+#, fuzzy, c-format
+msgid "%s from %s"
+msgstr "ファイル %s を %s から取得します: %%s"
+
+#: cmd/incus/file.go:856 cmd/incus/storage_volume_file.go:994
+#: cmd/incus/utils_copy.go:108 cmd/incus/utils_sftp.go:597
 #, c-format
 msgid "%s is not a directory"
 msgstr "%s はディレクトリではありません"
@@ -686,7 +705,7 @@ msgstr "エイリアス: %s"
 msgid "%s; did you forget a space in %s?\n"
 msgstr ""
 
-#: cmd/incus/utils_sftp.go:426
+#: cmd/incus/utils_sftp.go:451
 #, c-format
 msgid "'%s' isn't a supported file type"
 msgstr "'%s' はサポートされないタイプのファイルです"
@@ -792,12 +811,12 @@ msgstr "--instance-only はコピー元がスナップショットの場合は�
 msgid "--network-port can't be used without --network-address"
 msgstr "--network-port を使うには --network-address を指定しなければなりません"
 
-#: cmd/incus/utils_copy.go:71
+#: cmd/incus/utils_copy.go:77
 #, fuzzy
 msgid "--no-dereference/-P cannot be used together with stdout as a target"
 msgstr "--no-profiles と --refresh は同時に指定できません"
 
-#: cmd/incus/utils_copy.go:46
+#: cmd/incus/utils_copy.go:52
 msgid ""
 "--no-dereference/-P, --follow/-H, and --dereference/-L are mutually exclusive"
 msgstr ""
@@ -831,11 +850,11 @@ msgstr ""
 msgid "--project cannot be used with the query command"
 msgstr "--project は query コマンドでは使えません"
 
-#: cmd/incus/utils_copy.go:107
+#: cmd/incus/utils_copy.go:113
 msgid "--recursive/-r is required when pulling directories"
 msgstr "--recursive/-r はディレクトリを pull するときに必要です"
 
-#: cmd/incus/utils_copy.go:152
+#: cmd/incus/utils_copy.go:160
 msgid "--recursive/-r is required when pushing directories"
 msgstr "--recursive/-r はディレクトリをプッシュするときに必要です"
 
@@ -890,7 +909,7 @@ msgstr ""
 msgid "A client certificate is already present"
 msgstr "クライアント証明書はすでに存在しています"
 
-#: cmd/incus/file.go:771 cmd/incus/storage_volume_file.go:918
+#: cmd/incus/file.go:905 cmd/incus/storage_volume_file.go:1032
 msgid ""
 "A target file name must be specified when pushing from stdin; the target is "
 "a directory"
@@ -960,7 +979,7 @@ msgstr "アクセスキー: %s"
 msgid "Access the expanded configuration"
 msgstr "拡張した設定を表示する"
 
-#: cmd/incus/utils_sftp.go:734
+#: cmd/incus/utils_sftp.go:759
 #, fuzzy, c-format
 msgid "Accessed: %s"
 msgstr "アクセスキー: %s"
@@ -1230,13 +1249,14 @@ msgstr ""
 msgid "Alternative certificate name"
 msgstr "別の証明署名"
 
-#: cmd/incus/file.go:449 cmd/incus/file.go:679
-#: cmd/incus/storage_volume_file.go:639 cmd/incus/storage_volume_file.go:836
+#: cmd/incus/file.go:124 cmd/incus/file.go:564 cmd/incus/file.go:809
+#: cmd/incus/storage_volume_file.go:120 cmd/incus/storage_volume_file.go:743
+#: cmd/incus/storage_volume_file.go:946
 #, fuzzy
 msgid "Always follow symbolic links in source path"
 msgstr "常にソースパスの象徴的なリンクに従ってください"
 
-#: cmd/incus/file.go:1081
+#: cmd/incus/file.go:1221
 #, fuzzy, c-format
 msgid "An instance path is required for %s"
 msgstr "一部のインスタンスで %s が失敗しました"
@@ -1634,6 +1654,16 @@ msgstr ""
 msgid "Cannot add signature without --bundle"
 msgstr ""
 
+#: cmd/incus/file.go:173
+#, fuzzy, c-format
+msgid "Cannot copy within the same instance %s"
+msgstr "同じコンテナ名へはコピーできません"
+
+#: cmd/incus/storage_volume_file.go:182
+#, fuzzy, c-format
+msgid "Cannot copy within the same volume %s"
+msgstr "ストレージボリュームのコピー中: %s"
+
 #: cmd/incus/remote.go:629
 msgid "Cannot mix HTTPS and Unix URLs"
 msgstr "HTTPS と UNIX URL を同時に使えません"
@@ -2006,6 +2036,16 @@ msgstr "ソースからエイリアスをコピーしました"
 msgid "Copy custom storage volumes"
 msgstr "カスタムストレージボリュームをコピーします"
 
+#: cmd/incus/storage_volume_file.go:108 cmd/incus/storage_volume_file.go:110
+#, fuzzy
+msgid "Copy files across different custom volumes"
+msgstr "インスタンス内のファイルを管理します"
+
+#: cmd/incus/file.go:112 cmd/incus/file.go:114
+#, fuzzy
+msgid "Copy files across different instances"
+msgstr "インスタンス内にファイル、もしくはディレクトリーを作成します"
+
 #: cmd/incus/image.go:167
 msgid "Copy images between servers"
 msgstr "サーバ間でイメージをコピーします"
@@ -2070,8 +2110,9 @@ msgstr "インスタンスをコピーします。スナップショットはコ
 msgid "Copy the volume without its snapshots"
 msgstr "ボリュームをコピーします (スナップショットはコピーしません)"
 
-#: cmd/incus/copy.go:69 cmd/incus/image.go:182 cmd/incus/profile.go:269
-#: cmd/incus/storage_volume.go:401
+#: cmd/incus/copy.go:69 cmd/incus/file.go:125 cmd/incus/image.go:182
+#: cmd/incus/profile.go:269 cmd/incus/storage_volume.go:401
+#: cmd/incus/storage_volume_file.go:121
 msgid "Copy to a project different from the source"
 msgstr "コピー／移動元とは異なるプロジェクトにコピーします"
 
@@ -2197,21 +2238,22 @@ msgstr "空のインスタンスを作成"
 msgid "Create and start instances from images"
 msgstr "イメージからインスタンスを作成し、起動します"
 
-#: cmd/incus/file.go:118 cmd/incus/file.go:444 cmd/incus/file.go:671
-#: cmd/incus/storage_volume_file.go:114 cmd/incus/storage_volume_file.go:634
-#: cmd/incus/storage_volume_file.go:828
+#: cmd/incus/file.go:119 cmd/incus/file.go:233 cmd/incus/file.go:559
+#: cmd/incus/file.go:801 cmd/incus/storage_volume_file.go:115
+#: cmd/incus/storage_volume_file.go:218 cmd/incus/storage_volume_file.go:738
+#: cmd/incus/storage_volume_file.go:938
 msgid "Create any directories necessary"
 msgstr "必要なディレクトリをすべて作成します"
 
-#: cmd/incus/storage_volume_file.go:102
+#: cmd/incus/storage_volume_file.go:206
 msgid "Create files and directories in custom vollume"
 msgstr "カスタムボリューム内にファイル、もしくはディレクトリーを作成します"
 
-#: cmd/incus/storage_volume_file.go:103
+#: cmd/incus/storage_volume_file.go:207
 msgid "Create files and directories in custom volume"
 msgstr "カスタムボリューム内にファイル、もしくはディレクトリーを作成します"
 
-#: cmd/incus/file.go:106 cmd/incus/file.go:107
+#: cmd/incus/file.go:221 cmd/incus/file.go:222
 msgid "Create files and directories in instances"
 msgstr "インスタンス内にファイル、もしくはディレクトリーを作成します"
 
@@ -2330,7 +2372,12 @@ msgstr "作成日時: %s"
 msgid "Creating %s"
 msgstr "%s を作成中"
 
-#: cmd/incus/file.go:234 cmd/incus/storage_volume_file.go:227
+#: cmd/incus/utils_sftp.go:625
+#, fuzzy, c-format
+msgid "Creating %s (%s)"
+msgstr "%s: %%s を作成中"
+
+#: cmd/incus/file.go:349 cmd/incus/storage_volume_file.go:331
 #, c-format
 msgid "Creating %s: %%s"
 msgstr "%s: %%s を作成中"
@@ -2377,7 +2424,7 @@ msgid ""
 "Custom columns can be defined with “properties:<key>”, e.g. “properties:os”."
 msgstr ""
 
-#: cmd/incus/utils_sftp.go:524
+#: cmd/incus/utils_sftp.go:549
 #, c-format
 msgid "Cyclic symbolic link %q"
 msgstr ""
@@ -2465,11 +2512,11 @@ msgstr "クラスターグループを削除します"
 msgid "Delete custom storage volumes"
 msgstr "カスタムストレージボリュームを削除します"
 
-#: cmd/incus/storage_volume_file.go:272 cmd/incus/storage_volume_file.go:273
+#: cmd/incus/storage_volume_file.go:376 cmd/incus/storage_volume_file.go:377
 msgid "Delete files in custom volume"
 msgstr "カスタムボリューム内のファイルを削除します"
 
-#: cmd/incus/file.go:277 cmd/incus/file.go:278
+#: cmd/incus/file.go:392 cmd/incus/file.go:393
 msgid "Delete files in instances"
 msgstr "インスタンス内のファイルを削除します"
 
@@ -2707,7 +2754,7 @@ msgstr "このプラットフォーム上ではディレクトリのインポー
 msgid "Directory to run the command in (default /root)"
 msgstr "コマンドを実行するディレクトリ (デフォルト /root)"
 
-#: cmd/incus/file.go:1029 cmd/incus/storage_volume_file.go:461
+#: cmd/incus/file.go:1169 cmd/incus/storage_volume_file.go:565
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "SSH SFTP リスナーを使う際に認証を無効化します"
 
@@ -2870,11 +2917,11 @@ msgstr "クラスターグループを編集します"
 msgid "Edit cluster member configurations as YAML"
 msgstr "クラスターメンバーの設定をYAMLファイルで編集します"
 
-#: cmd/incus/file.go:361 cmd/incus/file.go:362
+#: cmd/incus/file.go:476 cmd/incus/file.go:477
 msgid "Edit files in instances"
 msgstr "インスタンス内のファイルを編集します"
 
-#: cmd/incus/storage_volume_file.go:549 cmd/incus/storage_volume_file.go:550
+#: cmd/incus/storage_volume_file.go:653 cmd/incus/storage_volume_file.go:654
 msgid "Edit files in storage volumes"
 msgstr "ストレージボリューム内のファイルを編集します"
 
@@ -3420,8 +3467,7 @@ msgstr "インスタンスの存在確認に失敗しました \"%s:%s\": %w"
 msgid "Failed connecting to instance SFTP for client %q: %v"
 msgstr "クライアント %q に対する SFTP インスタンスの接続に失敗しました: %v"
 
-#: cmd/incus/file.go:1099 cmd/incus/storage_volume_file.go:518
-#: cmd/incus/storage_volume_file.go:700 cmd/incus/storage_volume_file.go:867
+#: cmd/incus/file.go:1239
 #, c-format
 msgid "Failed connecting to instance SFTP: %w"
 msgstr "インスタンスの SFTP への接続に失敗しました: %w"
@@ -3430,6 +3476,12 @@ msgstr "インスタンスの SFTP への接続に失敗しました: %w"
 #, c-format
 msgid "Failed connecting to the daemon (attempt %d): %v"
 msgstr "デーモンへの接続に失敗しました（試行回数 %d）: %v"
+
+#: cmd/incus/storage_volume_file.go:157 cmd/incus/storage_volume_file.go:622
+#: cmd/incus/storage_volume_file.go:797 cmd/incus/storage_volume_file.go:981
+#, fuzzy, c-format
+msgid "Failed connecting to volume SFTP: %w"
+msgstr "インスタンスの SFTP への接続に失敗しました: %w"
 
 #: cmd/incus/config_trust.go:143
 #, c-format
@@ -3440,6 +3492,11 @@ msgstr "証明書追加トークンのトークン変換操作に失敗しまし
 #, c-format
 msgid "Failed converting token operation to join token: %w"
 msgstr "join トークンのトークン変換操作に失敗しました: %w"
+
+#: cmd/incus/utils_copy.go:376 cmd/incus/utils_copy.go:393
+#, fuzzy, c-format
+msgid "Failed creating directory %s in %s: %w"
+msgstr "%q の作成に失敗しました: %w"
 
 #: cmd/incus/delete.go:146
 #, fuzzy, c-format
@@ -3466,6 +3523,12 @@ msgstr "証明書の作成に失敗しました: %w"
 msgid "Failed getting existing storage pools: %w"
 msgstr "既存のストレージプールの取得に失敗しました: %w"
 
+#: cmd/incus/file.go:654 cmd/incus/utils_copy.go:361
+#: cmd/incus/utils_copy.go:443
+#, fuzzy, c-format
+msgid "Failed getting information on %s in %s: %w"
+msgstr "インスタンス %q （プロジェクト %q 内）の削除に失敗しました: %w"
+
 #: cmd/incus/network_peer.go:319
 #, c-format
 msgid "Failed getting peer's status: %w"
@@ -3475,6 +3538,11 @@ msgstr "ピアのステータスの取得に失敗しました: %w"
 #, c-format
 msgid "Failed import request: %w"
 msgstr "インポート要求が失敗しました: %w"
+
+#: cmd/incus/utils_copy.go:452
+#, fuzzy, c-format
+msgid "Failed linking %s to %s in %s: %w"
+msgstr "ピアのステータスの取得に失敗しました: %w"
 
 #: cmd/incus/create.go:152
 #, c-format
@@ -3501,15 +3569,40 @@ msgstr "SSH ホスト鍵の読み取りに失敗しました: %w"
 msgid "Failed parsing validation response: %w"
 msgstr "バリデーションレスポンスの読み取りに失敗しました: %w"
 
+#: cmd/incus/utils_copy.go:415
+#, fuzzy, c-format
+msgid "Failed pushing %s to %s in %s: %w"
+msgstr "インスタンスの存在確認に失敗しました \"%s:%s\": %w"
+
 #: cmd/incus/low_level.go:1169 cmd/incus/low_level.go:1463
 #, fuzzy, c-format
 msgid "Failed reading input file: %w"
 msgstr "ファイルから読み込めません: %w"
 
+#: cmd/incus/utils_copy.go:429
+#, fuzzy, c-format
+msgid "Failed removing %s in %s: %w"
+msgstr "エイリアス %s の削除に失敗しました: %w"
+
 #: cmd/incus/action.go:355
 #, fuzzy, c-format
 msgid "Failed setting BootNext: %w"
 msgstr "コマンドの実行に失敗しました: %w"
+
+#: cmd/incus/utils_copy.go:325
+#, c-format
+msgid "Failed setting access and modification times on %s in %s: %w"
+msgstr ""
+
+#: cmd/incus/utils_copy.go:298
+#, fuzzy, c-format
+msgid "Failed setting mode %s on %s in %s: %w"
+msgstr "sshfs の起動に失敗しました: %w"
+
+#: cmd/incus/utils_copy.go:316
+#, fuzzy, c-format
+msgid "Failed setting owner %d/%d on %s in %s: %w"
+msgstr "ピアのステータスの取得に失敗しました: %w"
 
 #: cmd/incus/console.go:435
 #, c-format
@@ -3698,13 +3791,13 @@ msgstr "設定のロードに失敗しました: %s"
 msgid "Failed to open input file %q: %w"
 msgstr "ターゲットファイルのオープンに失敗しました %q: %w"
 
-#: cmd/incus/file.go:797 cmd/incus/storage_volume_file.go:943
-#: cmd/incus/utils_sftp.go:460
+#: cmd/incus/file.go:932 cmd/incus/storage_volume_file.go:1058
+#: cmd/incus/utils_sftp.go:485
 #, c-format
 msgid "Failed to open source file %q: %v"
 msgstr "ソース側ファイルのオープンに失敗しました %q: %v"
 
-#: cmd/incus/utils_sftp.go:142
+#: cmd/incus/utils_sftp.go:165
 #, c-format
 msgid "Failed to open target file %q: %w"
 msgstr "ターゲットファイルのオープンに失敗しました %q: %w"
@@ -3822,6 +3915,21 @@ msgstr "インスタンスのメモリーのダンプに失敗しました: %w"
 msgid "Failed to set UEFI variable %s:%s: %w"
 msgstr "インスタンスのメモリーのダンプに失敗しました: %w"
 
+#: cmd/incus/utils_sftp.go:67 cmd/incus/utils_sftp.go:99
+#, fuzzy, c-format
+msgid "Failed to set mode on %s: %v"
+msgstr "エイリアス %s の削除に失敗しました: %w"
+
+#: cmd/incus/utils_sftp.go:59 cmd/incus/utils_sftp.go:91
+#, fuzzy, c-format
+msgid "Failed to set owner on %s: %v"
+msgstr "事前に与える構成ファイルのパースに失敗しました: %w"
+
+#: cmd/incus/utils_sftp.go:112 cmd/incus/utils_sftp.go:121
+#, fuzzy, c-format
+msgid "Failed to set timestamps on %s: %v"
+msgstr "インスタンスのメモリーのダンプに失敗しました: %w"
+
 #: cmd/incus/cluster.go:1661
 #, c-format
 msgid "Failed to setup trust relationship with cluster: %w"
@@ -3842,7 +3950,7 @@ msgstr "インスタンスのメモリーのダンプに失敗しました: %w"
 msgid "Failed to update cluster member state: %w"
 msgstr "クラスターのメンバー状態の更新に失敗しました: %w"
 
-#: cmd/incus/utils_sftp.go:413 cmd/incus/utils_sftp.go:533
+#: cmd/incus/utils_sftp.go:438 cmd/incus/utils_sftp.go:558
 #, c-format
 msgid "Failed to walk path for %s: %s"
 msgstr "パス %s にアクセスできませんでした: %s"
@@ -3906,13 +4014,14 @@ msgstr ""
 msgid "Flags"
 msgstr "旗:"
 
-#: cmd/incus/file.go:448 cmd/incus/file.go:678
-#: cmd/incus/storage_volume_file.go:638 cmd/incus/storage_volume_file.go:835
+#: cmd/incus/file.go:123 cmd/incus/file.go:563 cmd/incus/file.go:808
+#: cmd/incus/storage_volume_file.go:119 cmd/incus/storage_volume_file.go:742
+#: cmd/incus/storage_volume_file.go:945
 #, fuzzy
 msgid "Follow command-line symbolic links in source path"
 msgstr "ソースパスでコマンドラインのシンボリックリンクに従ってください"
 
-#: cmd/incus/file.go:913 cmd/incus/storage_volume_file.go:347
+#: cmd/incus/file.go:1053 cmd/incus/storage_volume_file.go:451
 #, fuzzy
 msgid "Follow symbolic links"
 msgstr "ソースパスでシンボリックリンクをフォローしないでください"
@@ -3928,7 +4037,7 @@ msgstr ""
 msgid "Force a particular restoration action (only \"skip\" is supported)"
 msgstr "特定の待避アクションを強制します"
 
-#: cmd/incus/file.go:119 cmd/incus/storage_volume_file.go:115
+#: cmd/incus/file.go:234 cmd/incus/storage_volume_file.go:219
 msgid "Force creating files or directories"
 msgstr "強制的にファイルまたはディレクトリーを作成します"
 
@@ -3936,7 +4045,7 @@ msgstr "強制的にファイルまたはディレクトリーを作成します
 msgid "Force delete the project and everything it contains."
 msgstr "プロジェクトとプロジェクトに含まれるすべてを強制的に削除します。"
 
-#: cmd/incus/file.go:280 cmd/incus/storage_volume_file.go:275
+#: cmd/incus/file.go:395 cmd/incus/storage_volume_file.go:379
 msgid "Force deleting files, directories, and subdirectories"
 msgstr "強制的にファイル、ディレクトリー、サブディレクトリーを削除します"
 
@@ -4131,12 +4240,12 @@ msgstr "クロック数: %vMhz"
 msgid "Frequency: %vMhz (min: %vMhz, max: %vMhz)"
 msgstr "クロック数: %vMhz (最小: %vMhz, 最大: %vMhz)"
 
-#: cmd/incus/utils_sftp.go:627
+#: cmd/incus/utils_sftp.go:652
 #, fuzzy
 msgid "GID"
 msgstr "ID"
 
-#: cmd/incus/utils_sftp.go:730
+#: cmd/incus/utils_sftp.go:755
 #, fuzzy, c-format
 msgid "GID: %d"
 msgstr "ID: %d"
@@ -4827,7 +4936,7 @@ msgstr "クライアント %q に対するインスタンスが切断されま�
 msgid "Instance name is: %s"
 msgstr "インスタンス名: %s"
 
-#: cmd/incus/file.go:1086
+#: cmd/incus/file.go:1226
 msgid "Instance path cannot be used in SSH SFTP listener mode"
 msgstr "SSH SFTP リスナーモードではインスタンスのパスを使用できません"
 
@@ -5012,7 +5121,7 @@ msgstr "不正な送り先 %s"
 msgid "Invalid subnet %q for network %q: %w"
 msgstr "不正なソース %s"
 
-#: cmd/incus/file.go:151 cmd/incus/storage_volume_file.go:148
+#: cmd/incus/file.go:266 cmd/incus/storage_volume_file.go:252
 #, fuzzy, c-format
 msgid "Invalid type %q"
 msgstr "不正な送り先 %s"
@@ -5263,12 +5372,12 @@ msgstr "利用可能なストレージプールを一覧表示します"
 msgid "List background operations"
 msgstr "バックグラウンド操作を一覧表示します"
 
-#: cmd/incus/storage_volume_file.go:391 cmd/incus/storage_volume_file.go:392
+#: cmd/incus/storage_volume_file.go:495 cmd/incus/storage_volume_file.go:496
 #, fuzzy
 msgid "List files in custom volumes"
 msgstr "インスタンス内のファイルを管理します"
 
-#: cmd/incus/file.go:957 cmd/incus/file.go:958
+#: cmd/incus/file.go:1097 cmd/incus/file.go:1098
 #, fuzzy
 msgid "List files in instances"
 msgstr "インスタンス内のファイルを編集します"
@@ -5766,11 +5875,11 @@ msgstr "MII 監視頻度"
 msgid "MII state"
 msgstr "MII 状態"
 
-#: cmd/incus/utils_sftp.go:625
+#: cmd/incus/utils_sftp.go:650
 msgid "MODE"
 msgstr ""
 
-#: cmd/incus/utils_sftp.go:628
+#: cmd/incus/utils_sftp.go:653
 msgid "MODIFIED"
 msgstr ""
 
@@ -6142,15 +6251,16 @@ msgstr "ログメッセージの最小レベル（pretty フォーマット使�
 msgid "Minimum size is 1GiB"
 msgstr "最小サイズは 1GiB です"
 
-#: cmd/incus/file.go:725
+#: cmd/incus/file.go:619 cmd/incus/file.go:664 cmd/incus/file.go:859
+#: cmd/incus/storage_volume_file.go:814
 msgid "Missing target directory"
 msgstr "コピー先のディレクトリを指定する必要があります"
 
-#: cmd/incus/network.go:946 cmd/incus/utils_sftp.go:625
+#: cmd/incus/network.go:946 cmd/incus/utils_sftp.go:650
 msgid "Mode"
 msgstr "モード"
 
-#: cmd/incus/utils_sftp.go:728
+#: cmd/incus/utils_sftp.go:753
 #, fuzzy, c-format
 msgid "Mode: %s"
 msgstr "モデル: %s"
@@ -6165,12 +6275,12 @@ msgstr "モデル: %s"
 msgid "Model: %v"
 msgstr "モデル: %v"
 
-#: cmd/incus/utils_sftp.go:628
+#: cmd/incus/utils_sftp.go:653
 #, fuzzy
 msgid "Modification date"
 msgstr "不正なインスタンス名: %s"
 
-#: cmd/incus/utils_sftp.go:737
+#: cmd/incus/utils_sftp.go:762
 #, fuzzy, c-format
 msgid "Modified: %s"
 msgstr "モデル: %s"
@@ -6195,7 +6305,7 @@ msgstr ""
 msgid "More than one device matches, specify the device name"
 msgstr "複数のデバイスとマッチします。デバイス名を指定してください"
 
-#: cmd/incus/file.go:493
+#: cmd/incus/file.go:601
 msgid "More than one file to download, but target is not a directory"
 msgstr ""
 "ダウンロード対象のファイルが複数ありますが、コピー先がディレクトリではありま"
@@ -6207,12 +6317,12 @@ msgid ""
 "\"instance_nvram_bulk_update\" API extension"
 msgstr ""
 
-#: cmd/incus/storage_volume_file.go:449
+#: cmd/incus/storage_volume_file.go:553
 #, fuzzy
 msgid "Mount files from custom storage volumes"
 msgstr "新たにカスタムストレージボリュームをインポートします"
 
-#: cmd/incus/storage_volume_file.go:450
+#: cmd/incus/storage_volume_file.go:554
 #, fuzzy
 msgid ""
 "Mount files from custom storage volumes.\n"
@@ -6221,11 +6331,11 @@ msgstr ""
 "カスタムストレージボリュームからファイルをマウントします。\n"
 "ターゲットパスが提供されていない場合は、代わりにSSH SFTPリスナーを起動します."
 
-#: cmd/incus/file.go:1015
+#: cmd/incus/file.go:1155
 msgid "Mount files from instances"
 msgstr "インスタンスからファイルをマウントします"
 
-#: cmd/incus/file.go:1016
+#: cmd/incus/file.go:1156
 #, fuzzy
 msgid ""
 "Mount files from instances.\n"
@@ -6316,7 +6426,7 @@ msgstr "ディレクトリからのインポートは root で実行する必要
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
 #: cmd/incus/storage_volume_snapshot.go:320 cmd/incus/top.go:44
-#: cmd/incus/utils_sftp.go:622
+#: cmd/incus/utils_sftp.go:647
 msgid "NAME"
 msgstr "NAME"
 
@@ -6431,7 +6541,7 @@ msgstr "NVRM バージョン: %v"
 #: cmd/incus/storage_volume.go:1546 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
 #: cmd/incus/storage_volume_snapshot.go:320 cmd/incus/top.go:44
-#: cmd/incus/utils_sftp.go:622
+#: cmd/incus/utils_sftp.go:647
 msgid "Name"
 msgstr "名前"
 
@@ -6496,7 +6606,7 @@ msgid "Name of the storage pool:"
 msgstr "ストレージプールを作成します"
 
 #: cmd/incus/info.go:672 cmd/incus/network.go:913
-#: cmd/incus/storage_volume.go:1436 cmd/incus/utils_sftp.go:715
+#: cmd/incus/storage_volume.go:1436 cmd/incus/utils_sftp.go:740
 #, c-format
 msgid "Name: %s"
 msgstr "名前: %s"
@@ -6671,8 +6781,9 @@ msgstr "ネットワークゾーンレコード %s を作成しました"
 msgid "Network zone record %s deleted"
 msgstr "ネットワークゾーンレコード %s を削除しました"
 
-#: cmd/incus/file.go:447 cmd/incus/file.go:677
-#: cmd/incus/storage_volume_file.go:637 cmd/incus/storage_volume_file.go:834
+#: cmd/incus/file.go:122 cmd/incus/file.go:562 cmd/incus/file.go:807
+#: cmd/incus/storage_volume_file.go:118 cmd/incus/storage_volume_file.go:741
+#: cmd/incus/storage_volume_file.go:944
 #, fuzzy
 msgid "Never follow symbolic links in source path"
 msgstr "ソースパスでシンボリックリンクをフォローしないでください"
@@ -7140,8 +7251,9 @@ msgstr "インスタンスの更新中: %s"
 msgid "Pre-seed mode, expects YAML config from the given file or from stdin"
 msgstr "Pre-seed モード。標準入力から YAML で設定を入力します"
 
-#: cmd/incus/file.go:445 cmd/incus/file.go:675
-#: cmd/incus/storage_volume_file.go:635 cmd/incus/storage_volume_file.go:832
+#: cmd/incus/file.go:120 cmd/incus/file.go:560 cmd/incus/file.go:805
+#: cmd/incus/storage_volume_file.go:116 cmd/incus/storage_volume_file.go:739
+#: cmd/incus/storage_volume_file.go:942
 msgid "Preserve ownership, timestamps and mode (implies --recursive)"
 msgstr ""
 
@@ -7386,32 +7498,43 @@ msgstr "インスタンスをイメージとして出力します"
 msgid "Publishing instance: %s"
 msgstr "インスタンスの出力中: %s"
 
-#: cmd/incus/storage_volume_file.go:624 cmd/incus/storage_volume_file.go:625
+#: cmd/incus/storage_volume_file.go:728 cmd/incus/storage_volume_file.go:729
 #, fuzzy
 msgid "Pull files from custom volumes"
 msgstr "新たにカスタムストレージボリュームをインポートします"
 
-#: cmd/incus/file.go:434 cmd/incus/file.go:435
+#: cmd/incus/file.go:549 cmd/incus/file.go:550
 msgid "Pull files from instances"
 msgstr "インスタンスからファイルを取得します"
 
-#: cmd/incus/file.go:577 cmd/incus/storage_volume_file.go:745
-#: cmd/incus/utils_sftp.go:327
+#: cmd/incus/utils_sftp.go:265
+#, fuzzy, c-format
+msgid "Pulling %s from %s (%s)"
+msgstr "ファイル %s を %s から取得します: %%s"
+
+#: cmd/incus/file.go:707 cmd/incus/storage_volume_file.go:855
+#: cmd/incus/utils_sftp.go:352
 #, c-format
 msgid "Pulling %s from %s: %%s"
 msgstr "ファイル %s を %s から取得します: %%s"
 
-#: cmd/incus/storage_volume_file.go:818 cmd/incus/storage_volume_file.go:819
+#: cmd/incus/storage_volume_file.go:928 cmd/incus/storage_volume_file.go:929
 #, fuzzy
 msgid "Push files into custom volumes"
 msgstr "インスタンス内のファイルを管理します"
 
-#: cmd/incus/file.go:661 cmd/incus/file.go:662
+#: cmd/incus/file.go:791 cmd/incus/file.go:792
 msgid "Push files into instances"
 msgstr "インスタンス内にファイルをコピーします"
 
-#: cmd/incus/file.go:830 cmd/incus/storage_volume_file.go:976
-#: cmd/incus/utils_sftp.go:471
+#: cmd/incus/file.go:989 cmd/incus/storage_volume_file.go:1115
+#: cmd/incus/utils_sftp.go:529
+#, fuzzy, c-format
+msgid "Pushing %s to %s (%s)"
+msgstr "ファイル %s をコンテナ %s 内にコピーします: %%s"
+
+#: cmd/incus/file.go:965 cmd/incus/storage_volume_file.go:1091
+#: cmd/incus/utils_sftp.go:496
 #, c-format
 msgid "Pushing %s to %s: %%s"
 msgstr "ファイル %s をコンテナ %s 内にコピーします: %%s"
@@ -7508,8 +7631,9 @@ msgstr ""
 "リュームを特定します。\n"
 "  そして、データベースレコードの再作成を提案します。"
 
-#: cmd/incus/file.go:446 cmd/incus/file.go:676
-#: cmd/incus/storage_volume_file.go:636 cmd/incus/storage_volume_file.go:833
+#: cmd/incus/file.go:121 cmd/incus/file.go:561 cmd/incus/file.go:806
+#: cmd/incus/storage_volume_file.go:117 cmd/incus/storage_volume_file.go:740
+#: cmd/incus/storage_volume_file.go:943
 msgid "Recursively transfer files"
 msgstr "再帰的にファイルを転送します"
 
@@ -7942,7 +8066,7 @@ msgstr "すべてのインスタンスに対してコマンドを実行します
 msgid "SEVERITY"
 msgstr "SEVERITY"
 
-#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:624
+#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:649
 msgid "SIZE"
 msgstr "SIZE"
 
@@ -8127,7 +8251,7 @@ msgstr "リモートの Keepalive タイムアウトを設定します"
 msgid "Set a metadata property (key=value, may be passed multiple times)"
 msgstr "新しいエイリアスを定義する"
 
-#: cmd/incus/file.go:1030 cmd/incus/storage_volume_file.go:462
+#: cmd/incus/file.go:1170 cmd/incus/storage_volume_file.go:566
 msgid "Set authentication user when using SSH SFTP listener"
 msgstr "SSH SFTP リスナーを使う際の認証ユーザーを設定する"
 
@@ -8228,25 +8352,26 @@ msgstr ""
 msgid "Set the URL(s) for the remote"
 msgstr "リモートの URL を設定します"
 
-#: cmd/incus/file.go:120 cmd/incus/storage_volume_file.go:116
+#: cmd/incus/file.go:235 cmd/incus/storage_volume_file.go:220
 #, fuzzy
 msgid "Set the file's gid on create"
 msgstr "プッシュ時にファイルのgidを設定します"
 
-#: cmd/incus/storage_volume_file.go:830
+#: cmd/incus/storage_volume_file.go:940
 msgid "Set the file's gid on push"
 msgstr "プッシュ時にファイルのgidを設定します"
 
-#: cmd/incus/file.go:122 cmd/incus/storage_volume_file.go:118
+#: cmd/incus/file.go:237 cmd/incus/storage_volume_file.go:222
 #, fuzzy
 msgid "Set the file's perms on create"
 msgstr "プッシュ時にファイルのパーミションを設定します"
 
-#: cmd/incus/storage_volume_file.go:831
+#: cmd/incus/storage_volume_file.go:941
 msgid "Set the file's perms on push"
 msgstr "プッシュ時にファイルのパーミションを設定します"
 
-#: cmd/incus/file.go:674
+#: cmd/incus/file.go:118 cmd/incus/file.go:804
+#: cmd/incus/storage_volume_file.go:114
 #, fuzzy
 msgid ""
 "Set the file's perms on push (in recursive mode, only sets the target "
@@ -8255,21 +8380,23 @@ msgstr ""
 "ファイルのパーマをプッシュ(再帰モードでは、存在しない場合は、対象ディレクトリ"
 "のパーミッションを設定します)"
 
-#: cmd/incus/file.go:121 cmd/incus/storage_volume_file.go:117
+#: cmd/incus/file.go:236 cmd/incus/storage_volume_file.go:221
 #, fuzzy
 msgid "Set the file's uid on create"
 msgstr "プッシュ時にファイルのuidを設定します"
 
-#: cmd/incus/storage_volume_file.go:829
+#: cmd/incus/storage_volume_file.go:939
 msgid "Set the file's uid on push"
 msgstr "プッシュ時にファイルのuidを設定します"
 
-#: cmd/incus/file.go:673
+#: cmd/incus/file.go:117 cmd/incus/file.go:803
+#: cmd/incus/storage_volume_file.go:113
 #, fuzzy
 msgid "Set the files' GIDs on push"
 msgstr "プッシュ時にファイルのパーミションを設定します"
 
-#: cmd/incus/file.go:672
+#: cmd/incus/file.go:116 cmd/incus/file.go:802
+#: cmd/incus/storage_volume_file.go:112
 #, fuzzy
 msgid "Set the files' UIDs on push"
 msgstr "プッシュ時にファイルのパーミションを設定します"
@@ -8376,7 +8503,7 @@ msgstr ""
 msgid "Set values for UEFI variables."
 msgstr ""
 
-#: cmd/incus/file.go:1028 cmd/incus/storage_volume_file.go:460
+#: cmd/incus/file.go:1168 cmd/incus/storage_volume_file.go:564
 msgid "Setup SSH SFTP listener on address:port instead of mounting"
 msgstr ""
 "マウントの代わりに address:port で SSH SFTP リスナーをセットアップします"
@@ -8446,23 +8573,23 @@ msgstr "デバイスの設定をすべて表示します"
 msgid "Show image properties"
 msgstr "イメージのプロパティを表示します"
 
-#: cmd/incus/storage_volume_file.go:337
+#: cmd/incus/storage_volume_file.go:441
 #, fuzzy
 msgid "Show information on files in custom volumes"
 msgstr "インスタンス内のファイルを管理します"
 
-#: cmd/incus/storage_volume_file.go:338
+#: cmd/incus/storage_volume_file.go:442
 msgid ""
 "Show information on files in custom volumes.\n"
 "The command fails if the file doesn't exist."
 msgstr ""
 
-#: cmd/incus/file.go:903
+#: cmd/incus/file.go:1043
 #, fuzzy
 msgid "Show information on files in instances"
 msgstr "インスタンス内のファイルを編集します"
 
-#: cmd/incus/file.go:904
+#: cmd/incus/file.go:1044
 msgid ""
 "Show information on files in instances.\n"
 "The command fails if the file doesn't exist."
@@ -8680,7 +8807,7 @@ msgstr "警告を表示します"
 msgid "Signature type"
 msgstr "未知のファイルタイプ '%s'"
 
-#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:624
+#: cmd/incus/image.go:1080 cmd/incus/utils_sftp.go:649
 #, fuzzy
 msgid "Size"
 msgstr "サイズ: %s"
@@ -8694,7 +8821,7 @@ msgstr "新しい loop デバイスのサイズ (GiB)"
 msgid "Size: %.2fMiB"
 msgstr "サイズ: %.2fMB"
 
-#: cmd/incus/info.go:296 cmd/incus/info.go:312 cmd/incus/utils_sftp.go:727
+#: cmd/incus/info.go:296 cmd/incus/info.go:312 cmd/incus/utils_sftp.go:752
 #, c-format
 msgid "Size: %s"
 msgstr "サイズ: %s"
@@ -8992,7 +9119,7 @@ msgstr "現在のプロジェクトを切り替えます"
 msgid "Switch the default remote"
 msgstr "デフォルトのリモートを切り替えます"
 
-#: cmd/incus/file.go:156 cmd/incus/storage_volume_file.go:152
+#: cmd/incus/file.go:271 cmd/incus/storage_volume_file.go:256
 msgid "Symlink target path can only be used for type \"symlink\""
 msgstr "シンボリックリンクのターゲットパスは \"symlink\" タイプにのみ使えます"
 
@@ -9033,7 +9160,7 @@ msgstr "上位デバイス"
 #: cmd/incus/network.go:1156 cmd/incus/network_allocations.go:51
 #: cmd/incus/network_integration.go:391 cmd/incus/network_peer.go:91
 #: cmd/incus/operation.go:123 cmd/incus/storage_volume.go:1589
-#: cmd/incus/utils_sftp.go:623 cmd/incus/warning.go:77
+#: cmd/incus/utils_sftp.go:648 cmd/incus/warning.go:77
 msgid "TYPE"
 msgstr "TYPE"
 
@@ -9057,11 +9184,11 @@ msgstr "LXD サーバはクラスタの一部ではありません"
 msgid "Target path %q already exists"
 msgstr "リモート %s は既に存在します"
 
-#: cmd/incus/file.go:1076 cmd/incus/storage_volume_file.go:512
+#: cmd/incus/file.go:1216 cmd/incus/storage_volume_file.go:616
 msgid "Target path and --listen flag cannot be used together"
 msgstr "ターゲットのパスと --listen オプションは同時に指定できません"
 
-#: cmd/incus/file.go:1070 cmd/incus/storage_volume_file.go:507
+#: cmd/incus/file.go:1210 cmd/incus/storage_volume_file.go:611
 msgid "Target path must be a directory"
 msgstr "ターゲットのパスはディレクトリでなければなりません"
 
@@ -9070,7 +9197,7 @@ msgstr "ターゲットのパスはディレクトリでなければなりませ
 msgid "Target server is already clustered"
 msgstr "LXD サーバはすでにクラスターに属しています"
 
-#: cmd/incus/utils_sftp.go:724
+#: cmd/incus/utils_sftp.go:749
 #, fuzzy, c-format
 msgid "Target: %s"
 msgstr "<target>"
@@ -9426,7 +9553,7 @@ msgstr "設定 %q はクラスタメンバー %q には存在しません"
 msgid "The specified disk is not in the given pool (found %s)"
 msgstr "指定されたディスクは、指定されたプールにありません(%s)"
 
-#: cmd/incus/file.go:123 cmd/incus/storage_volume_file.go:119
+#: cmd/incus/file.go:238 cmd/incus/storage_volume_file.go:223
 msgid "The type to create (file, symlink, or directory)"
 msgstr "作成するタイプ（file, symlink, directory）"
 
@@ -9605,7 +9732,7 @@ msgstr "更に情報を得るために `lxc info --show-log %s` を実行して�
 #: cmd/incus/network.go:1033 cmd/incus/network.go:1156
 #: cmd/incus/network_allocations.go:51 cmd/incus/network_integration.go:391
 #: cmd/incus/network_peer.go:91 cmd/incus/operation.go:123
-#: cmd/incus/storage_volume.go:1589 cmd/incus/utils_sftp.go:623
+#: cmd/incus/storage_volume.go:1589 cmd/incus/utils_sftp.go:648
 #: cmd/incus/warning.go:77
 msgid "Type"
 msgstr "タイプ"
@@ -9628,7 +9755,7 @@ msgstr "ピアのタイプ（localまたはremote）"
 
 #: cmd/incus/image.go:988 cmd/incus/info.go:293 cmd/incus/info.go:454
 #: cmd/incus/info.go:465 cmd/incus/info.go:689 cmd/incus/network.go:921
-#: cmd/incus/storage_volume.go:1445 cmd/incus/utils_sftp.go:716
+#: cmd/incus/storage_volume.go:1445 cmd/incus/utils_sftp.go:741
 #, c-format
 msgid "Type: %s"
 msgstr "タイプ: %s"
@@ -9643,12 +9770,12 @@ msgstr ""
 msgid "UEFI variables %s deleted on %s\n"
 msgstr "プロファイル %s を削除しました"
 
-#: cmd/incus/utils_sftp.go:626
+#: cmd/incus/utils_sftp.go:651
 #, fuzzy
 msgid "UID"
 msgstr "UUID"
 
-#: cmd/incus/utils_sftp.go:729
+#: cmd/incus/utils_sftp.go:754
 #, fuzzy, c-format
 msgid "UID: %d"
 msgstr "ID: %d"
@@ -9702,7 +9829,7 @@ msgstr "UUID: %v"
 msgid "Unable to connect to any of the cluster members specified in join token"
 msgstr "クラスタメンバへの接続に失敗しました"
 
-#: cmd/incus/file.go:393 cmd/incus/storage_volume_file.go:581
+#: cmd/incus/file.go:508 cmd/incus/storage_volume_file.go:685
 #, c-format
 msgid "Unable to create a temporary file: %v"
 msgstr "テンポラリファイルを作成できません: %v"
@@ -9792,7 +9919,7 @@ msgstr "未知のカラム名の短縮形です '%c' ('%s' 中)"
 msgid "Unknown console type %q"
 msgstr "未知のコンソールタイプ %q"
 
-#: cmd/incus/utils_sftp.go:390
+#: cmd/incus/utils_sftp.go:415
 #, c-format
 msgid "Unknown file type '%s'"
 msgstr "未知のファイルタイプ '%s'"
@@ -10928,7 +11055,7 @@ msgstr ""
 "lxc export u1 backup0.tar.gz\n"
 "    u1 インスタンスのバックアップ tarball をダウンロードします。"
 
-#: cmd/incus/file.go:110
+#: cmd/incus/file.go:225
 #, fuzzy
 msgid ""
 "incus file create foo/bar\n"
@@ -10943,7 +11070,7 @@ msgstr ""
 "\t   インスタンス foo 内に、ターゲットが baz であるシンボリックリンク /bar を"
 "作成します。"
 
-#: cmd/incus/file.go:908
+#: cmd/incus/file.go:1048
 #, fuzzy
 msgid ""
 "incus file info foo/etc/hosts\n"
@@ -10953,7 +11080,7 @@ msgstr ""
 "   /etc/hosts ファイルを、インスタンス \"foo\" 内 (の /etc/hosts) にコピーし"
 "ます。"
 
-#: cmd/incus/file.go:959
+#: cmd/incus/file.go:1099
 #, fuzzy
 msgid ""
 "incus file list foo/etc\n"
@@ -10963,7 +11090,7 @@ msgstr ""
 "   /etc/hosts ファイルを、インスタンス \"foo\" 内 (の /etc/hosts) にコピーし"
 "ます。"
 
-#: cmd/incus/file.go:1020
+#: cmd/incus/file.go:1160
 #, fuzzy
 msgid ""
 "incus file mount foo/root fooroot\n"
@@ -10976,7 +11103,7 @@ msgstr ""
 "   インスタンス foo の /root をローカルの fooroot ディレクトリにマウントしま"
 "す。"
 
-#: cmd/incus/file.go:436
+#: cmd/incus/file.go:551
 #, fuzzy
 msgid ""
 "incus file pull foo/etc/hosts .\n"
@@ -10991,7 +11118,7 @@ msgstr ""
 "   インスタンスの /etc/hosts ファイルを取得し、カレントディレクトリにコピーし"
 "ます。"
 
-#: cmd/incus/file.go:663
+#: cmd/incus/file.go:793
 #, fuzzy
 msgid ""
 "incus file push /etc/hosts foo/etc/hosts\n"
@@ -11617,7 +11744,7 @@ msgstr ""
 "lxc storage volume edit [<remote>:]<pool> <volume> < volume.yaml\n"
 "    pool.yaml の内容でストレージボリュームを更新します。"
 
-#: cmd/incus/storage_volume_file.go:106
+#: cmd/incus/storage_volume_file.go:210
 #, fuzzy
 msgid ""
 "incus storage volume file create foo bar/baz\n"
@@ -11633,19 +11760,19 @@ msgstr ""
 "\t   インスタンス foo 内に、ターゲットが baz であるシンボリックリンク /bar を"
 "作成します。"
 
-#: cmd/incus/storage_volume_file.go:342
+#: cmd/incus/storage_volume_file.go:446
 msgid ""
 "incus storage volume file info default vol1/data/foo\n"
 "    Show information on the data/foo file of custom volume \"vol1\"."
 msgstr ""
 
-#: cmd/incus/storage_volume_file.go:393
+#: cmd/incus/storage_volume_file.go:497
 msgid ""
 "incus storage volume file list default vol1/data\n"
 "    List the files in the data directory of custom volume \"vol1\"."
 msgstr ""
 
-#: cmd/incus/storage_volume_file.go:454
+#: cmd/incus/storage_volume_file.go:558
 msgid ""
 "incus storage volume file mount mypool myvolume localdir\n"
 "   To mount the storage volume myvolume from pool mypool onto the local "
@@ -11662,7 +11789,7 @@ msgstr ""
 "incus storage volume file mount mypool myvolume\n"
 "incus ストレージ ボリューム ファイル マウント mypool myvolume."
 
-#: cmd/incus/storage_volume_file.go:626
+#: cmd/incus/storage_volume_file.go:730
 #, fuzzy
 msgid ""
 "incus storage volume file pull local v1/etc/hosts .\n"
@@ -11677,7 +11804,7 @@ msgstr ""
 "   インスタンスの /etc/hosts ファイルを取得し、カレントディレクトリにコピーし"
 "ます。"
 
-#: cmd/incus/storage_volume_file.go:820
+#: cmd/incus/storage_volume_file.go:930
 #, fuzzy
 msgid ""
 "incus storage volume file push /etc/hosts local v1/etc/hosts\n"
@@ -11999,7 +12126,7 @@ msgstr "sshfs が停止しました"
 msgid "sshfs mounting %q on %q"
 msgstr "sshfs で %q を %q にマウントします"
 
-#: cmd/incus/file.go:767
+#: cmd/incus/file.go:901
 #, fuzzy
 msgid "stdin can only be used once, with no other source arguments"
 msgstr "--target はインスタンスでは使えません"
@@ -17047,9 +17174,6 @@ msgstr "「%s」"
 #~ msgid "bad result type from action"
 #~ msgstr "アクションからの結果タイプが不正です"
 
-#~ msgid "can't copy to the same container name"
-#~ msgstr "同じコンテナ名へはコピーできません"
-
 #~ msgid "got bad version"
 #~ msgstr "不正なバージョンを得ました"
 
@@ -17259,10 +17383,6 @@ msgstr "「%s」"
 #~ "\n"
 #~ "lxc init ubuntu:18.04 u1 < config.yaml\n"
 #~ "    config.yaml の設定を使ってインスタンスを作成します"
-
-#, fuzzy
-#~ msgid "Failed finding sshfs: %w"
-#~ msgstr "ピアのステータスの取得に失敗しました: %w"
 
 #, fuzzy
 #~ msgid "Remote disconnected"
