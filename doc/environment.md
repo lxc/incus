@@ -21,6 +21,7 @@ the user's environment and to turn some advanced features on and off.
 | `EDITOR`            | What text editor to use                                           |
 | `INCUS_CONF`        | Path to the client configuration directory                        |
 | `INCUS_GLOBAL_CONF` | Path to the global client configuration directory                 |
+| `INCUS_PROGRESS`    | If set to `line`, prints each progress update on its own line     |
 | `INCUS_PROJECT`     | Name of the project to use (overrides configured default project) |
 | `INCUS_REMOTE`      | Name of the remote to use (overrides configured default remote)   |
 | `VISUAL`            | What text editor to use (if `EDITOR` isn't set)                   |
