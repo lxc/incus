@@ -154,8 +154,10 @@ ifneq "$(INCUS_OFFLINE)" ""
 	exit 1
 endif
 	$(GO) get -t -v -u ./...
-	# Pin pflag to v1.0.10
+	# Pin pflag to v1.0.10 (newer breaks CLI bool rendering)
 	$(GO) get github.com/spf13/pflag@v1.0.10
+	# Pin bart to v0.30.0 (gobgp v4.12.0 doesn't build with newer)
+	$(GO) get github.com/gaissmai/bart@v0.30.0
 	$(GO) mod tidy --go=1.26.10
 	$(GO) get toolchain@none
 
