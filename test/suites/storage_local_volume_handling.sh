@@ -146,6 +146,15 @@ test_storage_local_volume_handling() {
 
         # Move volume between projects
         incus project create "${project}"
+
+        # A volume in use can't leave its project
+        incus profile create "${project}-vol"
+        incus profile device add "${project}-vol" vol1 disk pool="${pool}1" source=vol1 path=/mnt
+        ! incus storage volume move "${pool}1/vol1" "${pool}1/vol2" --project default --target-project "${project}" || false
+        incus storage volume show "${pool}1" vol1 --project default
+        [ "$(incus profile device get "${project}-vol" vol1 source)" = "vol1" ]
+        incus profile delete "${project}-vol"
+
         incus storage volume move "${pool}1/vol1" "${pool}1/vol1" --project default --target-project "${project}"
         incus storage volume show "${pool}1" vol1 --project "${project}"
         incus storage volume move "${pool}1/vol1" "${pool}1/vol1" --project "${project}" --target-project default

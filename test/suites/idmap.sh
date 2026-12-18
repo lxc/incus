@@ -69,6 +69,17 @@ test_idmap() {
     [ "$(incus exec idmap -- cat /proc/self/uid_map | awk '{print $3}')" = "65536" ]
     [ "$(incus exec idmap -- cat /proc/self/gid_map | awk '{print $3}')" = "65536" ]
 
+    # Confirm that a rebuild keeps the map allocated by a pending configuration change
+    incus config unset idmap security.idmap.isolated
+    incus restart idmap --force
+    [ "$(incus exec idmap -- cat /proc/self/uid_map | awk '{print $2}')" = "${UID_BASE}" ]
+    incus config set idmap security.idmap.isolated true
+    incus rebuild testimage idmap --force
+    [ "$(incus exec idmap -- cat /proc/self/uid_map | awk '{print $2}')" = "$((UID_BASE + 65536))" ]
+    [ "$(incus exec idmap -- cat /proc/self/gid_map | awk '{print $2}')" = "$((GID_BASE + 65536))" ]
+    [ "$(incus exec idmap -- cat /proc/self/uid_map | awk '{print $3}')" = "65536" ]
+    [ "$(incus exec idmap -- cat /proc/self/gid_map | awk '{print $3}')" = "65536" ]
+
     # Bump allocation size
     incus config set idmap security.idmap.size 100000
     incus restart idmap --force
