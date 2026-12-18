@@ -78,20 +78,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
+            autoconf \
+            automake \
             curl \
             gettext \
             git \
             libacl1-dev \
             libcap-dev \
             libdbus-1-dev \
-            libcowsql-dev \
             liblxc-dev \
+            liblz4-dev \
             lxc-templates \
             libseccomp-dev \
             libselinux-dev \
             libsqlite3-dev \
             libtool \
             libudev-dev \
+            libuv1-dev \
             make \
             pipx \
             pkg-config \
@@ -112,6 +115,9 @@ jobs:
       - name: Download go dependencies
         run: |
           go mod download
+
+      - name: Build cowsql and raft
+        uses: ./.github/actions/build-cowsql
 
       - name: Run Incus build
         run: |
