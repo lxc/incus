@@ -7,7 +7,7 @@
 msgid   ""
 msgstr  "Project-Id-Version: incus\n"
         "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-        "POT-Creation-Date: 2026-11-21 15:17-0500\n"
+        "POT-Creation-Date: 2026-12-17 22:39-0500\n"
         "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
         "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
         "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -345,7 +345,7 @@ msgstr  ""
 msgid   "%s %q on pool %q in project %q (includes %d snapshots)"
 msgstr  ""
 
-#: cmd/incus/image.go:1199
+#: cmd/incus/image.go:1202
 #, c-format
 msgid   "%s (%d more)"
 msgstr  ""
@@ -360,12 +360,12 @@ msgstr  ""
 msgid   "%s (backend=%q, source=%q)"
 msgstr  ""
 
-#: cmd/incus/utils_sftp.go:424
+#: cmd/incus/utils_sftp.go:457
 #, c-format
 msgid   "%s is not a directory"
 msgstr  ""
 
-#: cmd/incus/utils_sftp.go:313
+#: cmd/incus/utils_sftp.go:346
 #, c-format
 msgid   "'%s' isn't a supported file type"
 msgstr  ""
@@ -442,7 +442,7 @@ msgstr  ""
 msgid   "=> Query %d:"
 msgstr  ""
 
-#: cmd/incus/remote.go:675
+#: cmd/incus/remote.go:683
 msgid   "A client certificate is already present"
 msgstr  ""
 
@@ -458,11 +458,11 @@ msgstr  ""
 msgid   "ADDRESS"
 msgstr  ""
 
-#: cmd/incus/alias.go:155 cmd/incus/image.go:1166 cmd/incus/image_alias.go:257
+#: cmd/incus/alias.go:155 cmd/incus/image.go:1169 cmd/incus/image_alias.go:257
 msgid   "ALIAS"
 msgstr  ""
 
-#: cmd/incus/image.go:1167
+#: cmd/incus/image.go:1170
 msgid   "ALIASES"
 msgstr  ""
 
@@ -470,11 +470,11 @@ msgstr  ""
 msgid   "API path"
 msgstr  ""
 
-#: cmd/incus/cluster.go:198 cmd/incus/image.go:1161 cmd/incus/list.go:507
+#: cmd/incus/cluster.go:198 cmd/incus/image.go:1164 cmd/incus/list.go:507
 msgid   "ARCHITECTURE"
 msgstr  ""
 
-#: cmd/incus/remote.go:977
+#: cmd/incus/remote.go:985
 msgid   "AUTH TYPE"
 msgstr  ""
 
@@ -641,7 +641,7 @@ msgstr  ""
 msgid   "Alias name missing"
 msgstr  ""
 
-#: cmd/incus/image.go:1076
+#: cmd/incus/image.go:1079
 #, c-format
 msgid   "Alias: %s"
 msgstr  ""
@@ -651,7 +651,7 @@ msgstr  ""
 msgid   "Aliases already exists: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1060
+#: cmd/incus/image.go:1063
 msgid   "Aliases:"
 msgstr  ""
 
@@ -671,7 +671,7 @@ msgstr  ""
 msgid   "Alternative certificate name"
 msgstr  ""
 
-#: cmd/incus/image.go:1032 cmd/incus/info.go:517 cmd/incus/info.go:521 cmd/incus/info.go:674
+#: cmd/incus/image.go:1035 cmd/incus/info.go:517 cmd/incus/info.go:521 cmd/incus/info.go:674
 #, c-format
 msgid   "Architecture: %s"
 msgstr  ""
@@ -737,7 +737,7 @@ msgid   "Attach to instance consoles\n"
         "as well as retrieve past log entries from it."
 msgstr  ""
 
-#: cmd/incus/remote.go:581
+#: cmd/incus/remote.go:589
 #, c-format
 msgid   "Authentication type '%s' not supported by server"
 msgstr  ""
@@ -751,7 +751,7 @@ msgstr  ""
 msgid   "Auto update is only available in pull mode"
 msgstr  ""
 
-#: cmd/incus/image.go:1070
+#: cmd/incus/image.go:1073
 #, c-format
 msgid   "Auto update: %s"
 msgstr  ""
@@ -804,7 +804,7 @@ msgstr  ""
 msgid   "Backups:"
 msgstr  ""
 
-#: cmd/incus/utils.go:109
+#: cmd/incus/utils.go:110
 #, c-format
 msgid   "Bad device override syntax, expecting <device>,<key>=<value>: %s"
 msgstr  ""
@@ -824,7 +824,7 @@ msgstr  ""
 msgid   "Bad key=value pair: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:818
+#: cmd/incus/image.go:821
 #, c-format
 msgid   "Bad property: %s"
 msgstr  ""
@@ -916,7 +916,7 @@ msgstr  ""
 msgid   "CUDA Version: %v"
 msgstr  ""
 
-#: cmd/incus/image.go:1069
+#: cmd/incus/image.go:1072
 #, c-format
 msgid   "Cached: %s"
 msgstr  ""
@@ -942,17 +942,17 @@ msgstr  ""
 msgid   "Can't pull a directory without --recursive"
 msgstr  ""
 
-#: cmd/incus/utils.go:311
+#: cmd/incus/utils.go:312
 #, c-format
 msgid   "Can't read from environment file: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:276 cmd/incus/utils.go:296
+#: cmd/incus/utils.go:277 cmd/incus/utils.go:297
 #, c-format
 msgid   "Can't read from stdin: %w"
 msgstr  ""
 
-#: cmd/incus/remote.go:1234
+#: cmd/incus/remote.go:1242
 msgid   "Can't remove the default remote"
 msgstr  ""
 
@@ -972,7 +972,7 @@ msgstr  ""
 msgid   "Can't specify column L when not clustered"
 msgstr  ""
 
-#: cmd/incus/file.go:795 cmd/incus/storage_volume.go:3208
+#: cmd/incus/file.go:801 cmd/incus/storage_volume.go:3208
 msgid   "Can't supply uid/gid/mode in recursive mode"
 msgstr  ""
 
@@ -1046,7 +1046,7 @@ msgstr  ""
 msgid   "Certificate description"
 msgstr  ""
 
-#: cmd/incus/remote.go:254
+#: cmd/incus/remote.go:259
 #, c-format
 msgid   "Certificate fingerprint mismatch between certificate token and server %q"
 msgstr  ""
@@ -1056,7 +1056,7 @@ msgstr  ""
 msgid   "Certificate fingerprint mismatch between join token and cluster member %q"
 msgstr  ""
 
-#: cmd/incus/remote.go:483
+#: cmd/incus/remote.go:491
 #, c-format
 msgid   "Certificate fingerprint: %s"
 msgstr  ""
@@ -1080,7 +1080,7 @@ msgstr  ""
 msgid   "Client %s certificate add token:"
 msgstr  ""
 
-#: cmd/incus/remote.go:627
+#: cmd/incus/remote.go:635
 msgid   "Client certificate now trusted by server:"
 msgstr  ""
 
@@ -1146,7 +1146,7 @@ msgstr  ""
 msgid   "Clustering enabled"
 msgstr  ""
 
-#: cmd/incus/cluster.go:170 cmd/incus/cluster.go:1235 cmd/incus/cluster_group.go:471 cmd/incus/config_trust.go:434 cmd/incus/config_trust.go:637 cmd/incus/image.go:1133 cmd/incus/image_alias.go:220 cmd/incus/list.go:137 cmd/incus/network.go:1131 cmd/incus/network.go:1346 cmd/incus/network_allocations.go:64 cmd/incus/network_forward.go:120 cmd/incus/network_integration.go:442 cmd/incus/network_load_balancer.go:128 cmd/incus/network_peer.go:116 cmd/incus/network_zone.go:121 cmd/incus/operation.go:149 cmd/incus/profile.go:757 cmd/incus/project.go:548 cmd/incus/remote.go:961 cmd/incus/snapshot.go:348 cmd/incus/storage.go:707 cmd/incus/storage_bucket.go:524 cmd/incus/storage_bucket.go:969 cmd/incus/storage_volume.go:1602 cmd/incus/storage_volume.go:3680 cmd/incus/top.go:65 cmd/incus/warning.go:98
+#: cmd/incus/cluster.go:170 cmd/incus/cluster.go:1235 cmd/incus/cluster_group.go:471 cmd/incus/config_trust.go:434 cmd/incus/config_trust.go:637 cmd/incus/image.go:1136 cmd/incus/image_alias.go:220 cmd/incus/list.go:137 cmd/incus/network.go:1131 cmd/incus/network.go:1346 cmd/incus/network_allocations.go:64 cmd/incus/network_forward.go:120 cmd/incus/network_integration.go:442 cmd/incus/network_load_balancer.go:128 cmd/incus/network_peer.go:116 cmd/incus/network_zone.go:121 cmd/incus/operation.go:149 cmd/incus/profile.go:757 cmd/incus/project.go:548 cmd/incus/remote.go:969 cmd/incus/snapshot.go:348 cmd/incus/storage.go:707 cmd/incus/storage_bucket.go:524 cmd/incus/storage_bucket.go:969 cmd/incus/storage_volume.go:1602 cmd/incus/storage_volume.go:3680 cmd/incus/top.go:65 cmd/incus/warning.go:98
 msgid   "Columns"
 msgstr  ""
 
@@ -1312,12 +1312,12 @@ msgstr  ""
 msgid   "Cores:"
 msgstr  ""
 
-#: cmd/incus/remote.go:519
+#: cmd/incus/remote.go:527
 #, c-format
 msgid   "Could not close server cert file %q: %w"
 msgstr  ""
 
-#: cmd/incus/remote.go:260 cmd/incus/remote.go:503
+#: cmd/incus/remote.go:266 cmd/incus/remote.go:511
 msgid   "Could not create server cert dir"
 msgstr  ""
 
@@ -1346,7 +1346,7 @@ msgstr  ""
 msgid   "Could not write new remote certificate for remote '%s' with error: %v"
 msgstr  ""
 
-#: cmd/incus/remote.go:514
+#: cmd/incus/remote.go:522
 #, c-format
 msgid   "Could not write server cert file %q: %w"
 msgstr  ""
@@ -1385,7 +1385,7 @@ msgstr  ""
 msgid   "Create and start instances from images"
 msgstr  ""
 
-#: cmd/incus/file.go:109 cmd/incus/file.go:468 cmd/incus/file.go:709 cmd/incus/storage_volume.go:2432 cmd/incus/storage_volume.go:2903 cmd/incus/storage_volume.go:3123
+#: cmd/incus/file.go:109 cmd/incus/file.go:468 cmd/incus/file.go:715 cmd/incus/storage_volume.go:2432 cmd/incus/storage_volume.go:2903 cmd/incus/storage_volume.go:3123
 msgid   "Create any directories necessary"
 msgstr  ""
 
@@ -1485,7 +1485,7 @@ msgstr  ""
 msgid   "Create the instance with no profiles applied"
 msgstr  ""
 
-#: cmd/incus/image.go:1038 cmd/incus/info.go:685 cmd/incus/storage_volume.go:1487
+#: cmd/incus/image.go:1041 cmd/incus/info.go:685 cmd/incus/storage_volume.go:1487
 #, c-format
 msgid   "Created: %s"
 msgstr  ""
@@ -1513,7 +1513,7 @@ msgstr  ""
 msgid   "DEFAULT TARGET ADDRESS"
 msgstr  ""
 
-#: cmd/incus/cluster.go:200 cmd/incus/cluster_group.go:497 cmd/incus/config_trust.go:452 cmd/incus/image.go:1162 cmd/incus/image_alias.go:260 cmd/incus/list.go:510 cmd/incus/network.go:1162 cmd/incus/network_acl.go:179 cmd/incus/network_forward.go:142 cmd/incus/network_integration.go:458 cmd/incus/network_load_balancer.go:150 cmd/incus/network_peer.go:138 cmd/incus/network_zone.go:144 cmd/incus/network_zone.go:951 cmd/incus/operation.go:166 cmd/incus/profile.go:785 cmd/incus/project.go:580 cmd/incus/storage.go:734 cmd/incus/storage_bucket.go:541 cmd/incus/storage_bucket.go:985 cmd/incus/storage_volume.go:1733
+#: cmd/incus/cluster.go:200 cmd/incus/cluster_group.go:497 cmd/incus/config_trust.go:452 cmd/incus/image.go:1165 cmd/incus/image_alias.go:260 cmd/incus/list.go:510 cmd/incus/network.go:1162 cmd/incus/network_acl.go:179 cmd/incus/network_forward.go:142 cmd/incus/network_integration.go:458 cmd/incus/network_load_balancer.go:150 cmd/incus/network_peer.go:138 cmd/incus/network_zone.go:144 cmd/incus/network_zone.go:951 cmd/incus/operation.go:166 cmd/incus/profile.go:785 cmd/incus/project.go:580 cmd/incus/storage.go:734 cmd/incus/storage_bucket.go:541 cmd/incus/storage_bucket.go:985 cmd/incus/storage_volume.go:1733
 msgid   "DESCRIPTION"
 msgstr  ""
 
@@ -1672,7 +1672,7 @@ msgstr  ""
 msgid   "Delete warnings"
 msgstr  ""
 
-#: cmd/incus/action.go:33 cmd/incus/action.go:57 cmd/incus/action.go:82 cmd/incus/action.go:107 cmd/incus/action.go:131 cmd/incus/admin.go:21 cmd/incus/admin_cluster.go:26 cmd/incus/admin_init.go:39 cmd/incus/admin_other.go:21 cmd/incus/admin_recover.go:31 cmd/incus/admin_shutdown.go:32 cmd/incus/admin_sql.go:32 cmd/incus/admin_waitready.go:28 cmd/incus/alias.go:25 cmd/incus/alias.go:64 cmd/incus/alias.go:114 cmd/incus/alias.go:175 cmd/incus/alias.go:230 cmd/incus/cluster.go:50 cmd/incus/cluster.go:150 cmd/incus/cluster.go:356 cmd/incus/cluster.go:415 cmd/incus/cluster.go:476 cmd/incus/cluster.go:551 cmd/incus/cluster.go:631 cmd/incus/cluster.go:677 cmd/incus/cluster.go:737 cmd/incus/cluster.go:830 cmd/incus/cluster.go:925 cmd/incus/cluster.go:1048 cmd/incus/cluster.go:1135 cmd/incus/cluster.go:1215 cmd/incus/cluster.go:1382 cmd/incus/cluster.go:1472 cmd/incus/cluster.go:1598 cmd/incus/cluster.go:1628 cmd/incus/cluster_group.go:37 cmd/incus/cluster_group.go:91 cmd/incus/cluster_group.go:178 cmd/incus/cluster_group.go:270 cmd/incus/cluster_group.go:326 cmd/incus/cluster_group.go:451 cmd/incus/cluster_group.go:607 cmd/incus/cluster_group.go:692 cmd/incus/cluster_group.go:748 cmd/incus/cluster_group.go:811 cmd/incus/cluster_role.go:26 cmd/incus/cluster_role.go:54 cmd/incus/cluster_role.go:119 cmd/incus/config.go:35 cmd/incus/config.go:98 cmd/incus/config.go:391 cmd/incus/config.go:528 cmd/incus/config.go:755 cmd/incus/config.go:887 cmd/incus/config_device.go:28 cmd/incus/config_device.go:84 cmd/incus/config_device.go:228 cmd/incus/config_device.go:327 cmd/incus/config_device.go:412 cmd/incus/config_device.go:516 cmd/incus/config_device.go:634 cmd/incus/config_device.go:641 cmd/incus/config_device.go:772 cmd/incus/config_device.go:859 cmd/incus/config_metadata.go:29 cmd/incus/config_metadata.go:58 cmd/incus/config_metadata.go:193 cmd/incus/config_template.go:29 cmd/incus/config_template.go:71 cmd/incus/config_template.go:141 cmd/incus/config_template.go:197 cmd/incus/config_template.go:300 cmd/incus/config_template.go:374 cmd/incus/config_trust.go:38 cmd/incus/config_trust.go:94 cmd/incus/config_trust.go:177 cmd/incus/config_trust.go:286 cmd/incus/config_trust.go:413 cmd/incus/config_trust.go:617 cmd/incus/config_trust.go:776 cmd/incus/config_trust.go:824 cmd/incus/config_trust.go:897 cmd/incus/console.go:43 cmd/incus/copy.go:45 cmd/incus/create.go:48 cmd/incus/debug.go:25 cmd/incus/debug.go:46 cmd/incus/delete.go:35 cmd/incus/exec.go:43 cmd/incus/export.go:35 cmd/incus/file.go:53 cmd/incus/file.go:100 cmd/incus/file.go:295 cmd/incus/file.go:379 cmd/incus/file.go:459 cmd/incus/file.go:699 cmd/incus/file.go:987 cmd/incus/image.go:54 cmd/incus/image.go:167 cmd/incus/image.go:329 cmd/incus/image.go:386 cmd/incus/image.go:523 cmd/incus/image.go:699 cmd/incus/image.go:962 cmd/incus/image.go:1107 cmd/incus/image.go:1463 cmd/incus/image.go:1549 cmd/incus/image.go:1618 cmd/incus/image.go:1685 cmd/incus/image.go:1751 cmd/incus/image.go:1832 cmd/incus/image_alias.go:33 cmd/incus/image_alias.go:73 cmd/incus/image_alias.go:142 cmd/incus/image_alias.go:198 cmd/incus/image_alias.go:388 cmd/incus/import.go:31 cmd/incus/info.go:37 cmd/incus/launch.go:26 cmd/incus/list.go:53 cmd/incus/main.go:102 cmd/incus/manpage.go:26 cmd/incus/monitor.go:36 cmd/incus/move.go:39 cmd/incus/network.go:42 cmd/incus/network.go:150 cmd/incus/network.go:249 cmd/incus/network.go:351 cmd/incus/network.go:469 cmd/incus/network.go:525 cmd/incus/network.go:624 cmd/incus/network.go:723 cmd/incus/network.go:861 cmd/incus/network.go:944 cmd/incus/network.go:1104 cmd/incus/network.go:1324 cmd/incus/network.go:1484 cmd/incus/network.go:1546 cmd/incus/network.go:1642 cmd/incus/network.go:1716 cmd/incus/network_acl.go:32 cmd/incus/network_acl.go:99 cmd/incus/network_acl.go:201 cmd/incus/network_acl.go:264 cmd/incus/network_acl.go:322 cmd/incus/network_acl.go:400 cmd/incus/network_acl.go:505 cmd/incus/network_acl.go:593 cmd/incus/network_acl.go:638 cmd/incus/network_acl.go:779 cmd/incus/network_acl.go:838 cmd/incus/network_acl.go:894 cmd/incus/network_acl.go:911 cmd/incus/network_acl.go:1059 cmd/incus/network_allocations.go:36 cmd/incus/network_forward.go:32 cmd/incus/network_forward.go:96 cmd/incus/network_forward.go:259 cmd/incus/network_forward.go:340 cmd/incus/network_forward.go:450 cmd/incus/network_forward.go:537 cmd/incus/network_forward.go:647 cmd/incus/network_forward.go:696 cmd/incus/network_forward.go:852 cmd/incus/network_forward.go:929 cmd/incus/network_forward.go:946 cmd/incus/network_forward.go:1032 cmd/incus/network_integration.go:31 cmd/incus/network_integration.go:89 cmd/incus/network_integration.go:182 cmd/incus/network_integration.go:234 cmd/incus/network_integration.go:356 cmd/incus/network_integration.go:420 cmd/incus/network_integration.go:567 cmd/incus/network_integration.go:621 cmd/incus/network_integration.go:700 cmd/incus/network_integration.go:733 cmd/incus/network_load_balancer.go:33 cmd/incus/network_load_balancer.go:105 cmd/incus/network_load_balancer.go:263 cmd/incus/network_load_balancer.go:343 cmd/incus/network_load_balancer.go:453 cmd/incus/network_load_balancer.go:523 cmd/incus/network_load_balancer.go:633 cmd/incus/network_load_balancer.go:665 cmd/incus/network_load_balancer.go:832 cmd/incus/network_load_balancer.go:908 cmd/incus/network_load_balancer.go:925 cmd/incus/network_load_balancer.go:1006 cmd/incus/network_load_balancer.go:1107 cmd/incus/network_load_balancer.go:1124 cmd/incus/network_load_balancer.go:1202 cmd/incus/network_load_balancer.go:1326 cmd/incus/network_peer.go:32 cmd/incus/network_peer.go:92 cmd/incus/network_peer.go:260 cmd/incus/network_peer.go:335 cmd/incus/network_peer.go:490 cmd/incus/network_peer.go:577 cmd/incus/network_peer.go:679 cmd/incus/network_peer.go:728 cmd/incus/network_peer.go:867 cmd/incus/network_zone.go:37 cmd/incus/network_zone.go:97 cmd/incus/network_zone.go:265 cmd/incus/network_zone.go:330 cmd/incus/network_zone.go:408 cmd/incus/network_zone.go:511 cmd/incus/network_zone.go:599 cmd/incus/network_zone.go:644 cmd/incus/network_zone.go:773 cmd/incus/network_zone.go:827 cmd/incus/network_zone.go:885 cmd/incus/network_zone.go:969 cmd/incus/network_zone.go:1035 cmd/incus/network_zone.go:1116 cmd/incus/network_zone.go:1222 cmd/incus/network_zone.go:1311 cmd/incus/network_zone.go:1360 cmd/incus/network_zone.go:1492 cmd/incus/network_zone.go:1555 cmd/incus/network_zone.go:1572 cmd/incus/network_zone.go:1633 cmd/incus/operation.go:33 cmd/incus/operation.go:67 cmd/incus/operation.go:124 cmd/incus/operation.go:305 cmd/incus/profile.go:39 cmd/incus/profile.go:115 cmd/incus/profile.go:192 cmd/incus/profile.go:285 cmd/incus/profile.go:371 cmd/incus/profile.go:462 cmd/incus/profile.go:518 cmd/incus/profile.go:656 cmd/incus/profile.go:734 cmd/incus/profile.go:925 cmd/incus/profile.go:1015 cmd/incus/profile.go:1077 cmd/incus/profile.go:1166 cmd/incus/profile.go:1232 cmd/incus/project.go:41 cmd/incus/project.go:112 cmd/incus/project.go:218 cmd/incus/project.go:314 cmd/incus/project.go:452 cmd/incus/project.go:529 cmd/incus/project.go:758 cmd/incus/project.go:825 cmd/incus/project.go:913 cmd/incus/project.go:959 cmd/incus/project.go:1022 cmd/incus/project.go:1092 cmd/incus/project.go:1208 cmd/incus/publish.go:36 cmd/incus/query.go:36 cmd/incus/rebuild.go:30 cmd/incus/remote.go:51 cmd/incus/remote.go:125 cmd/incus/remote.go:655 cmd/incus/remote.go:702 cmd/incus/remote.go:831 cmd/incus/remote.go:935 cmd/incus/remote.go:1112 cmd/incus/remote.go:1193 cmd/incus/remote.go:1258 cmd/incus/remote.go:1306 cmd/incus/remote_unix.go:39 cmd/incus/rename.go:24 cmd/incus/snapshot.go:34 cmd/incus/snapshot.go:84 cmd/incus/snapshot.go:232 cmd/incus/snapshot.go:326 cmd/incus/snapshot.go:487 cmd/incus/snapshot.go:551 cmd/incus/snapshot.go:633 cmd/incus/storage.go:42 cmd/incus/storage.go:109 cmd/incus/storage.go:228 cmd/incus/storage.go:284 cmd/incus/storage.go:418 cmd/incus/storage.go:502 cmd/incus/storage.go:685 cmd/incus/storage.go:864 cmd/incus/storage.go:968 cmd/incus/storage.go:1064 cmd/incus/storage_bucket.go:38 cmd/incus/storage_bucket.go:104 cmd/incus/storage_bucket.go:217 cmd/incus/storage_bucket.go:280 cmd/incus/storage_bucket.go:415 cmd/incus/storage_bucket.go:501 cmd/incus/storage_bucket.go:675 cmd/incus/storage_bucket.go:793 cmd/incus/storage_bucket.go:864 cmd/incus/storage_bucket.go:900 cmd/incus/storage_bucket.go:948 cmd/incus/storage_bucket.go:1100 cmd/incus/storage_bucket.go:1214 cmd/incus/storage_bucket.go:1280 cmd/incus/storage_bucket.go:1417 cmd/incus/storage_bucket.go:1490 cmd/incus/storage_bucket.go:1654 cmd/incus/storage_volume.go:65 cmd/incus/storage_volume.go:177 cmd/incus/storage_volume.go:270 cmd/incus/storage_volume.go:380 cmd/incus/storage_volume.go:601 cmd/incus/storage_volume.go:719 cmd/incus/storage_volume.go:794 cmd/incus/storage_volume.go:894 cmd/incus/storage_volume.go:993 cmd/incus/storage_volume.go:1219 cmd/incus/storage_volume.go:1357 cmd/incus/storage_volume.go:1519 cmd/incus/storage_volume.go:1604 cmd/incus/storage_volume.go:1860 cmd/incus/storage_volume.go:1955 cmd/incus/storage_volume.go:2037 cmd/incus/storage_volume.go:2200 cmd/incus/storage_volume.go:2307 cmd/incus/storage_volume.go:2374 cmd/incus/storage_volume.go:2423 cmd/incus/storage_volume.go:2622 cmd/incus/storage_volume.go:2701 cmd/incus/storage_volume.go:2812 cmd/incus/storage_volume.go:2894 cmd/incus/storage_volume.go:3113 cmd/incus/storage_volume.go:3373 cmd/incus/storage_volume.go:3426 cmd/incus/storage_volume.go:3584 cmd/incus/storage_volume.go:3676 cmd/incus/storage_volume.go:3682 cmd/incus/storage_volume.go:3845 cmd/incus/storage_volume.go:3934 cmd/incus/storage_volume.go:4016 cmd/incus/storage_volume.go:4105 cmd/incus/storage_volume.go:4294 cmd/incus/top.go:44 cmd/incus/version.go:24 cmd/incus/wait.go:28 cmd/incus/warning.go:33 cmd/incus/warning.go:77 cmd/incus/warning.go:274 cmd/incus/warning.go:317 cmd/incus/warning.go:373 cmd/incus/webui.go:20
+#: cmd/incus/action.go:33 cmd/incus/action.go:57 cmd/incus/action.go:82 cmd/incus/action.go:107 cmd/incus/action.go:131 cmd/incus/admin.go:21 cmd/incus/admin_cluster.go:26 cmd/incus/admin_init.go:39 cmd/incus/admin_other.go:21 cmd/incus/admin_recover.go:31 cmd/incus/admin_shutdown.go:32 cmd/incus/admin_sql.go:32 cmd/incus/admin_waitready.go:28 cmd/incus/alias.go:25 cmd/incus/alias.go:64 cmd/incus/alias.go:114 cmd/incus/alias.go:175 cmd/incus/alias.go:230 cmd/incus/cluster.go:50 cmd/incus/cluster.go:150 cmd/incus/cluster.go:356 cmd/incus/cluster.go:415 cmd/incus/cluster.go:476 cmd/incus/cluster.go:551 cmd/incus/cluster.go:631 cmd/incus/cluster.go:677 cmd/incus/cluster.go:737 cmd/incus/cluster.go:830 cmd/incus/cluster.go:925 cmd/incus/cluster.go:1048 cmd/incus/cluster.go:1135 cmd/incus/cluster.go:1215 cmd/incus/cluster.go:1382 cmd/incus/cluster.go:1472 cmd/incus/cluster.go:1598 cmd/incus/cluster.go:1628 cmd/incus/cluster_group.go:37 cmd/incus/cluster_group.go:91 cmd/incus/cluster_group.go:178 cmd/incus/cluster_group.go:270 cmd/incus/cluster_group.go:326 cmd/incus/cluster_group.go:451 cmd/incus/cluster_group.go:607 cmd/incus/cluster_group.go:692 cmd/incus/cluster_group.go:748 cmd/incus/cluster_group.go:811 cmd/incus/cluster_role.go:26 cmd/incus/cluster_role.go:54 cmd/incus/cluster_role.go:119 cmd/incus/config.go:35 cmd/incus/config.go:98 cmd/incus/config.go:391 cmd/incus/config.go:528 cmd/incus/config.go:755 cmd/incus/config.go:887 cmd/incus/config_device.go:28 cmd/incus/config_device.go:84 cmd/incus/config_device.go:228 cmd/incus/config_device.go:327 cmd/incus/config_device.go:412 cmd/incus/config_device.go:516 cmd/incus/config_device.go:634 cmd/incus/config_device.go:641 cmd/incus/config_device.go:772 cmd/incus/config_device.go:859 cmd/incus/config_metadata.go:29 cmd/incus/config_metadata.go:58 cmd/incus/config_metadata.go:193 cmd/incus/config_template.go:29 cmd/incus/config_template.go:71 cmd/incus/config_template.go:141 cmd/incus/config_template.go:197 cmd/incus/config_template.go:300 cmd/incus/config_template.go:374 cmd/incus/config_trust.go:38 cmd/incus/config_trust.go:94 cmd/incus/config_trust.go:177 cmd/incus/config_trust.go:286 cmd/incus/config_trust.go:413 cmd/incus/config_trust.go:617 cmd/incus/config_trust.go:776 cmd/incus/config_trust.go:824 cmd/incus/config_trust.go:897 cmd/incus/console.go:43 cmd/incus/copy.go:45 cmd/incus/create.go:48 cmd/incus/debug.go:25 cmd/incus/debug.go:46 cmd/incus/delete.go:35 cmd/incus/exec.go:43 cmd/incus/export.go:35 cmd/incus/file.go:53 cmd/incus/file.go:100 cmd/incus/file.go:295 cmd/incus/file.go:379 cmd/incus/file.go:459 cmd/incus/file.go:705 cmd/incus/file.go:993 cmd/incus/image.go:54 cmd/incus/image.go:167 cmd/incus/image.go:329 cmd/incus/image.go:386 cmd/incus/image.go:523 cmd/incus/image.go:702 cmd/incus/image.go:965 cmd/incus/image.go:1110 cmd/incus/image.go:1466 cmd/incus/image.go:1552 cmd/incus/image.go:1621 cmd/incus/image.go:1688 cmd/incus/image.go:1754 cmd/incus/image.go:1835 cmd/incus/image_alias.go:33 cmd/incus/image_alias.go:73 cmd/incus/image_alias.go:142 cmd/incus/image_alias.go:198 cmd/incus/image_alias.go:388 cmd/incus/import.go:31 cmd/incus/info.go:37 cmd/incus/launch.go:26 cmd/incus/list.go:53 cmd/incus/main.go:102 cmd/incus/manpage.go:26 cmd/incus/monitor.go:36 cmd/incus/move.go:39 cmd/incus/network.go:42 cmd/incus/network.go:150 cmd/incus/network.go:249 cmd/incus/network.go:351 cmd/incus/network.go:469 cmd/incus/network.go:525 cmd/incus/network.go:624 cmd/incus/network.go:723 cmd/incus/network.go:861 cmd/incus/network.go:944 cmd/incus/network.go:1104 cmd/incus/network.go:1324 cmd/incus/network.go:1484 cmd/incus/network.go:1546 cmd/incus/network.go:1642 cmd/incus/network.go:1716 cmd/incus/network_acl.go:32 cmd/incus/network_acl.go:99 cmd/incus/network_acl.go:201 cmd/incus/network_acl.go:264 cmd/incus/network_acl.go:322 cmd/incus/network_acl.go:400 cmd/incus/network_acl.go:505 cmd/incus/network_acl.go:593 cmd/incus/network_acl.go:638 cmd/incus/network_acl.go:779 cmd/incus/network_acl.go:838 cmd/incus/network_acl.go:894 cmd/incus/network_acl.go:911 cmd/incus/network_acl.go:1059 cmd/incus/network_allocations.go:36 cmd/incus/network_forward.go:32 cmd/incus/network_forward.go:96 cmd/incus/network_forward.go:259 cmd/incus/network_forward.go:340 cmd/incus/network_forward.go:450 cmd/incus/network_forward.go:537 cmd/incus/network_forward.go:647 cmd/incus/network_forward.go:696 cmd/incus/network_forward.go:852 cmd/incus/network_forward.go:929 cmd/incus/network_forward.go:946 cmd/incus/network_forward.go:1032 cmd/incus/network_integration.go:31 cmd/incus/network_integration.go:89 cmd/incus/network_integration.go:182 cmd/incus/network_integration.go:234 cmd/incus/network_integration.go:356 cmd/incus/network_integration.go:420 cmd/incus/network_integration.go:567 cmd/incus/network_integration.go:621 cmd/incus/network_integration.go:700 cmd/incus/network_integration.go:733 cmd/incus/network_load_balancer.go:33 cmd/incus/network_load_balancer.go:105 cmd/incus/network_load_balancer.go:263 cmd/incus/network_load_balancer.go:343 cmd/incus/network_load_balancer.go:453 cmd/incus/network_load_balancer.go:523 cmd/incus/network_load_balancer.go:633 cmd/incus/network_load_balancer.go:665 cmd/incus/network_load_balancer.go:832 cmd/incus/network_load_balancer.go:908 cmd/incus/network_load_balancer.go:925 cmd/incus/network_load_balancer.go:1006 cmd/incus/network_load_balancer.go:1107 cmd/incus/network_load_balancer.go:1124 cmd/incus/network_load_balancer.go:1202 cmd/incus/network_load_balancer.go:1326 cmd/incus/network_peer.go:32 cmd/incus/network_peer.go:92 cmd/incus/network_peer.go:260 cmd/incus/network_peer.go:335 cmd/incus/network_peer.go:490 cmd/incus/network_peer.go:577 cmd/incus/network_peer.go:679 cmd/incus/network_peer.go:728 cmd/incus/network_peer.go:867 cmd/incus/network_zone.go:37 cmd/incus/network_zone.go:97 cmd/incus/network_zone.go:265 cmd/incus/network_zone.go:330 cmd/incus/network_zone.go:408 cmd/incus/network_zone.go:511 cmd/incus/network_zone.go:599 cmd/incus/network_zone.go:644 cmd/incus/network_zone.go:773 cmd/incus/network_zone.go:827 cmd/incus/network_zone.go:885 cmd/incus/network_zone.go:969 cmd/incus/network_zone.go:1035 cmd/incus/network_zone.go:1116 cmd/incus/network_zone.go:1222 cmd/incus/network_zone.go:1311 cmd/incus/network_zone.go:1360 cmd/incus/network_zone.go:1492 cmd/incus/network_zone.go:1555 cmd/incus/network_zone.go:1572 cmd/incus/network_zone.go:1633 cmd/incus/operation.go:33 cmd/incus/operation.go:67 cmd/incus/operation.go:124 cmd/incus/operation.go:305 cmd/incus/profile.go:39 cmd/incus/profile.go:115 cmd/incus/profile.go:192 cmd/incus/profile.go:285 cmd/incus/profile.go:371 cmd/incus/profile.go:462 cmd/incus/profile.go:518 cmd/incus/profile.go:656 cmd/incus/profile.go:734 cmd/incus/profile.go:925 cmd/incus/profile.go:1015 cmd/incus/profile.go:1077 cmd/incus/profile.go:1166 cmd/incus/profile.go:1232 cmd/incus/project.go:41 cmd/incus/project.go:112 cmd/incus/project.go:218 cmd/incus/project.go:314 cmd/incus/project.go:452 cmd/incus/project.go:529 cmd/incus/project.go:758 cmd/incus/project.go:825 cmd/incus/project.go:913 cmd/incus/project.go:959 cmd/incus/project.go:1022 cmd/incus/project.go:1092 cmd/incus/project.go:1208 cmd/incus/publish.go:36 cmd/incus/query.go:36 cmd/incus/rebuild.go:30 cmd/incus/remote.go:51 cmd/incus/remote.go:125 cmd/incus/remote.go:663 cmd/incus/remote.go:710 cmd/incus/remote.go:839 cmd/incus/remote.go:943 cmd/incus/remote.go:1120 cmd/incus/remote.go:1201 cmd/incus/remote.go:1266 cmd/incus/remote.go:1314 cmd/incus/remote_unix.go:39 cmd/incus/rename.go:24 cmd/incus/snapshot.go:34 cmd/incus/snapshot.go:84 cmd/incus/snapshot.go:232 cmd/incus/snapshot.go:326 cmd/incus/snapshot.go:487 cmd/incus/snapshot.go:551 cmd/incus/snapshot.go:633 cmd/incus/storage.go:42 cmd/incus/storage.go:109 cmd/incus/storage.go:228 cmd/incus/storage.go:284 cmd/incus/storage.go:418 cmd/incus/storage.go:502 cmd/incus/storage.go:685 cmd/incus/storage.go:864 cmd/incus/storage.go:968 cmd/incus/storage.go:1064 cmd/incus/storage_bucket.go:38 cmd/incus/storage_bucket.go:104 cmd/incus/storage_bucket.go:217 cmd/incus/storage_bucket.go:280 cmd/incus/storage_bucket.go:415 cmd/incus/storage_bucket.go:501 cmd/incus/storage_bucket.go:675 cmd/incus/storage_bucket.go:793 cmd/incus/storage_bucket.go:864 cmd/incus/storage_bucket.go:900 cmd/incus/storage_bucket.go:948 cmd/incus/storage_bucket.go:1100 cmd/incus/storage_bucket.go:1214 cmd/incus/storage_bucket.go:1280 cmd/incus/storage_bucket.go:1417 cmd/incus/storage_bucket.go:1490 cmd/incus/storage_bucket.go:1654 cmd/incus/storage_volume.go:65 cmd/incus/storage_volume.go:177 cmd/incus/storage_volume.go:270 cmd/incus/storage_volume.go:380 cmd/incus/storage_volume.go:601 cmd/incus/storage_volume.go:719 cmd/incus/storage_volume.go:794 cmd/incus/storage_volume.go:894 cmd/incus/storage_volume.go:993 cmd/incus/storage_volume.go:1219 cmd/incus/storage_volume.go:1357 cmd/incus/storage_volume.go:1519 cmd/incus/storage_volume.go:1604 cmd/incus/storage_volume.go:1860 cmd/incus/storage_volume.go:1955 cmd/incus/storage_volume.go:2037 cmd/incus/storage_volume.go:2200 cmd/incus/storage_volume.go:2307 cmd/incus/storage_volume.go:2374 cmd/incus/storage_volume.go:2423 cmd/incus/storage_volume.go:2622 cmd/incus/storage_volume.go:2701 cmd/incus/storage_volume.go:2812 cmd/incus/storage_volume.go:2894 cmd/incus/storage_volume.go:3113 cmd/incus/storage_volume.go:3373 cmd/incus/storage_volume.go:3426 cmd/incus/storage_volume.go:3584 cmd/incus/storage_volume.go:3676 cmd/incus/storage_volume.go:3682 cmd/incus/storage_volume.go:3845 cmd/incus/storage_volume.go:3934 cmd/incus/storage_volume.go:4016 cmd/incus/storage_volume.go:4105 cmd/incus/storage_volume.go:4294 cmd/incus/top.go:44 cmd/incus/version.go:24 cmd/incus/wait.go:28 cmd/incus/warning.go:33 cmd/incus/warning.go:77 cmd/incus/warning.go:274 cmd/incus/warning.go:317 cmd/incus/warning.go:373 cmd/incus/webui.go:20
 msgid   "Description"
 msgstr  ""
 
@@ -1726,7 +1726,7 @@ msgstr  ""
 msgid   "Device Address: %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:65 cmd/incus/utils.go:89
+#: cmd/incus/utils.go:66 cmd/incus/utils.go:90
 #, c-format
 msgid   "Device already exists: %s"
 msgstr  ""
@@ -1771,7 +1771,7 @@ msgstr  ""
 msgid   "Didn't get name of new instance from the server"
 msgstr  ""
 
-#: cmd/incus/image.go:727
+#: cmd/incus/image.go:730
 msgid   "Directory import is not available on this platform"
 msgstr  ""
 
@@ -1779,7 +1779,7 @@ msgstr  ""
 msgid   "Directory to run the command in (default /root)"
 msgstr  ""
 
-#: cmd/incus/file.go:998 cmd/incus/storage_volume.go:2711
+#: cmd/incus/file.go:1004 cmd/incus/storage_volume.go:2711
 msgid   "Disable authentication when using SSH SFTP listener"
 msgstr  ""
 
@@ -1812,7 +1812,7 @@ msgstr  ""
 msgid   "Display clusters from all projects"
 msgstr  ""
 
-#: cmd/incus/image.go:1135
+#: cmd/incus/image.go:1138
 msgid   "Display images from all projects"
 msgstr  ""
 
@@ -2027,7 +2027,7 @@ msgstr  ""
 msgid   "Edit trust configurations as YAML"
 msgstr  ""
 
-#: cmd/incus/cluster.go:211 cmd/incus/cluster.go:1264 cmd/incus/cluster_group.go:505 cmd/incus/config_trust.go:464 cmd/incus/config_trust.go:662 cmd/incus/image.go:1180 cmd/incus/image_alias.go:269 cmd/incus/list.go:562 cmd/incus/network.go:1177 cmd/incus/network.go:1384 cmd/incus/network_allocations.go:89 cmd/incus/network_forward.go:156 cmd/incus/network_integration.go:468 cmd/incus/network_load_balancer.go:163 cmd/incus/network_peer.go:149 cmd/incus/network_zone.go:157 cmd/incus/operation.go:181 cmd/incus/profile.go:801 cmd/incus/project.go:590 cmd/incus/remote.go:988 cmd/incus/snapshot.go:382 cmd/incus/storage.go:746 cmd/incus/storage_bucket.go:558 cmd/incus/storage_bucket.go:994 cmd/incus/storage_volume.go:1761 cmd/incus/storage_volume.go:3795 cmd/incus/top.go:93 cmd/incus/warning.go:246
+#: cmd/incus/cluster.go:211 cmd/incus/cluster.go:1264 cmd/incus/cluster_group.go:505 cmd/incus/config_trust.go:464 cmd/incus/config_trust.go:662 cmd/incus/image.go:1183 cmd/incus/image_alias.go:269 cmd/incus/list.go:562 cmd/incus/network.go:1177 cmd/incus/network.go:1384 cmd/incus/network_allocations.go:89 cmd/incus/network_forward.go:156 cmd/incus/network_integration.go:468 cmd/incus/network_load_balancer.go:163 cmd/incus/network_peer.go:149 cmd/incus/network_zone.go:157 cmd/incus/operation.go:181 cmd/incus/profile.go:801 cmd/incus/project.go:590 cmd/incus/remote.go:996 cmd/incus/snapshot.go:382 cmd/incus/storage.go:746 cmd/incus/storage_bucket.go:558 cmd/incus/storage_bucket.go:994 cmd/incus/storage_volume.go:1761 cmd/incus/storage_volume.go:3795 cmd/incus/top.go:93 cmd/incus/warning.go:246
 #, c-format
 msgid   "Empty column entry (redundant, leading or trailing command) in '%s'"
 msgstr  ""
@@ -2082,7 +2082,7 @@ msgstr  ""
 msgid   "Error decoding data: %v"
 msgstr  ""
 
-#: cmd/incus/publish.go:251 cmd/incus/utils.go:224
+#: cmd/incus/publish.go:251 cmd/incus/utils.go:225
 #, c-format
 msgid   "Error retrieving aliases: %w"
 msgstr  ""
@@ -2112,12 +2112,12 @@ msgstr  ""
 msgid   "Error updating template file: %s"
 msgstr  ""
 
-#: cmd/incus/main.go:370
+#: cmd/incus/main.go:373
 #, c-format
 msgid   "Error while executing alias expansion: %s\n"
 msgstr  ""
 
-#: cmd/incus/main.go:373
+#: cmd/incus/main.go:376
 #, c-format
 msgid   "Error: %v\n"
 msgstr  ""
@@ -2195,12 +2195,12 @@ msgstr  ""
 msgid   "Expires at"
 msgstr  ""
 
-#: cmd/incus/image.go:1044
+#: cmd/incus/image.go:1047
 #, c-format
 msgid   "Expires: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1046
+#: cmd/incus/image.go:1049
 msgid   "Expires: never"
 msgstr  ""
 
@@ -2265,7 +2265,7 @@ msgstr  ""
 msgid   "Exporting the backup: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:604
+#: cmd/incus/image.go:607
 #, c-format
 msgid   "Exporting the image: %s"
 msgstr  ""
@@ -2278,7 +2278,7 @@ msgstr  ""
 msgid   "FILENAME"
 msgstr  ""
 
-#: cmd/incus/config_trust.go:451 cmd/incus/image.go:1164 cmd/incus/image.go:1165 cmd/incus/image_alias.go:258
+#: cmd/incus/config_trust.go:451 cmd/incus/image.go:1167 cmd/incus/image.go:1168 cmd/incus/image_alias.go:258
 msgid   "FINGERPRINT"
 msgstr  ""
 
@@ -2290,22 +2290,22 @@ msgstr  ""
 msgid   "FQDN"
 msgstr  ""
 
-#: cmd/incus/utils.go:665
+#: cmd/incus/utils.go:666
 #, c-format
 msgid   "Failed SSH handshake with client %q: %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:688
+#: cmd/incus/utils.go:689
 #, c-format
 msgid   "Failed accepting channel client %q: %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:355
+#: cmd/incus/utils.go:356
 #, c-format
 msgid   "Failed checking instance exists \"%s:%s\": %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:347
+#: cmd/incus/utils.go:348
 #, c-format
 msgid   "Failed checking instance snapshot exists \"%s:%s\": %w"
 msgstr  ""
@@ -2315,12 +2315,12 @@ msgstr  ""
 msgid   "Failed connecting to instance SFTP brrr: %s %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:715
+#: cmd/incus/utils.go:716
 #, c-format
 msgid   "Failed connecting to instance SFTP for client %q: %v"
 msgstr  ""
 
-#: cmd/incus/file.go:1079 cmd/incus/storage_volume.go:2780 cmd/incus/storage_volume.go:2978 cmd/incus/storage_volume.go:3182
+#: cmd/incus/file.go:1085 cmd/incus/storage_volume.go:2780 cmd/incus/storage_volume.go:2978 cmd/incus/storage_volume.go:3182
 #, c-format
 msgid   "Failed connecting to instance SFTP: %w"
 msgstr  ""
@@ -2350,7 +2350,7 @@ msgstr  ""
 msgid   "Failed deleting source volume after copy: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:622
+#: cmd/incus/utils.go:623
 #, c-format
 msgid   "Failed generating SSH host key: %w"
 msgstr  ""
@@ -2390,7 +2390,7 @@ msgstr  ""
 msgid   "Failed loading storage pool %q: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:627
+#: cmd/incus/utils.go:628
 #, c-format
 msgid   "Failed parsing SSH host key: %w"
 msgstr  ""
@@ -2405,12 +2405,12 @@ msgstr  ""
 msgid   "Failed starting command: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:535
+#: cmd/incus/utils.go:536
 #, c-format
 msgid   "Failed starting sshfs: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:653
+#: cmd/incus/utils.go:654
 #, c-format
 msgid   "Failed to accept incoming connection: %w"
 msgstr  ""
@@ -2434,7 +2434,7 @@ msgstr  ""
 msgid   "Failed to close export file: %w"
 msgstr  ""
 
-#: cmd/incus/remote.go:277
+#: cmd/incus/remote.go:281
 #, c-format
 msgid   "Failed to close server cert file %q: %w"
 msgstr  ""
@@ -2464,12 +2464,12 @@ msgstr  ""
 msgid   "Failed to connect to target cluster node %q: %w"
 msgstr  ""
 
-#: cmd/incus/remote.go:267
+#: cmd/incus/remote.go:271
 #, c-format
 msgid   "Failed to create %q: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:197
+#: cmd/incus/utils.go:198
 #, c-format
 msgid   "Failed to create alias %s: %w"
 msgstr  ""
@@ -2479,7 +2479,7 @@ msgstr  ""
 msgid   "Failed to create backup: %v"
 msgstr  ""
 
-#: cmd/incus/remote.go:292
+#: cmd/incus/remote.go:295
 #, c-format
 msgid   "Failed to create certificate: %w"
 msgstr  ""
@@ -2509,7 +2509,7 @@ msgstr  ""
 msgid   "Failed to fetch storage volume backup file: %w"
 msgstr  ""
 
-#: cmd/incus/remote.go:299
+#: cmd/incus/remote.go:307
 #, c-format
 msgid   "Failed to find project: %w"
 msgstr  ""
@@ -2519,7 +2519,7 @@ msgstr  ""
 msgid   "Failed to join cluster: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:638
+#: cmd/incus/utils.go:639
 #, c-format
 msgid   "Failed to listen for connection: %w"
 msgstr  ""
@@ -2529,12 +2529,12 @@ msgstr  ""
 msgid   "Failed to load configuration: %s"
 msgstr  ""
 
-#: cmd/incus/file.go:849 cmd/incus/utils_sftp.go:344
+#: cmd/incus/file.go:855 cmd/incus/utils_sftp.go:377
 #, c-format
 msgid   "Failed to open source file %q: %v"
 msgstr  ""
 
-#: cmd/incus/utils_sftp.go:73
+#: cmd/incus/utils_sftp.go:101
 #, c-format
 msgid   "Failed to open target file %q: %w"
 msgstr  ""
@@ -2569,7 +2569,7 @@ msgstr  ""
 msgid   "Failed to refresh target instance '%s': %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:186
+#: cmd/incus/utils.go:187
 #, c-format
 msgid   "Failed to remove alias %s: %w"
 msgstr  ""
@@ -2634,12 +2634,12 @@ msgstr  ""
 msgid   "Failed to update cluster member state: %w"
 msgstr  ""
 
-#: cmd/incus/utils_sftp.go:308
+#: cmd/incus/utils_sftp.go:341
 #, c-format
 msgid   "Failed to walk path for %s: %s"
 msgstr  ""
 
-#: cmd/incus/remote.go:272
+#: cmd/incus/remote.go:276
 #, c-format
 msgid   "Failed to write server cert file %q: %w"
 msgstr  ""
@@ -2667,7 +2667,7 @@ msgstr  ""
 msgid   "Filtering isn't supported yet"
 msgstr  ""
 
-#: cmd/incus/image.go:1030
+#: cmd/incus/image.go:1033
 #, c-format
 msgid   "Fingerprint: %s"
 msgstr  ""
@@ -2743,7 +2743,7 @@ msgstr  ""
 msgid   "Format (csv|json|table|yaml|compact|markdown), use suffix \",noheader\" to disable headers and \",header\" to enable if demanded, e.g. csv,header"
 msgstr  ""
 
-#: cmd/incus/admin_sql.go:60 cmd/incus/alias.go:116 cmd/incus/cluster.go:171 cmd/incus/cluster_group.go:472 cmd/incus/config_template.go:302 cmd/incus/config_trust.go:435 cmd/incus/config_trust.go:636 cmd/incus/image.go:1134 cmd/incus/image_alias.go:219 cmd/incus/list.go:138 cmd/incus/network.go:1132 cmd/incus/network.go:1345 cmd/incus/network_acl.go:102 cmd/incus/network_allocations.go:61 cmd/incus/network_forward.go:119 cmd/incus/network_integration.go:441 cmd/incus/network_load_balancer.go:127 cmd/incus/network_peer.go:115 cmd/incus/network_zone.go:119 cmd/incus/network_zone.go:888 cmd/incus/operation.go:147 cmd/incus/profile.go:758 cmd/incus/project.go:550 cmd/incus/project.go:1095 cmd/incus/remote.go:960 cmd/incus/snapshot.go:347 cmd/incus/storage.go:709 cmd/incus/storage_bucket.go:522 cmd/incus/storage_bucket.go:967 cmd/incus/storage_volume.go:1629 cmd/incus/storage_volume.go:3693 cmd/incus/warning.go:99
+#: cmd/incus/admin_sql.go:60 cmd/incus/alias.go:116 cmd/incus/cluster.go:171 cmd/incus/cluster_group.go:472 cmd/incus/config_template.go:302 cmd/incus/config_trust.go:435 cmd/incus/config_trust.go:636 cmd/incus/image.go:1137 cmd/incus/image_alias.go:219 cmd/incus/list.go:138 cmd/incus/network.go:1132 cmd/incus/network.go:1345 cmd/incus/network_acl.go:102 cmd/incus/network_allocations.go:61 cmd/incus/network_forward.go:119 cmd/incus/network_integration.go:441 cmd/incus/network_load_balancer.go:127 cmd/incus/network_peer.go:115 cmd/incus/network_zone.go:119 cmd/incus/network_zone.go:888 cmd/incus/operation.go:147 cmd/incus/profile.go:758 cmd/incus/project.go:550 cmd/incus/project.go:1095 cmd/incus/remote.go:968 cmd/incus/snapshot.go:347 cmd/incus/storage.go:709 cmd/incus/storage_bucket.go:522 cmd/incus/storage_bucket.go:967 cmd/incus/storage_volume.go:1629 cmd/incus/storage_volume.go:3693 cmd/incus/warning.go:99
 msgid   "Format (csv|json|table|yaml|compact|markdown), use suffix \",noheader\" to disable headers and \",header\" to enable it if missing, e.g. csv,header"
 msgstr  ""
 
@@ -2755,7 +2755,7 @@ msgstr  ""
 msgid   "Format (man|md|rest|yaml)"
 msgstr  ""
 
-#: cmd/incus/remote.go:725
+#: cmd/incus/remote.go:733
 msgid   "Format (pem|pfx)"
 msgstr  ""
 
@@ -2791,7 +2791,7 @@ msgstr  ""
 msgid   "Frequency: %vMhz (min: %vMhz, max: %vMhz)"
 msgstr  ""
 
-#: cmd/incus/remote.go:980
+#: cmd/incus/remote.go:988
 msgid   "GLOBAL"
 msgstr  ""
 
@@ -2803,21 +2803,21 @@ msgstr  ""
 msgid   "GPUs:"
 msgstr  ""
 
-#: cmd/incus/remote.go:830
+#: cmd/incus/remote.go:838
 msgid   "Generate a client token derived from the client certificate"
 msgstr  ""
 
-#: cmd/incus/remote.go:831
+#: cmd/incus/remote.go:839
 msgid   "Generate a client trust token derived from the existing client certificate and private key.\n"
         "\n"
         "This is useful for remote authentication workflows where a token is passed to another Incus server."
 msgstr  ""
 
-#: cmd/incus/image.go:1831
+#: cmd/incus/image.go:1834
 msgid   "Generate a metadata tarball"
 msgstr  ""
 
-#: cmd/incus/image.go:1833
+#: cmd/incus/image.go:1836
 msgid   "Generate a metadata tarball\n"
         "\n"
         "This command produces an incus.tar.xz tarball for use during import with an existing QCOW2 or squashfs disk image.\n"
@@ -2834,11 +2834,11 @@ msgstr  ""
 msgid   "Generate manpages for all commands"
 msgstr  ""
 
-#: cmd/incus/remote.go:654
+#: cmd/incus/remote.go:662
 msgid   "Generate the client certificate"
 msgstr  ""
 
-#: cmd/incus/remote.go:194 cmd/incus/remote.go:429 cmd/incus/remote.go:680 cmd/incus/remote.go:751 cmd/incus/remote.go:858
+#: cmd/incus/remote.go:194 cmd/incus/remote.go:437 cmd/incus/remote.go:688 cmd/incus/remote.go:759 cmd/incus/remote.go:866
 msgid   "Generating a client certificate. This may take a minute..."
 msgstr  ""
 
@@ -2854,7 +2854,7 @@ msgstr  ""
 msgid   "Get current load-balancer status"
 msgstr  ""
 
-#: cmd/incus/image.go:1617 cmd/incus/image.go:1618
+#: cmd/incus/image.go:1620 cmd/incus/image.go:1621
 msgid   "Get image properties"
 msgstr  ""
 
@@ -3020,22 +3020,22 @@ msgstr  ""
 msgid   "Hugepages:\n"
 msgstr  ""
 
-#: cmd/incus/utils.go:738
+#: cmd/incus/utils.go:739
 #, c-format
 msgid   "I/O copy from SSH to instance failed: %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:727
+#: cmd/incus/utils.go:728
 #, c-format
 msgid   "I/O copy from instance to SSH failed: %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:559
+#: cmd/incus/utils.go:560
 #, c-format
 msgid   "I/O copy from instance to sshfs failed: %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:569
+#: cmd/incus/utils.go:570
 #, c-format
 msgid   "I/O copy from sshfs to instance failed: %v"
 msgstr  ""
@@ -3112,7 +3112,7 @@ msgstr  ""
 msgid   "If an instance is running, stop it and then rebuild it"
 msgstr  ""
 
-#: cmd/incus/image.go:705 cmd/incus/publish.go:45
+#: cmd/incus/image.go:708 cmd/incus/publish.go:45
 msgid   "If the image alias already exists, delete and create a new one"
 msgstr  ""
 
@@ -3120,7 +3120,7 @@ msgstr  ""
 msgid   "If the snapshot name already exists, delete and create a new one"
 msgstr  ""
 
-#: cmd/incus/main.go:477
+#: cmd/incus/main.go:480
 msgid   "If this is your first time running Incus on this machine, you should also run: incus admin init"
 msgstr  ""
 
@@ -3144,7 +3144,7 @@ msgstr  ""
 msgid   "Image alias description"
 msgstr  ""
 
-#: cmd/incus/image.go:1529
+#: cmd/incus/image.go:1532
 msgid   "Image already up to date."
 msgstr  ""
 
@@ -3156,7 +3156,7 @@ msgstr  ""
 msgid   "Image expiration date (format: rfc3339)"
 msgstr  ""
 
-#: cmd/incus/image.go:680
+#: cmd/incus/image.go:683
 msgid   "Image exported successfully!"
 msgstr  ""
 
@@ -3164,21 +3164,21 @@ msgstr  ""
 msgid   "Image format"
 msgstr  ""
 
-#: cmd/incus/image.go:357 cmd/incus/image.go:1491
+#: cmd/incus/image.go:357 cmd/incus/image.go:1494
 msgid   "Image identifier missing"
 msgstr  ""
 
-#: cmd/incus/image.go:435 cmd/incus/image.go:1718
+#: cmd/incus/image.go:435 cmd/incus/image.go:1721
 #, c-format
 msgid   "Image identifier missing: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:920
+#: cmd/incus/image.go:923
 #, c-format
 msgid   "Image imported with fingerprint: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1527
+#: cmd/incus/image.go:1530
 msgid   "Image refreshed successfully!"
 msgstr  ""
 
@@ -3202,13 +3202,13 @@ msgstr  ""
 msgid   "Import custom storage volumes."
 msgstr  ""
 
-#: cmd/incus/image.go:699
+#: cmd/incus/image.go:702
 msgid   "Import image into the image store\n"
         "\n"
         "Directory import is only available on Linux and must be performed as root."
 msgstr  ""
 
-#: cmd/incus/image.go:698
+#: cmd/incus/image.go:701
 msgid   "Import images into the image store"
 msgstr  ""
 
@@ -3275,11 +3275,11 @@ msgstr  ""
 msgid   "Instance description"
 msgstr  ""
 
-#: cmd/incus/utils.go:561
+#: cmd/incus/utils.go:562
 msgid   "Instance disconnected"
 msgstr  ""
 
-#: cmd/incus/utils.go:729
+#: cmd/incus/utils.go:730
 #, c-format
 msgid   "Instance disconnected for client %q"
 msgstr  ""
@@ -3293,7 +3293,7 @@ msgstr  ""
 msgid   "Instance name is: %s"
 msgstr  ""
 
-#: cmd/incus/file.go:1063
+#: cmd/incus/file.go:1069
 msgid   "Instance path cannot be used in SSH SFTP listener mode"
 msgstr  ""
 
@@ -3320,7 +3320,7 @@ msgstr  ""
 msgid   "Invalid URL %q: %w"
 msgstr  ""
 
-#: cmd/incus/remote.go:381
+#: cmd/incus/remote.go:389
 #, c-format
 msgid   "Invalid URL scheme \"%s\" in \"%s\""
 msgstr  ""
@@ -3344,7 +3344,7 @@ msgstr  ""
 msgid   "Invalid certificate"
 msgstr  ""
 
-#: cmd/incus/remote.go:741
+#: cmd/incus/remote.go:749
 #, c-format
 msgid   "Invalid certificate format %q"
 msgstr  ""
@@ -3397,7 +3397,7 @@ msgstr  ""
 msgid   "Invalid instance name: %s"
 msgstr  ""
 
-#: cmd/incus/file.go:1058
+#: cmd/incus/file.go:1064
 #, c-format
 msgid   "Invalid instance path: %q"
 msgstr  ""
@@ -3407,7 +3407,7 @@ msgstr  ""
 msgid   "Invalid join token: %w"
 msgstr  ""
 
-#: cmd/incus/utils.go:290
+#: cmd/incus/utils.go:291
 #, c-format
 msgid   "Invalid key=value configuration: %s"
 msgstr  ""
@@ -3427,7 +3427,7 @@ msgstr  ""
 msgid   "Invalid name in '%s', empty string is only allowed when defining maxWidth"
 msgstr  ""
 
-#: cmd/incus/main.go:573 cmd/incus/storage.go:146
+#: cmd/incus/main.go:576 cmd/incus/storage.go:146
 msgid   "Invalid number of arguments"
 msgstr  ""
 
@@ -3440,7 +3440,7 @@ msgstr  ""
 msgid   "Invalid peer type"
 msgstr  ""
 
-#: cmd/incus/remote.go:370
+#: cmd/incus/remote.go:378
 #, c-format
 msgid   "Invalid protocol: %s"
 msgstr  ""
@@ -3462,7 +3462,7 @@ msgstr  ""
 msgid   "Invalid source %s"
 msgstr  ""
 
-#: cmd/incus/file.go:152 cmd/incus/file.go:740 cmd/incus/storage_volume.go:2475 cmd/incus/storage_volume.go:3154
+#: cmd/incus/file.go:152 cmd/incus/file.go:746 cmd/incus/storage_volume.go:2475 cmd/incus/storage_volume.go:3154
 #, c-format
 msgid   "Invalid target %s"
 msgstr  ""
@@ -3527,12 +3527,12 @@ msgstr  ""
 msgid   "Last Used: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1050
+#: cmd/incus/image.go:1053
 #, c-format
 msgid   "Last used: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1052
+#: cmd/incus/image.go:1055
 msgid   "Last used: never"
 msgstr  ""
 
@@ -3924,11 +3924,11 @@ msgid   "List image aliases\n"
         "  d - Description"
 msgstr  ""
 
-#: cmd/incus/image.go:1106
+#: cmd/incus/image.go:1109
 msgid   "List images"
 msgstr  ""
 
-#: cmd/incus/image.go:1107
+#: cmd/incus/image.go:1110
 msgid   "List images\n"
         "\n"
         "Filters may be of the <key>=<value> form for property based filtering,\n"
@@ -4287,11 +4287,11 @@ msgid   "List storage volumes\n"
         "    U - Current disk usage"
 msgstr  ""
 
-#: cmd/incus/remote.go:934
+#: cmd/incus/remote.go:942
 msgid   "List the available remotes"
 msgstr  ""
 
-#: cmd/incus/remote.go:935
+#: cmd/incus/remote.go:943
 msgid   "List the available remotes\n"
         "\n"
         "Default column layout: nupaPsg\n"
@@ -4401,12 +4401,12 @@ msgstr  ""
 msgid   "Logical switch"
 msgstr  ""
 
-#: cmd/incus/utils.go:644
+#: cmd/incus/utils.go:645
 #, c-format
 msgid   "Login with username %q and password %q"
 msgstr  ""
 
-#: cmd/incus/utils.go:646
+#: cmd/incus/utils.go:647
 msgid   "Login without username and password"
 msgstr  ""
 
@@ -4490,7 +4490,7 @@ msgstr  ""
 msgid   "Maintain remote connection for faster commands"
 msgstr  ""
 
-#: cmd/incus/image.go:173 cmd/incus/image.go:704
+#: cmd/incus/image.go:173 cmd/incus/image.go:707
 msgid   "Make image public"
 msgstr  ""
 
@@ -4678,7 +4678,7 @@ msgstr  ""
 msgid   "Manage warnings"
 msgstr  ""
 
-#: cmd/incus/remote.go:655
+#: cmd/incus/remote.go:663
 msgid   "Manually trigger the generation of a client certificate"
 msgstr  ""
 
@@ -4842,7 +4842,7 @@ msgstr  ""
 msgid   "Missing storage pool name"
 msgstr  ""
 
-#: cmd/incus/file.go:837
+#: cmd/incus/file.go:843
 msgid   "Missing target directory"
 msgstr  ""
 
@@ -4891,11 +4891,11 @@ msgid   "Mount files from custom storage volumes.\n"
         "If no target path is provided, start an SSH SFTP listener instead."
 msgstr  ""
 
-#: cmd/incus/file.go:986
+#: cmd/incus/file.go:992
 msgid   "Mount files from instances"
 msgstr  ""
 
-#: cmd/incus/file.go:987
+#: cmd/incus/file.go:993
 msgid   "Mount files from instances.\n"
         "If no target path is provided, start an SSH SFTP listener instead."
 msgstr  ""
@@ -4940,7 +4940,7 @@ msgstr  ""
 msgid   "Multiple rules match. Use --force to remove them all"
 msgstr  ""
 
-#: cmd/incus/image.go:729
+#: cmd/incus/image.go:732
 msgid   "Must run as root to import from directory"
 msgstr  ""
 
@@ -4948,7 +4948,7 @@ msgstr  ""
 msgid   "Must supply instance name for: "
 msgstr  ""
 
-#: cmd/incus/cluster.go:195 cmd/incus/cluster.go:1254 cmd/incus/cluster_group.go:495 cmd/incus/config_trust.go:448 cmd/incus/config_trust.go:652 cmd/incus/list.go:518 cmd/incus/network.go:1157 cmd/incus/network_acl.go:178 cmd/incus/network_integration.go:457 cmd/incus/network_peer.go:137 cmd/incus/network_zone.go:143 cmd/incus/network_zone.go:950 cmd/incus/profile.go:783 cmd/incus/project.go:573 cmd/incus/project.go:724 cmd/incus/remote.go:974 cmd/incus/snapshot.go:371 cmd/incus/storage.go:732 cmd/incus/storage_bucket.go:540 cmd/incus/storage_bucket.go:984 cmd/incus/storage_volume.go:1732 cmd/incus/storage_volume.go:3785
+#: cmd/incus/cluster.go:195 cmd/incus/cluster.go:1254 cmd/incus/cluster_group.go:495 cmd/incus/config_trust.go:448 cmd/incus/config_trust.go:652 cmd/incus/list.go:518 cmd/incus/network.go:1157 cmd/incus/network_acl.go:178 cmd/incus/network_integration.go:457 cmd/incus/network_peer.go:137 cmd/incus/network_zone.go:143 cmd/incus/network_zone.go:950 cmd/incus/profile.go:783 cmd/incus/project.go:573 cmd/incus/project.go:724 cmd/incus/remote.go:982 cmd/incus/snapshot.go:371 cmd/incus/storage.go:732 cmd/incus/storage_bucket.go:540 cmd/incus/storage_bucket.go:984 cmd/incus/storage_volume.go:1732 cmd/incus/storage_volume.go:3785
 msgid   "NAME"
 msgstr  ""
 
@@ -4977,7 +4977,7 @@ msgstr  ""
 msgid   "NICs:"
 msgstr  ""
 
-#: cmd/incus/network.go:1206 cmd/incus/operation.go:214 cmd/incus/project.go:611 cmd/incus/project.go:620 cmd/incus/project.go:629 cmd/incus/project.go:638 cmd/incus/project.go:647 cmd/incus/project.go:656 cmd/incus/remote.go:1038 cmd/incus/remote.go:1047 cmd/incus/remote.go:1056
+#: cmd/incus/network.go:1206 cmd/incus/operation.go:214 cmd/incus/project.go:611 cmd/incus/project.go:620 cmd/incus/project.go:629 cmd/incus/project.go:638 cmd/incus/project.go:647 cmd/incus/project.go:656 cmd/incus/remote.go:1046 cmd/incus/remote.go:1055 cmd/incus/remote.go:1064
 msgid   "NO"
 msgstr  ""
 
@@ -5206,7 +5206,7 @@ msgstr  ""
 msgid   "New alias to define at target"
 msgstr  ""
 
-#: cmd/incus/image.go:176 cmd/incus/image.go:706
+#: cmd/incus/image.go:176 cmd/incus/image.go:709
 msgid   "New aliases to add to the image"
 msgstr  ""
 
@@ -5311,11 +5311,11 @@ msgstr  ""
 msgid   "Only \"custom\" volumes can be snapshotted"
 msgstr  ""
 
-#: cmd/incus/remote.go:364
+#: cmd/incus/remote.go:372
 msgid   "Only https URLs are supported for simplestreams"
 msgstr  ""
 
-#: cmd/incus/image.go:807
+#: cmd/incus/image.go:810
 msgid   "Only https:// is supported for remote image import"
 msgstr  ""
 
@@ -5394,7 +5394,7 @@ msgstr  ""
 msgid   "PROFILES"
 msgstr  ""
 
-#: cmd/incus/image.go:1163 cmd/incus/list.go:512 cmd/incus/network.go:1156 cmd/incus/network_acl.go:184 cmd/incus/network_zone.go:142 cmd/incus/profile.go:784 cmd/incus/storage_bucket.go:539 cmd/incus/storage_volume.go:1751 cmd/incus/top.go:80 cmd/incus/warning.go:223
+#: cmd/incus/image.go:1166 cmd/incus/list.go:512 cmd/incus/network.go:1156 cmd/incus/network_acl.go:184 cmd/incus/network_zone.go:142 cmd/incus/profile.go:784 cmd/incus/storage_bucket.go:539 cmd/incus/storage_volume.go:1751 cmd/incus/top.go:80 cmd/incus/warning.go:223
 msgid   "PROJECT"
 msgstr  ""
 
@@ -5402,11 +5402,11 @@ msgstr  ""
 msgid   "PROJECTS"
 msgstr  ""
 
-#: cmd/incus/remote.go:976
+#: cmd/incus/remote.go:984
 msgid   "PROTOCOL"
 msgstr  ""
 
-#: cmd/incus/image.go:1168 cmd/incus/remote.go:978
+#: cmd/incus/image.go:1171 cmd/incus/remote.go:986
 msgid   "PUBLIC"
 msgstr  ""
 
@@ -5422,12 +5422,12 @@ msgstr  ""
 msgid   "Partitions:"
 msgstr  ""
 
-#: cmd/incus/main.go:438 cmd/incus/remote.go:790
+#: cmd/incus/main.go:441 cmd/incus/remote.go:798
 #, c-format
 msgid   "Password for %s: "
 msgstr  ""
 
-#: cmd/incus/utils.go:615
+#: cmd/incus/utils.go:616
 #, c-format
 msgid   "Password rejected for %q"
 msgstr  ""
@@ -5465,7 +5465,7 @@ msgstr  ""
 msgid   "Please provide join token:"
 msgstr  ""
 
-#: cmd/incus/remote.go:495
+#: cmd/incus/remote.go:503
 msgid   "Please type 'y', 'n' or the fingerprint:"
 msgstr  ""
 
@@ -5515,7 +5515,7 @@ msgstr  ""
 msgid   "Press CTRL-C to exit"
 msgstr  ""
 
-#: cmd/incus/utils.go:539
+#: cmd/incus/utils.go:540
 msgid   "Press ctrl+c to finish"
 msgstr  ""
 
@@ -5531,7 +5531,7 @@ msgstr  ""
 msgid   "Print help"
 msgstr  ""
 
-#: cmd/incus/remote.go:722
+#: cmd/incus/remote.go:730
 msgid   "Print or retrieve the client certificate used by this Incus client"
 msgstr  ""
 
@@ -5624,11 +5624,11 @@ msgstr  ""
 msgid   "Profiles %s applied to %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1082
+#: cmd/incus/image.go:1085
 msgid   "Profiles:"
 msgstr  ""
 
-#: cmd/incus/image.go:1080
+#: cmd/incus/image.go:1083
 msgid   "Profiles: "
 msgstr  ""
 
@@ -5655,15 +5655,15 @@ msgstr  ""
 msgid   "Project to use for the remote"
 msgstr  ""
 
-#: cmd/incus/image.go:1055
+#: cmd/incus/image.go:1058
 msgid   "Properties:"
 msgstr  ""
 
-#: cmd/incus/image.go:1667
+#: cmd/incus/image.go:1670
 msgid   "Property not found"
 msgstr  ""
 
-#: cmd/incus/image.go:1075
+#: cmd/incus/image.go:1078
 #, c-format
 msgid   "Protocol: %s"
 msgstr  ""
@@ -5681,7 +5681,7 @@ msgstr  ""
 msgid   "Public image server"
 msgstr  ""
 
-#: cmd/incus/image.go:1034
+#: cmd/incus/image.go:1037
 #, c-format
 msgid   "Public: %s"
 msgstr  ""
@@ -5703,7 +5703,7 @@ msgstr  ""
 msgid   "Pull files from instances"
 msgstr  ""
 
-#: cmd/incus/file.go:637 cmd/incus/storage_volume.go:3050 cmd/incus/utils_sftp.go:228
+#: cmd/incus/file.go:643 cmd/incus/storage_volume.go:3050 cmd/incus/utils_sftp.go:261
 #, c-format
 msgid   "Pulling %s from %s: %%s"
 msgstr  ""
@@ -5712,11 +5712,11 @@ msgstr  ""
 msgid   "Push files into custom volumes"
 msgstr  ""
 
-#: cmd/incus/file.go:698 cmd/incus/file.go:699
+#: cmd/incus/file.go:704 cmd/incus/file.go:705
 msgid   "Push files into instances"
 msgstr  ""
 
-#: cmd/incus/file.go:943 cmd/incus/storage_volume.go:3333 cmd/incus/utils_sftp.go:355
+#: cmd/incus/file.go:949 cmd/incus/storage_volume.go:3333 cmd/incus/utils_sftp.go:388
 #, c-format
 msgid   "Pushing %s to %s: %%s"
 msgstr  ""
@@ -5725,7 +5725,7 @@ msgstr  ""
 msgid   "Query path must start with /"
 msgstr  ""
 
-#: cmd/incus/image.go:528 cmd/incus/image.go:965 cmd/incus/image.go:1552
+#: cmd/incus/image.go:528 cmd/incus/image.go:968 cmd/incus/image.go:1555
 msgid   "Query virtual machine images"
 msgstr  ""
 
@@ -5774,7 +5774,7 @@ msgid   "Recover missing instances and volumes from existing and unknown storage
         "  pools but are not in the database. It will then offer to recreate these database records."
 msgstr  ""
 
-#: cmd/incus/file.go:469 cmd/incus/file.go:708 cmd/incus/storage_volume.go:2904 cmd/incus/storage_volume.go:3122
+#: cmd/incus/file.go:469 cmd/incus/file.go:714 cmd/incus/storage_volume.go:2904 cmd/incus/storage_volume.go:3122
 msgid   "Recursively transfer files"
 msgstr  ""
 
@@ -5782,7 +5782,7 @@ msgstr  ""
 msgid   "Refresh and update the existing storage volume copies"
 msgstr  ""
 
-#: cmd/incus/image.go:1462 cmd/incus/image.go:1463
+#: cmd/incus/image.go:1465 cmd/incus/image.go:1466
 msgid   "Refresh images"
 msgstr  ""
 
@@ -5791,37 +5791,37 @@ msgstr  ""
 msgid   "Refreshing instance: %s"
 msgstr  ""
 
-#: cmd/incus/image.go:1496
+#: cmd/incus/image.go:1499
 #, c-format
 msgid   "Refreshing the image: %s"
 msgstr  ""
 
-#: cmd/incus/remote.go:1150
+#: cmd/incus/remote.go:1158
 #, c-format
 msgid   "Remote %s already exists"
 msgstr  ""
 
-#: cmd/incus/project.go:1057 cmd/incus/remote.go:1141 cmd/incus/remote.go:1222 cmd/incus/remote.go:1287 cmd/incus/remote.go:1335
+#: cmd/incus/project.go:1057 cmd/incus/remote.go:1149 cmd/incus/remote.go:1230 cmd/incus/remote.go:1295 cmd/incus/remote.go:1343
 #, c-format
 msgid   "Remote %s doesn't exist"
 msgstr  ""
 
-#: cmd/incus/remote.go:333
+#: cmd/incus/remote.go:341
 #, c-format
 msgid   "Remote %s exists as <%s>"
 msgstr  ""
 
-#: cmd/incus/remote.go:1230
+#: cmd/incus/remote.go:1238
 #, c-format
 msgid   "Remote %s is global and cannot be removed"
 msgstr  ""
 
-#: cmd/incus/remote.go:1145 cmd/incus/remote.go:1226 cmd/incus/remote.go:1339
+#: cmd/incus/remote.go:1153 cmd/incus/remote.go:1234 cmd/incus/remote.go:1347
 #, c-format
 msgid   "Remote %s is static and cannot be modified"
 msgstr  ""
 
-#: cmd/incus/remote.go:327
+#: cmd/incus/remote.go:335
 msgid   "Remote names may not contain colons"
 msgstr  ""
 
@@ -5900,7 +5900,7 @@ msgstr  ""
 msgid   "Remove profiles from instances"
 msgstr  ""
 
-#: cmd/incus/remote.go:1192 cmd/incus/remote.go:1193
+#: cmd/incus/remote.go:1200 cmd/incus/remote.go:1201
 msgid   "Remove remotes"
 msgstr  ""
 
@@ -5965,7 +5965,7 @@ msgstr  ""
 msgid   "Rename projects"
 msgstr  ""
 
-#: cmd/incus/remote.go:1111 cmd/incus/remote.go:1112
+#: cmd/incus/remote.go:1119 cmd/incus/remote.go:1120
 msgid   "Rename remotes"
 msgstr  ""
 
@@ -6090,7 +6090,7 @@ msgstr  ""
 msgid   "SEVERITY"
 msgstr  ""
 
-#: cmd/incus/image.go:1169
+#: cmd/incus/image.go:1172
 msgid   "SIZE"
 msgstr  ""
 
@@ -6111,17 +6111,17 @@ msgstr  ""
 msgid   "SR-IOV information:"
 msgstr  ""
 
-#: cmd/incus/utils.go:641
+#: cmd/incus/utils.go:642
 #, c-format
 msgid   "SSH SFTP listening on %v"
 msgstr  ""
 
-#: cmd/incus/utils.go:658
+#: cmd/incus/utils.go:659
 #, c-format
 msgid   "SSH client connected %q"
 msgstr  ""
 
-#: cmd/incus/utils.go:659
+#: cmd/incus/utils.go:660
 #, c-format
 msgid   "SSH client disconnected %q"
 msgstr  ""
@@ -6138,7 +6138,7 @@ msgstr  ""
 msgid   "STATEFUL"
 msgstr  ""
 
-#: cmd/incus/remote.go:979
+#: cmd/incus/remote.go:987
 msgid   "STATIC"
 msgstr  ""
 
@@ -6206,11 +6206,11 @@ msgstr  ""
 msgid   "Server authentication type (tls or oidc)"
 msgstr  ""
 
-#: cmd/incus/remote.go:493
+#: cmd/incus/remote.go:501
 msgid   "Server certificate NACKed by user"
 msgstr  ""
 
-#: cmd/incus/remote.go:623
+#: cmd/incus/remote.go:631
 msgid   "Server doesn't trust us after authentication"
 msgstr  ""
 
@@ -6227,7 +6227,7 @@ msgstr  ""
 msgid   "Server version: %s\n"
 msgstr  ""
 
-#: cmd/incus/image.go:1074
+#: cmd/incus/image.go:1077
 #, c-format
 msgid   "Server: %s"
 msgstr  ""
@@ -6236,7 +6236,7 @@ msgstr  ""
 msgid   "Set a cluster member's configuration keys"
 msgstr  ""
 
-#: cmd/incus/file.go:999 cmd/incus/storage_volume.go:2712
+#: cmd/incus/file.go:1005 cmd/incus/storage_volume.go:2712
 msgid   "Set authentication user when using SSH SFTP listener"
 msgstr  ""
 
@@ -6258,7 +6258,7 @@ msgid   "Set device configuration keys\n"
         "    incus profile device set [<remote>:]<profile> <device> <key> <value>"
 msgstr  ""
 
-#: cmd/incus/image.go:1684 cmd/incus/image.go:1685
+#: cmd/incus/image.go:1687 cmd/incus/image.go:1688
 msgid   "Set image properties"
 msgstr  ""
 
@@ -6412,7 +6412,7 @@ msgid   "Set storage volume configuration keys\n"
         "Supported values for type are \"custom\", \"container\" and \"virtual-machine\"."
 msgstr  ""
 
-#: cmd/incus/remote.go:1305 cmd/incus/remote.go:1306
+#: cmd/incus/remote.go:1313 cmd/incus/remote.go:1314
 msgid   "Set the URL for the remote"
 msgstr  ""
 
@@ -6420,7 +6420,7 @@ msgstr  ""
 msgid   "Set the file's gid on create"
 msgstr  ""
 
-#: cmd/incus/file.go:711 cmd/incus/storage_volume.go:3125
+#: cmd/incus/file.go:717 cmd/incus/storage_volume.go:3125
 msgid   "Set the file's gid on push"
 msgstr  ""
 
@@ -6428,7 +6428,7 @@ msgstr  ""
 msgid   "Set the file's perms on create"
 msgstr  ""
 
-#: cmd/incus/file.go:712 cmd/incus/storage_volume.go:3126
+#: cmd/incus/file.go:718 cmd/incus/storage_volume.go:3126
 msgid   "Set the file's perms on push"
 msgstr  ""
 
@@ -6436,7 +6436,7 @@ msgstr  ""
 msgid   "Set the file's uid on create"
 msgstr  ""
 
-#: cmd/incus/file.go:710 cmd/incus/storage_volume.go:3124
+#: cmd/incus/file.go:716 cmd/incus/storage_volume.go:3124
 msgid   "Set the file's uid on push"
 msgstr  ""
 
@@ -6500,7 +6500,7 @@ msgstr  ""
 msgid   "Set the key as an instance property"
 msgstr  ""
 
-#: cmd/incus/file.go:997 cmd/incus/storage_volume.go:2710
+#: cmd/incus/file.go:1003 cmd/incus/storage_volume.go:2710
 msgid   "Setup SSH SFTP listener on address:port instead of mounting"
 msgstr  ""
 
@@ -6544,7 +6544,7 @@ msgstr  ""
 msgid   "Show full device configuration"
 msgstr  ""
 
-#: cmd/incus/image.go:1548 cmd/incus/image.go:1549
+#: cmd/incus/image.go:1551 cmd/incus/image.go:1552
 msgid   "Show image properties"
 msgstr  ""
 
@@ -6668,7 +6668,7 @@ msgstr  ""
 msgid   "Show the current project"
 msgstr  ""
 
-#: cmd/incus/remote.go:701 cmd/incus/remote.go:702
+#: cmd/incus/remote.go:709 cmd/incus/remote.go:710
 msgid   "Show the default remote"
 msgstr  ""
 
@@ -6704,7 +6704,7 @@ msgstr  ""
 msgid   "Show useful information about a cluster member"
 msgstr  ""
 
-#: cmd/incus/image.go:961 cmd/incus/image.go:962
+#: cmd/incus/image.go:964 cmd/incus/image.go:965
 msgid   "Show useful information about images"
 msgstr  ""
 
@@ -6720,7 +6720,7 @@ msgstr  ""
 msgid   "Size in GiB of the new loop device"
 msgstr  ""
 
-#: cmd/incus/image.go:1031
+#: cmd/incus/image.go:1034
 #, c-format
 msgid   "Size: %.2fMiB"
 msgstr  ""
@@ -6764,7 +6764,7 @@ msgstr  ""
 msgid   "Source of the storage pool (block device, volume group, dataset, path, ... as applicable):"
 msgstr  ""
 
-#: cmd/incus/image.go:1073
+#: cmd/incus/image.go:1076
 msgid   "Source:"
 msgstr  ""
 
@@ -6939,7 +6939,7 @@ msgstr  ""
 msgid   "Switch the current project"
 msgstr  ""
 
-#: cmd/incus/remote.go:1257 cmd/incus/remote.go:1258
+#: cmd/incus/remote.go:1265 cmd/incus/remote.go:1266
 msgid   "Switch the default remote"
 msgstr  ""
 
@@ -6963,7 +6963,7 @@ msgstr  ""
 msgid   "TOKEN"
 msgstr  ""
 
-#: cmd/incus/config_trust.go:449 cmd/incus/image.go:1170 cmd/incus/image_alias.go:259 cmd/incus/list.go:524 cmd/incus/network.go:1158 cmd/incus/network.go:1372 cmd/incus/network_allocations.go:79 cmd/incus/network_integration.go:459 cmd/incus/network_peer.go:140 cmd/incus/operation.go:165 cmd/incus/storage_volume.go:1731 cmd/incus/warning.go:226
+#: cmd/incus/config_trust.go:449 cmd/incus/image.go:1173 cmd/incus/image_alias.go:259 cmd/incus/list.go:524 cmd/incus/network.go:1158 cmd/incus/network.go:1372 cmd/incus/network_allocations.go:79 cmd/incus/network_integration.go:459 cmd/incus/network_peer.go:140 cmd/incus/operation.go:165 cmd/incus/storage_volume.go:1731 cmd/incus/warning.go:226
 msgid   "TYPE"
 msgstr  ""
 
@@ -6980,11 +6980,11 @@ msgstr  ""
 msgid   "Target path %q already exists"
 msgstr  ""
 
-#: cmd/incus/file.go:1051 cmd/incus/storage_volume.go:2772
+#: cmd/incus/file.go:1057 cmd/incus/storage_volume.go:2772
 msgid   "Target path and --listen flag cannot be used together"
 msgstr  ""
 
-#: cmd/incus/file.go:1045 cmd/incus/storage_volume.go:2766
+#: cmd/incus/file.go:1051 cmd/incus/storage_volume.go:2766
 msgid   "Target path must be a directory"
 msgstr  ""
 
@@ -7076,12 +7076,12 @@ msgstr  ""
 msgid   "The key %q does not exist on cluster member %q"
 msgstr  ""
 
-#: cmd/incus/utils.go:445
+#: cmd/incus/utils.go:446
 #, c-format
 msgid   "The local image '%q' couldn't be found, trying '%q:%q' instead."
 msgstr  ""
 
-#: cmd/incus/utils.go:441
+#: cmd/incus/utils.go:442
 #, c-format
 msgid   "The local image '%q' couldn't be found, trying '%q:' instead."
 msgstr  ""
@@ -7236,7 +7236,7 @@ msgstr  ""
 msgid   "There is no \"image name\".  Did you want an alias?"
 msgstr  ""
 
-#: cmd/incus/main.go:361
+#: cmd/incus/main.go:364
 msgid   "This client hasn't been configured to use a remote server yet.\n"
         "As your platform can't run native Linux instances, you must connect to a remote server.\n"
         "\n"
@@ -7267,7 +7267,7 @@ msgstr  ""
 msgid   "Time to wait for the instance to shutdown cleanly"
 msgstr  ""
 
-#: cmd/incus/image.go:1035
+#: cmd/incus/image.go:1038
 msgid   "Timestamps:"
 msgstr  ""
 
@@ -7283,7 +7283,7 @@ msgstr  ""
 msgid   "To detach from the console, press: <ctrl>+a q"
 msgstr  ""
 
-#: cmd/incus/main.go:485
+#: cmd/incus/main.go:488
 #, c-format
 msgid   "To start your first container, try: incus launch images:%s\n"
         "Or for a virtual machine: incus launch images:%s --vm"
@@ -7328,7 +7328,7 @@ msgstr  ""
 msgid   "Transfer mode. One of pull, push or relay."
 msgstr  ""
 
-#: cmd/incus/image.go:829
+#: cmd/incus/image.go:832
 #, c-format
 msgid   "Transferring image: %s"
 msgstr  ""
@@ -7342,7 +7342,7 @@ msgstr  ""
 msgid   "Transmit policy"
 msgstr  ""
 
-#: cmd/incus/remote.go:595
+#: cmd/incus/remote.go:603
 #, c-format
 msgid   "Trust token for %s: "
 msgstr  ""
@@ -7368,7 +7368,7 @@ msgstr  ""
 msgid   "Type of peer (local or remote)"
 msgstr  ""
 
-#: cmd/incus/image.go:1033 cmd/incus/info.go:303 cmd/incus/info.go:448 cmd/incus/info.go:459 cmd/incus/info.go:671 cmd/incus/network.go:1005 cmd/incus/storage_volume.go:1467
+#: cmd/incus/image.go:1036 cmd/incus/info.go:303 cmd/incus/info.go:448 cmd/incus/info.go:459 cmd/incus/info.go:671 cmd/incus/network.go:1005 cmd/incus/storage_volume.go:1467
 #, c-format
 msgid   "Type: %s"
 msgstr  ""
@@ -7382,11 +7382,11 @@ msgstr  ""
 msgid   "UNLIMITED"
 msgstr  ""
 
-#: cmd/incus/image.go:1171
+#: cmd/incus/image.go:1174
 msgid   "UPLOAD DATE"
 msgstr  ""
 
-#: cmd/incus/cluster.go:196 cmd/incus/remote.go:123 cmd/incus/remote.go:975
+#: cmd/incus/cluster.go:196 cmd/incus/remote.go:123 cmd/incus/remote.go:983
 msgid   "URL"
 msgstr  ""
 
@@ -7424,7 +7424,7 @@ msgstr  ""
 msgid   "Unable to create a temporary file: %v"
 msgstr  ""
 
-#: cmd/incus/remote.go:249 cmd/incus/remote.go:283
+#: cmd/incus/remote.go:254 cmd/incus/remote.go:286
 msgid   "Unavailable remote server"
 msgstr  ""
 
@@ -7433,12 +7433,12 @@ msgstr  ""
 msgid   "Unknown certificate type %q"
 msgstr  ""
 
-#: cmd/incus/utils.go:681
+#: cmd/incus/utils.go:682
 #, c-format
 msgid   "Unknown channel type for client %q: %s"
 msgstr  ""
 
-#: cmd/incus/cluster.go:217 cmd/incus/cluster.go:1270 cmd/incus/cluster_group.go:511 cmd/incus/config_trust.go:470 cmd/incus/config_trust.go:668 cmd/incus/image.go:1186 cmd/incus/image_alias.go:275 cmd/incus/list.go:580 cmd/incus/network.go:1183 cmd/incus/network.go:1390 cmd/incus/network_allocations.go:95 cmd/incus/network_forward.go:162 cmd/incus/network_integration.go:474 cmd/incus/network_load_balancer.go:169 cmd/incus/network_peer.go:155 cmd/incus/network_zone.go:163 cmd/incus/operation.go:187 cmd/incus/profile.go:807 cmd/incus/project.go:596 cmd/incus/remote.go:994 cmd/incus/snapshot.go:388 cmd/incus/storage.go:752 cmd/incus/storage_bucket.go:564 cmd/incus/storage_bucket.go:1000 cmd/incus/storage_volume.go:1767 cmd/incus/storage_volume.go:3801 cmd/incus/top.go:99 cmd/incus/warning.go:252
+#: cmd/incus/cluster.go:217 cmd/incus/cluster.go:1270 cmd/incus/cluster_group.go:511 cmd/incus/config_trust.go:470 cmd/incus/config_trust.go:668 cmd/incus/image.go:1189 cmd/incus/image_alias.go:275 cmd/incus/list.go:580 cmd/incus/network.go:1183 cmd/incus/network.go:1390 cmd/incus/network_allocations.go:95 cmd/incus/network_forward.go:162 cmd/incus/network_integration.go:474 cmd/incus/network_load_balancer.go:169 cmd/incus/network_peer.go:155 cmd/incus/network_zone.go:163 cmd/incus/operation.go:187 cmd/incus/profile.go:807 cmd/incus/project.go:596 cmd/incus/remote.go:1002 cmd/incus/snapshot.go:388 cmd/incus/storage.go:752 cmd/incus/storage_bucket.go:564 cmd/incus/storage_bucket.go:1000 cmd/incus/storage_volume.go:1767 cmd/incus/storage_volume.go:3801 cmd/incus/top.go:99 cmd/incus/warning.go:252
 #, c-format
 msgid   "Unknown column shorthand char '%c' in '%s'"
 msgstr  ""
@@ -7448,7 +7448,7 @@ msgstr  ""
 msgid   "Unknown console type %q"
 msgstr  ""
 
-#: cmd/incus/utils_sftp.go:289
+#: cmd/incus/utils_sftp.go:322
 #, c-format
 msgid   "Unknown file type '%s'"
 msgstr  ""
@@ -7475,7 +7475,7 @@ msgstr  ""
 msgid   "Unset device configuration keys"
 msgstr  ""
 
-#: cmd/incus/image.go:1750 cmd/incus/image.go:1751
+#: cmd/incus/image.go:1753 cmd/incus/image.go:1754
 msgid   "Unset image properties"
 msgstr  ""
 
@@ -7640,7 +7640,7 @@ msgstr  ""
 msgid   "Updated interval to %v"
 msgstr  ""
 
-#: cmd/incus/image.go:1041
+#: cmd/incus/image.go:1044
 #, c-format
 msgid   "Uploaded: %s"
 msgstr  ""
@@ -7901,7 +7901,7 @@ msgstr  ""
 msgid   "Would you like to use clustering?"
 msgstr  ""
 
-#: cmd/incus/network.go:1203 cmd/incus/operation.go:217 cmd/incus/project.go:613 cmd/incus/project.go:622 cmd/incus/project.go:631 cmd/incus/project.go:640 cmd/incus/project.go:649 cmd/incus/project.go:658 cmd/incus/remote.go:1040 cmd/incus/remote.go:1049 cmd/incus/remote.go:1058
+#: cmd/incus/network.go:1203 cmd/incus/operation.go:217 cmd/incus/project.go:613 cmd/incus/project.go:622 cmd/incus/project.go:631 cmd/incus/project.go:640 cmd/incus/project.go:649 cmd/incus/project.go:658 cmd/incus/remote.go:1048 cmd/incus/remote.go:1057 cmd/incus/remote.go:1066
 msgid   "YES"
 msgstr  ""
 
@@ -7957,7 +7957,7 @@ msgstr  ""
 msgid   "condition"
 msgstr  ""
 
-#: cmd/incus/project.go:726 cmd/incus/remote.go:1009
+#: cmd/incus/project.go:726 cmd/incus/remote.go:1017
 msgid   "current"
 msgstr  ""
 
@@ -7965,7 +7965,7 @@ msgstr  ""
 msgid   "description"
 msgstr  ""
 
-#: cmd/incus/image.go:1020
+#: cmd/incus/image.go:1023
 msgid   "disabled"
 msgstr  ""
 
@@ -7973,7 +7973,7 @@ msgstr  ""
 msgid   "driver"
 msgstr  ""
 
-#: cmd/incus/image.go:1022
+#: cmd/incus/image.go:1025
 msgid   "enabled"
 msgstr  ""
 
@@ -7982,7 +7982,7 @@ msgstr  ""
 msgid   "error: %v"
 msgstr  ""
 
-#: cmd/incus/image.go:1830
+#: cmd/incus/image.go:1833
 msgid   "generate-metadata <path>"
 msgstr  ""
 
@@ -8099,7 +8099,7 @@ msgid   "incus file create foo/bar\n"
         "   To create a symlink /bar in instance foo whose target is baz."
 msgstr  ""
 
-#: cmd/incus/file.go:990
+#: cmd/incus/file.go:996
 msgid   "incus file mount foo/root fooroot\n"
         "   To mount /root from the instance foo onto the local fooroot directory.\n"
         "\n"
@@ -8115,7 +8115,7 @@ msgid   "incus file pull foo/etc/hosts .\n"
         "   To pull /etc/hosts from the instance and write its output to standard output."
 msgstr  ""
 
-#: cmd/incus/file.go:701
+#: cmd/incus/file.go:707
 msgid   "incus file push /etc/hosts foo/etc/hosts\n"
         "   To push /etc/hosts into the instance \"foo\".\n"
         "\n"
@@ -8494,7 +8494,7 @@ msgstr  ""
 msgid   "info"
 msgstr  ""
 
-#: cmd/incus/remote.go:492
+#: cmd/incus/remote.go:500
 msgid   "n"
 msgstr  ""
 
@@ -8506,11 +8506,11 @@ msgstr  ""
 msgid   "network or integration"
 msgstr  ""
 
-#: cmd/incus/config_trust.go:513 cmd/incus/image.go:1010 cmd/incus/image.go:1015 cmd/incus/image.go:1228
+#: cmd/incus/config_trust.go:513 cmd/incus/image.go:1013 cmd/incus/image.go:1018 cmd/incus/image.go:1231
 msgid   "no"
 msgstr  ""
 
-#: cmd/incus/remote.go:484
+#: cmd/incus/remote.go:492
 msgid   "ok (y/n/[fingerprint])?"
 msgstr  ""
 
@@ -8518,7 +8518,7 @@ msgstr  ""
 msgid   "please use `incus profile`"
 msgstr  ""
 
-#: cmd/incus/image.go:697
+#: cmd/incus/image.go:700
 msgid   "rootfs tarball"
 msgstr  ""
 
@@ -8530,11 +8530,11 @@ msgstr  ""
 msgid   "space used"
 msgstr  ""
 
-#: cmd/incus/utils.go:579
+#: cmd/incus/utils.go:580
 msgid   "sshfs has stopped"
 msgstr  ""
 
-#: cmd/incus/utils.go:538
+#: cmd/incus/utils.go:539
 #, c-format
 msgid   "sshfs mounting %q on %q"
 msgstr  ""
@@ -8555,11 +8555,11 @@ msgstr  ""
 msgid   "used by"
 msgstr  ""
 
-#: cmd/incus/remote.go:494
+#: cmd/incus/remote.go:502
 msgid   "y"
 msgstr  ""
 
-#: cmd/incus/cluster.go:775 cmd/incus/config_trust.go:510 cmd/incus/delete.go:55 cmd/incus/image.go:1012 cmd/incus/image.go:1017 cmd/incus/image.go:1225 cmd/incus/project.go:238 cmd/incus/snapshot.go:286
+#: cmd/incus/cluster.go:775 cmd/incus/config_trust.go:510 cmd/incus/delete.go:55 cmd/incus/image.go:1015 cmd/incus/image.go:1020 cmd/incus/image.go:1228 cmd/incus/project.go:238 cmd/incus/snapshot.go:286
 msgid   "yes"
 msgstr  ""
 
