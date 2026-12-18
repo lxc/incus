@@ -95,6 +95,9 @@ test_filemanip() {
     [ ! -f /tmp/filemanip ]
     incus exec filemanip -- ls /tmp/filemanip
 
+    # /proc must show the instance's namespaces, not the host's
+    [ "$(incus file pull filemanip/proc/sys/kernel/hostname - --project=test)" = "filemanip" ]
+
     # missing files should return 404
     err=$(my_curl -o /dev/null -w "%{http_code}" -X GET "https://${INCUS_ADDR}/1.0/instances/filemanip/files?path=/tmp/foo")
     [ "${err}" -eq "404" ]

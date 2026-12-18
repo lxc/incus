@@ -151,6 +151,26 @@ container_devices_proxy_tcp() {
         false
     fi
 
+    # Check that the PROXY header is sent for any boolean spelling
+    incus config device remove proxyTester proxyDev
+    nsenter -n -U -t "$(incus query /1.0/instances/proxyTester/state | jq .pid)" -- socat tcp4-listen:4321 exec:/bin/cat &
+    NSENTER_PID=$!
+    incus config device add proxyTester proxyDev proxy "listen=tcp:127.0.0.1:$HOST_TCP_PORT" connect=tcp:127.0.0.1:4321 bind=host proxy_protocol=yes
+    sleep 0.5
+
+    ECHO=$( (
+        echo "${MESSAGE}"
+        sleep 0.5
+    ) | socat - tcp4:127.0.0.1:"${HOST_TCP_PORT}")
+    kill "${NSENTER_PID}" 2> /dev/null || true
+    wait "${NSENTER_PID}" 2> /dev/null || true
+
+    if [ "$(echo "${ECHO}" | grep -c "^PROXY TCP4 127.0.0.1 127.0.0.1 [0-9]* ${HOST_TCP_PORT}")" -ne 1 ]; then
+        cat "${INCUS_DIR}/logs/proxyTester/proxy.proxyDev.log"
+        echo "Proxy device did not send the PROXY header"
+        false
+    fi
+
     # Cleanup
     incus delete -f proxyTester
 

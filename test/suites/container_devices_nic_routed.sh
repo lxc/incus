@@ -264,6 +264,10 @@ test_container_devices_nic_routed() {
     incus config device unset "${ctName}" eth0 ipv4.host_table
     incus config device unset "${ctName}" eth0 ipv6.host_table
 
+    # Check that an interface which isn't a VRF is refused.
+    incus config device set "${ctName}" eth0 vrf="${ctName}"
+    ! incus start "${ctName}" || false
+
     # Add VRF
     ip link add test_vrf type vrf table 120
 
@@ -282,8 +286,8 @@ test_container_devices_nic_routed() {
     ip -6 route show vrf test_vrf | grep "2001:db8::1${ipRand}"
 
     # Check no routes in the main table
-    ! ip -4 route show table main | grep "192.0.2.1${ipRand}"
-    ! ip -6 route show table main | grep "2001:db8::1${ipRand}"
+    ! ip -4 route show table main | grep "192.0.2.1${ipRand}" || false
+    ! ip -6 route show table main | grep "2001:db8::1${ipRand}" || false
 
     # Delete test VRF
     ip link delete test_vrf

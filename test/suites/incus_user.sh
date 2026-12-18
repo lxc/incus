@@ -2,6 +2,8 @@ test_incus_user() {
     ensure_import_testimage
     ensure_has_localhost_remote "${INCUS_ADDR}"
 
+    devices_before="$(incus profile device show default)"
+
     incus-user --group nogroup &
     USER_PID="$!"
     while :; do
@@ -49,6 +51,9 @@ test_incus_user() {
 
     sudo -u nobody -Es -- env INCUS_CONF="${USER_TEMPDIR}" "${cmd}" project list --format csv | grep -F user-moved
     [ -f "${INCUS_DIR}/users/${USER_UID}/client.key" ]
+
+    # Initial configuration must not replace existing devices of the default profile.
+    [ "$(incus profile device show default)" = "${devices_before}" ]
 
     kill -9 "${USER_PID}"
 }

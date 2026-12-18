@@ -551,6 +551,10 @@ test_backup_import_with_project() {
     # Specify pool explicitly
     incus import "${INCUS_DIR}/c3.tar.gz" -s pool_2
 
+    # Importing over an existing instance fails and leaves it runnable
+    ! incus import "${INCUS_DIR}/c3.tar.gz" -s "${default_pool}" || false
+    incus start c3
+
     incus rm -f c3
 
     # Import from stdin

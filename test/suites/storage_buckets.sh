@@ -110,6 +110,11 @@ test_storage_buckets() {
     ! incus storage bucket create "${poolName}" fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo || false
     ! incus storage bucket create "${poolName}" "foo bar" || false
 
+    # Check that a bucket cannot take over an existing radosgw user.
+    if [ "$incus_backend" = "ceph" ]; then
+        ! incus storage bucket create "${poolName}" incus-admin || false
+    fi
+
     # Create bucket.
     initCreds=$(incus storage bucket create "${poolName}" "${bucketPrefix}.foo" user.foo=comment --description "Test description")
     initAccessKey=$(echo "${initCreds}" | awk '{ if ($2 == "access" && $3 == "key:") {print $4}}')

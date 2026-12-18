@@ -59,6 +59,10 @@ test_network_zone() {
         dns.zone.reverse.ipv4=2.0.192.in-addr.arpa \
         dns.zone.reverse.ipv6=0.1.0.1.2.4.2.4.2.4.2.4.2.4.d.f.ip6.arpa
 
+    # Check that a zone used by a network in another project can't be deleted.
+    ! incus network zone delete incus-foo.example.net --project foo || false
+    incus network zone show incus-foo.example.net --project foo | grep -q -F "/1.0/networks/${netName}"
+
     # Check that associating a network to multiple forward zones from the same project isn't allowed.
     incus network zone create incus2.example.net
     ! incus network set "${netName}" dns.zone.forward "incus.example.net, incus2.example.net" || false

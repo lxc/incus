@@ -254,6 +254,13 @@ test_remote_url_with_token() {
     [ "$(curl -k -s --key "${TEST_DIR}/token-client2.key" --cert "${TEST_DIR}/token-client2.crt" "https://${INCUS_ADDR}/1.0/instances" | jq '.status_code')" -eq 200 ]
     [ "$(curl -k -s -X POST -d "{\"trust_token\":\"${token}\",\"certificate\":\"${cert}\"}" "https://${INCUS_ADDR}/1.0/certificates" | jq '.error_code')" -eq 403 ]
 
+    # A restricted token doesn't accept a CA certificate in the request body (openssl makes self-signed certificates CA certificates)
+    incus config trust add -q --projects foo --restricted bar
+    token="$(incus config trust list-tokens -f csv -c t)"
+    gen_cert_and_key "${TEST_DIR}/token-client3.key" "${TEST_DIR}/token-client3.crt" "incus.local"
+    cert="$(sed ':a;N;$!ba;s/\n/\\n/g' "${TEST_DIR}/token-client3.crt")"
+    [ "$(curl -k -s -X POST -d "{\"trust_token\":\"${token}\",\"certificate\":\"${cert}\"}" "https://${INCUS_ADDR}/1.0/certificates" | jq '.error_code')" -eq 403 ]
+
     incus config trust list -cf -fcsv | while read -r line; do
         incus config trust remove "${line}"
     done

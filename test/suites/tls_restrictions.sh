@@ -39,6 +39,11 @@ test_tls_restrictions() {
 
     ! incus_remote project create localhost:blah1 || false
 
+    # Host interfaces are only visible through a project the certificate can access
+    incus_remote query "localhost:/1.0/networks/lo/state?project=blah" | grep -F 127.0.0.1
+    ! incus_remote query "localhost:/1.0/networks/lo/state?project=default" || false
+    [ "$(incus_remote query "localhost:/1.0/networks?project=default")" = "[]" ]
+
     # Confirm inability to change certificate type
     ! incus query "/1.0/certificates/${FINGERPRINT}" -X PATCH -d '{"type": "server"}' || false
 
@@ -58,6 +63,13 @@ test_tls_restrictions() {
     curl -k -s --cert "${INCUS_CONF}/leaf.crt" --key "${INCUS_CONF}/leaf.key" -X PATCH -d '{"restricted": false}' "https://${INCUS_ADDR}/1.0/certificates/${CA_FINGERPRINT}" | grep -F '"error_code":403'
     curl -k -s --cert "${INCUS_CONF}/leaf.crt" --key "${INCUS_CONF}/leaf.key" -X PATCH -d "{\"certificate\":\"$(sed ':a;N;$!ba;s/\n/\\n/g' "${INCUS_CONF}/leaf.crt")\"}" "https://${INCUS_ADDR}/1.0/certificates/${CA_FINGERPRINT}" | grep -F '"error_code":403'
     curl -k -s --cert "${INCUS_CONF}/leaf.crt" --key "${INCUS_CONF}/leaf.key" -X DELETE "https://${INCUS_ADDR}/1.0/certificates/${CA_FINGERPRINT}" | grep -F '"error_code":403'
+
+    # The issued certificate cannot renew its own restricted entry to fall back on the CA entry.
+    incus config trust add-certificate "${INCUS_CONF}/leaf.crt" --name leaf.local --restricted
+    LEAF_FINGERPRINT="$(cert_fingerprint "${INCUS_CONF}/leaf.crt")"
+    curl -k -s --cert "${INCUS_CONF}/leaf.crt" --key "${INCUS_CONF}/leaf.key" -X PATCH -d "{\"certificate\":\"$(sed ':a;N;$!ba;s/\n/\\n/g' "${INCUS_CONF}/metrics.crt")\"}" "https://${INCUS_ADDR}/1.0/certificates/${LEAF_FINGERPRINT}" | grep -F '"error_code":403'
+    curl -k -s --cert "${INCUS_CONF}/leaf.crt" --key "${INCUS_CONF}/leaf.key" "https://${INCUS_ADDR}/1.0" | grep -F "\"auth_user_name\":\"${LEAF_FINGERPRINT}\""
+    incus config trust remove "${LEAF_FINGERPRINT}"
 
     incus config trust remove "${CA_FINGERPRINT}"
     curl -k -s --cert "${INCUS_CONF}/leaf.crt" --key "${INCUS_CONF}/leaf.key" "https://${INCUS_ADDR}/1.0/projects" | grep -F '"error_code":403'
@@ -139,6 +151,11 @@ test_certificate_edit() {
     ! incus_remote config trust show "${FINGERPRINT}" | sed -e ':a;N;$!ba;s/projects:\n  - blah/projects: \[\]/' | incus_remote config trust edit localhost:"${FINGERPRINT}" || false
 
     curl -k -s --cert "${INCUS_CONF}/client.crt" --key "${INCUS_CONF}/client.key" -X PATCH -d "{\"projects\": []}" "https://${INCUS_ADDR}/1.0/certificates/${FINGERPRINT}" | grep -F '"error_code":403'
+
+    # Switching to a CA certificate should fail as a non-admin (openssl makes self-signed certificates CA certificates).
+    gen_cert_and_key "${INCUS_CONF}/client-ca.key" "${INCUS_CONF}/client-ca.crt" "ca.local"
+    curl -k -s --cert "${INCUS_CONF}/client.crt" --key "${INCUS_CONF}/client.key" -X PATCH -d "{\"certificate\":\"$(sed ':a;N;$!ba;s/\n/\\n/g' "${INCUS_CONF}/client-ca.crt")\"}" "https://${INCUS_ADDR}/1.0/certificates/${FINGERPRINT}" | grep -F '"error_code":403'
+    rm -f "${INCUS_CONF}/client-ca.key" "${INCUS_CONF}/client-ca.crt"
 
     # Cleanup
     incus config trust show "${FINGERPRINT}" | sed -e "s/restricted: true/restricted: false/" | incus config trust edit "${FINGERPRINT}"

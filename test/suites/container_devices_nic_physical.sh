@@ -218,6 +218,14 @@ test_container_devices_nic_physical() {
 
     incus config device remove "${ctName}" eth1
 
+    # Check that a detached NIC leaves the parent interface alone.
+    ip link set "${ctName}" up
+    incus config device add "${ctName}" eth1 nic network="${networkName}" attached=false
+    incus restart -f "${ctName}"
+    ip link show up dev "${ctName}" | grep -wF "${ctName}"
+    incus config device remove "${ctName}" eth1
+    ip link show up dev "${ctName}" | grep -wF "${ctName}"
+
     # Test attached and connected keys.
     incus config device add "${ctName}" eth0 nic nictype=p2p name=eth0
     incus exec "${ctName}" ip link set eth0 up

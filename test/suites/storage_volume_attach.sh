@@ -79,6 +79,14 @@ test_storage_volume_attach() {
 
     ! incus storage volume attach "incustest-$(basename "${INCUS_DIR}")" testvolume c2 testvolume testvolume || false
 
+    # a container of the same name in another project can't take over the volume
+    incus project create attach-shift -c features.images=false -c features.profiles=false -c features.storage.volumes=false
+    incus launch testimage c1 --project attach-shift
+    ! incus storage volume attach "incustest-$(basename "${INCUS_DIR}")" testvolume c1 testvolume testvolume --project attach-shift || false
+    [ "$(stat -c %u:%g "${PATH_TO_CHECK}")" = "${ISOLATED_UID_BASE}:${ISOLATED_GID_BASE}" ]
+    incus delete -f c1 --project attach-shift
+    incus project delete attach-shift
+
     # give container standard mapping
     incus config set c1 security.idmap.isolated false
     [ "$(stat -c %u:%g "${PATH_TO_CHECK}")" = "${ISOLATED_UID_BASE}:${ISOLATED_GID_BASE}" ]

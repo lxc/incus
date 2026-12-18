@@ -21,6 +21,12 @@ test_container_devices_nic_bridged_acl() {
     nft -nn list chain inet incus "aclfwd.${brName}" | grep -c "jump acl.${brName}" | grep 2
     nft -nn list chain inet incus "acl.${brName}" | grep -c "reject" | grep 2
 
+    # Check the ACL chains are kept in place (same handles) when the network is reconfigured.
+    aclChains="$(nft -a list chains inet | grep "chain acl[a-z]*\.${brName} ")"
+    incus network set "${brName}" ipv4.dhcp.expiry=2h
+    [ "$(nft -a list chains inet | grep "chain acl[a-z]*\.${brName} ")" = "${aclChains}" ]
+    nft -nn list chain inet incus "acl.${brName}" | grep -c "reject" | grep 2
+
     # Check a rule mixing an IPv4 literal with an address set isn't widened for IPv6.
     incus network address-set create "${brName}set"
     incus network address-set add "${brName}set" 192.0.2.9 2001:db8::9
@@ -184,7 +190,15 @@ test_container_devices_nic_bridged_acl() {
     incus network acl delete "${brName}C"
     incus network acl delete "${brName}D"
 
+    # Check an instance removing its own NIC doesn't prevent its ACL from being updated.
+    incus network acl create "${brName}E"
+    incus config device set "${ctPrefix}A" eth0 security.acls="${brName}E"
+    incus exec "${ctPrefix}A" -- ip link delete eth0
+    incus network acl rule add "${brName}E" egress action=allow protocol=tcp destination_port=2222
+    incus network acl show "${brName}E" | grep -F "2222"
+
     incus delete -f "${ctPrefix}A"
+    incus network acl delete "${brName}E"
     incus profile delete "${ctPrefix}"
     incus network delete "${brName}"
     incus network acl delete "${brName}A"

@@ -650,6 +650,14 @@ test_container_devices_nic_bridged() {
         incus config device set "${ctName}" eth0 security.port_isolation true
         incus start "${ctName}"
         bridge -d link show dev "${vethHostName}" | grep "isolated on"
+
+        # Check port isolation is restored when an orphaned host interface gets re-attached on startup.
+        ip link set dev "${vethHostName}" nomaster
+        daemon_pid="$(cat "${INCUS_DIR}/incus.pid")"
+        kill "${daemon_pid}"
+        wait "${daemon_pid}" || true
+        respawn_incus "${INCUS_DIR}" true
+        bridge -d link show dev "${vethHostName}" | grep "isolated on"
         incus stop -f "${ctName}"
     else
         echo "bridge command doesn't support port isolation, skipping port isolation checks"
@@ -785,6 +793,22 @@ test_container_devices_nic_bridged() {
     incus config show foo | sed "s/^devices: {}$/devices:\\n  eth0:\\n    type: none\\n  eth1:\\n    name: eth0\\n    network: ${brName}\\n    type: nic/" | incus config edit foo
     [ "$(incus config device get foo eth1 name)" = "eth0" ]
     incus exec foo -- ip link show eth0
+    incus delete -f foo
+
+    # Test that a daemon restart only re-attaches the orphaned host interface of an attached NIC.
+    ip link add "${vethHostName}" type veth peer name "${vethHostName}p"
+    incus launch testimage foo
+    incus config device add foo eth0 nic nictype=bridged name=eth0 parent="${brName}"
+    incus config device add foo eth1 nic nictype=bridged name=eth1 parent="${brName}" vlan=2 host_name="${vethHostName}" attached=false
+    ctVethHostName="$(incus config get foo volatile.eth0.host_name)"
+    ip link set "${ctVethHostName}" nomaster
+    daemon_pid="$(cat "${INCUS_DIR}/incus.pid")"
+    kill "${daemon_pid}"
+    wait "${daemon_pid}" || true
+    respawn_incus "${INCUS_DIR}" true
+    ip -o link show dev "${ctVethHostName}" | grep -F "master ${brName}"
+    ! ip -o link show dev "${vethHostName}" | grep -F "master ${brName}" || false
+    ip link delete "${vethHostName}"
     incus delete -f foo
 
     # Check we haven't left any NICS lying around.

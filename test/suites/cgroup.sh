@@ -169,6 +169,14 @@ test_cgroup() {
         [ "$(incus exec c1 -- cat /sys/fs/cgroup/pids.max)" = "2000" ]
     fi
 
+    echo "==> Testing that a failed update restores the process limits"
+    ! incus config set c1 limits.processes=3000 systemd.credential.a/b=x || false
+    if [ -e "/sys/fs/cgroup/pids" ]; then
+        [ "$(incus exec c1 -- cat /sys/fs/cgroup/pids/pids.max)" = "2000" ]
+    else
+        [ "$(incus exec c1 -- cat /sys/fs/cgroup/pids.max)" = "2000" ]
+    fi
+
     echo "==> Testing network limits"
     incus restart c1 --force
     sleep 10s
