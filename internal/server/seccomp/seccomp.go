@@ -1981,6 +1981,11 @@ func (srv *Server) HandleSysinfoSyscall(c Instance, siov *Iovec) int {
 		b = (*(*[sz]byte)(unsafe.Pointer(&info)))[:]
 	}
 
+	// Don't write to the memory of a caller that already returned from the syscall.
+	if !siov.NotifIDValid() {
+		return 0
+	}
+
 	// Write sysinfo response into buffer.
 	_, err = unix.Pwrite(siov.memFd, b, int64(siov.req.data.args[0]))
 	if err != nil {
@@ -2460,6 +2465,13 @@ func (srv *Server) HandleValid(fd int, siov *Iovec, findPID func(pid int32, s *s
 	defer siov.PutSeccompIovec()
 
 	c, err := findPID(int32(siov.msg.monitor_pid), srv.s)
+
+	// Don't act on a request that LXC already gave up on.
+	if !siov.NotifIDValid() {
+		srv.dropClient(fd, siov)
+		return nil
+	}
+
 	if err != nil {
 		_ = siov.SendSeccompIovec(fd, 0, seccompUserNotifFlagContinue)
 
@@ -2469,12 +2481,24 @@ func (srv *Server) HandleValid(fd int, siov *Iovec, findPID func(pid int32, s *s
 
 	errno := srv.handleSyscall(c, siov)
 
+	// A late reply would be taken by LXC as the answer to its next request.
+	if !siov.NotifIDValid() {
+		srv.dropClient(fd, siov)
+		return nil
+	}
+
 	err = siov.SendSeccompIovec(fd, errno, 0)
 	if err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// dropClient disconnects a client, having LXC reconnect on its next request.
+func (srv *Server) dropClient(fd int, siov *Iovec) {
+	logger.Warn("Disconnecting seccomp client after an expired notification", logger.Ctx{"pid": siov.ucred.Pid, "seccomp_notify_id": siov.req.id})
+	_ = unix.Shutdown(fd, unix.SHUT_RDWR)
 }
 
 // Stop stops a seccomp server.
