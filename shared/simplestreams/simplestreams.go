@@ -101,7 +101,8 @@ func (s *SimpleStreams) readCache(path string) ([]byte, bool) {
 	}
 
 	body, err := os.ReadFile(cacheName)
-	if err != nil {
+	if err != nil || !json.Valid(body) {
+		// Discard unreadable or invalid JSON files so they get downloaded again.
 		_ = os.Remove(cacheName)
 		return nil, false
 	}
