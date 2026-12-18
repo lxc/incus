@@ -787,6 +787,79 @@ definitions:
             gracefully handle numbers and bools.
         type: object
         x-go-package: github.com/lxc/incus/v7/shared/api
+    DebugInterrupt:
+        properties:
+            affinity:
+                type: string
+                x-go-name: Affinity
+            chip:
+                type: string
+                x-go-name: Chip
+            count:
+                format: uint64
+                type: integer
+                x-go-name: Count
+            cpus:
+                additionalProperties:
+                    format: uint64
+                    type: integer
+                type: object
+                x-go-name: CPUs
+            devices:
+                items:
+                    type: string
+                type: array
+                x-go-name: Devices
+            effective_affinity:
+                type: string
+                x-go-name: EffectiveAffinity
+            id:
+                format: int64
+                type: integer
+                x-go-name: ID
+            numa_node:
+                format: int64
+                type: integer
+                x-go-name: NUMANode
+        title: DebugInterrupt represents a device interrupt and where it gets handled.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugInterrupts:
+        description: Counts cover the requested duration, or the time since boot when it is zero.
+        properties:
+            balancing:
+                type: boolean
+                x-go-name: Balancing
+            cpus:
+                items:
+                    $ref: '#/definitions/DebugInterruptsCPU'
+                type: array
+                x-go-name: CPUs
+            duration:
+                format: int64
+                type: integer
+                x-go-name: Duration
+            interrupts:
+                items:
+                    $ref: '#/definitions/DebugInterrupt'
+                type: array
+                x-go-name: Interrupts
+        title: DebugInterrupts represents the distribution of device interrupts across CPUs.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugInterruptsCPU:
+        properties:
+            count:
+                format: uint64
+                type: integer
+                x-go-name: Count
+            id:
+                format: int64
+                type: integer
+                x-go-name: ID
+        title: DebugInterruptsCPU represents the device interrupts handled by a CPU.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
     DebugKernel:
         properties:
             architecture:
@@ -1014,6 +1087,81 @@ definitions:
         title: DebugNetworkTrace defines the arguments for a network trace request.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugPower:
+        description: Idle state use covers the requested duration, or the time since boot when it is zero.
+        properties:
+            cpus:
+                format: int64
+                type: integer
+                x-go-name: CPUs
+            duration:
+                format: int64
+                type: integer
+                x-go-name: Duration
+            frequency:
+                $ref: '#/definitions/DebugPowerFrequency'
+            idle_driver:
+                type: string
+                x-go-name: IdleDriver
+            idle_governor:
+                type: string
+                x-go-name: IdleGovernor
+            idle_states:
+                items:
+                    $ref: '#/definitions/DebugPowerIdleState'
+                type: array
+                x-go-name: IdleStates
+        title: DebugPower represents CPU power management debug information for the system.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugPowerFrequency:
+        properties:
+            average:
+                format: int64
+                type: integer
+                x-go-name: Average
+            maximum:
+                format: int64
+                type: integer
+                x-go-name: Maximum
+            minimum:
+                format: int64
+                type: integer
+                x-go-name: Minimum
+        title: DebugPowerFrequency represents the current CPU frequencies in kHz.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugPowerIdleState:
+        description: The time is in microseconds and the share is the percentage of the total CPU time spent in the state.
+        properties:
+            description:
+                type: string
+                x-go-name: Description
+            disabled:
+                type: boolean
+                x-go-name: Disabled
+            entries:
+                format: uint64
+                type: integer
+                x-go-name: Entries
+            exit_latency:
+                format: int64
+                type: integer
+                x-go-name: ExitLatency
+            name:
+                type: string
+                x-go-name: Name
+            share:
+                format: double
+                type: number
+                x-go-name: Share
+            time:
+                format: uint64
+                type: integer
+                x-go-name: Time
+        title: DebugPowerIdleState represents the use of a CPU idle state across all CPUs.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
     DebugReport:
         properties:
             media_type:
@@ -1045,6 +1193,78 @@ definitions:
             value:
                 x-go-name: Value
         title: DebugReportMetric represents a single metric from a systemd-report report.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugStorageLatency:
+        properties:
+            device:
+                type: string
+                x-go-name: Device
+            duration:
+                format: int64
+                type: integer
+                x-go-name: Duration
+            operations:
+                items:
+                    $ref: '#/definitions/DebugStorageLatencyOperation'
+                type: array
+                x-go-name: Operations
+        title: DebugStorageLatency represents the latency of the requests sent to a block device over a sampling duration.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugStorageLatencyBucket:
+        description: The bound is in microseconds, with zero standing for no upper bound.
+        properties:
+            count:
+                format: int64
+                type: integer
+                x-go-name: Count
+            up_to:
+                format: int64
+                type: integer
+                x-go-name: UpTo
+        title: DebugStorageLatencyBucket represents the number of requests which completed within a latency bound.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    DebugStorageLatencyOperation:
+        properties:
+            average:
+                format: int64
+                type: integer
+                x-go-name: Average
+            count:
+                format: int64
+                type: integer
+                x-go-name: Count
+            histogram:
+                items:
+                    $ref: '#/definitions/DebugStorageLatencyBucket'
+                type: array
+                x-go-name: Histogram
+            maximum:
+                format: int64
+                type: integer
+                x-go-name: Maximum
+            minimum:
+                format: int64
+                type: integer
+                x-go-name: Minimum
+            operation:
+                type: string
+                x-go-name: Operation
+            p50:
+                format: int64
+                type: integer
+                x-go-name: P50
+            p95:
+                format: int64
+                type: integer
+                x-go-name: P95
+            p99:
+                format: int64
+                type: integer
+                x-go-name: P99
+        title: DebugStorageLatencyOperation represents the device latency of a type of request, in microseconds.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
     DebugStorageTrace:
@@ -7945,6 +8165,9 @@ definitions:
             disable_thermal_protection:
                 type: boolean
                 x-go-name: DisableThermalProtection
+            interrupt_balancing:
+                type: boolean
+                x-go-name: InterruptBalancing
         title: SystemKernelConfigCPU holds CPU-specific kernel configuration.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
@@ -7962,10 +8185,16 @@ definitions:
         x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemKernelConfigMemory:
         properties:
+            numa_balancing:
+                type: string
+                x-go-name: NUMABalancing
             persistent_hugepages:
                 format: int64
                 type: integer
                 x-go-name: PersistentHugepages
+            transparent_hugepages:
+                type: string
+                x-go-name: TransparentHugepages
             zram_swap_size:
                 type: string
                 x-go-name: ZramSwapSize
@@ -8070,6 +8299,12 @@ definitions:
         x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemKernelStateMemory:
         properties:
+            numa_balancing:
+                type: string
+                x-go-name: NUMABalancing
+            transparent_hugepages:
+                type: string
+                x-go-name: TransparentHugepages
             zram_swap:
                 $ref: '#/definitions/SystemKernelStateMemoryZramSwap'
         title: SystemKernelStateMemory represents state for the system's kernel-level memory configuration.
@@ -8378,6 +8613,9 @@ definitions:
             rx_buffer_size:
                 type: string
                 x-go-name: RxBufferSize
+            rx_coalesce:
+                type: string
+                x-go-name: RxCoalesce
             rx_jumbo_buffer_size:
                 type: string
                 x-go-name: RxJumboBufferSize
@@ -8391,6 +8629,9 @@ definitions:
             tx_buffer_size:
                 type: string
                 x-go-name: TxBufferSize
+            tx_coalesce:
+                type: string
+                x-go-name: TxCoalesce
             wakeonlan:
                 type: boolean
                 x-go-name: WakeOnLAN
@@ -8920,6 +9161,12 @@ definitions:
             frequency_boosting:
                 type: string
                 x-go-name: FrequencyBoosting
+            halt_polling:
+                type: string
+                x-go-name: HaltPolling
+            max_idle_state:
+                type: string
+                x-go-name: MaxIdleState
             scaling_governor:
                 type: string
                 x-go-name: ScalingGovernor
@@ -8946,6 +9193,11 @@ definitions:
         x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemPowerStateCPU:
         properties:
+            available_idle_states:
+                items:
+                    type: string
+                type: array
+                x-go-name: AvailableIdleStates
             energy_performance_available_preferences:
                 items:
                     type: string
@@ -8957,6 +9209,12 @@ definitions:
             frequency_boosting:
                 type: string
                 x-go-name: FrequencyBoosting
+            halt_polling:
+                type: string
+                x-go-name: HaltPolling
+            max_idle_state:
+                type: string
+                x-go-name: MaxIdleState
             scaling_available_governors:
                 items:
                     type: string
@@ -9134,6 +9392,12 @@ definitions:
         x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemStorageConfig:
         properties:
+            device_rules:
+                description: Overrides for the request queue settings of matching drives, applied in order.
+                items:
+                    $ref: '#/definitions/SystemStorageDeviceRule'
+                type: array
+                x-go-name: DeviceRules
             pools:
                 items:
                     $ref: '#/definitions/SystemStoragePool'
@@ -9146,6 +9410,52 @@ definitions:
                 type: string
                 x-go-name: TrimSchedule
         title: SystemStorageConfig represents additional configuration for the system's local storage.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    SystemStorageDeviceRule:
+        properties:
+            match:
+                $ref: '#/definitions/SystemStorageDeviceRuleMatch'
+            max_sectors_kb:
+                format: int64
+                type: integer
+                x-go-name: MaxSectorsKB
+            nr_requests:
+                format: int64
+                type: integer
+                x-go-name: NrRequests
+            queue_depth:
+                format: int64
+                type: integer
+                x-go-name: QueueDepth
+            scheduler:
+                type: string
+                x-go-name: Scheduler
+            write_cache:
+                type: string
+                x-go-name: WriteCache
+        title: SystemStorageDeviceRule overrides the request queue settings of the drives it matches, unset fields are left alone.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
+    SystemStorageDeviceRuleMatch:
+        properties:
+            model:
+                description: Shell pattern matched against the model of the drive.
+                type: string
+                x-go-name: Model
+            transport:
+                description: Transport of the drive, as reported in the drive state.
+                type: string
+                x-go-name: Transport
+            vendor:
+                description: Shell pattern matched against the vendor of the drive.
+                type: string
+                x-go-name: Vendor
+            wwn_prefix:
+                description: Prefix of the WWN of the drive.
+                type: string
+                x-go-name: WWNPrefix
+        title: SystemStorageDeviceRuleMatch selects the drives a device rule applies to, all the set fields must match.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemStorageDrive:
@@ -9181,6 +9491,8 @@ definitions:
             multipath:
                 type: boolean
                 x-go-name: Multipath
+            queue:
+                $ref: '#/definitions/SystemStorageDriveQueue'
             remote:
                 type: boolean
                 x-go-name: Remote
@@ -9192,6 +9504,9 @@ definitions:
                 x-go-name: SerialNumber
             smart:
                 $ref: '#/definitions/SystemStorageDriveSMART'
+            transport:
+                type: string
+                x-go-name: Transport
             wwn:
                 type: string
                 x-go-name: WWN
@@ -9201,12 +9516,49 @@ definitions:
         title: SystemStorageDrive defines a struct that holds information about a specific drive.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api
+    SystemStorageDriveQueue:
+        properties:
+            fua:
+                type: boolean
+                x-go-name: FUA
+            max_sectors_kb:
+                format: int64
+                type: integer
+                x-go-name: MaxSectorsKB
+            nr_requests:
+                format: int64
+                type: integer
+                x-go-name: NrRequests
+            queue_depth:
+                format: int64
+                type: integer
+                x-go-name: QueueDepth
+            rotational:
+                type: boolean
+                x-go-name: Rotational
+            rq_affinity:
+                format: int64
+                type: integer
+                x-go-name: RqAffinity
+            scheduler:
+                type: string
+                x-go-name: Scheduler
+            write_cache:
+                type: string
+                x-go-name: WriteCache
+        title: SystemStorageDriveQueue defines a struct that holds the request queue settings of a specific drive.
+        type: object
+        x-go-package: github.com/lxc/incus-os/incus-osd/api
     SystemStorageDriveSMART:
         properties:
             available_spare:
                 format: int64
                 type: integer
                 x-go-name: AvailableSpare
+            crc_errors:
+                format: int64
+                type: integer
+                x-go-name: CRCErrors
             data_units_read:
                 format: int64
                 type: integer
@@ -9221,6 +9573,10 @@ definitions:
             error:
                 type: string
                 x-go-name: Error
+            media_errors:
+                format: int64
+                type: integer
+                x-go-name: MediaErrors
             passed:
                 type: boolean
                 x-go-name: Passed
@@ -9248,6 +9604,10 @@ definitions:
                 format: int64
                 type: integer
                 x-go-name: TemperatureCelsius
+            unsafe_shutdowns:
+                format: int64
+                type: integer
+                x-go-name: UnsafeShutdowns
         title: SystemStorageDriveSMART defines a struct to return basic SMART information about a specific device.
         type: object
         x-go-package: github.com/lxc/incus-os/incus-osd/api

@@ -1514,6 +1514,14 @@ func (b *backend) RefreshCustomVolume(projectName string, srcProjectName string,
 		}
 	}
 
+	// Don't let the source volume be replaced while it's being read.
+	srcVolOpUnlock, err := CustomVolumeLock(b.state.ShutdownCtx, srcPoolName, srcProjectName, srcVolName, false)
+	if err != nil {
+		return err
+	}
+
+	defer srcVolOpUnlock()
+
 	// Check source volume exists and is custom type, and get its config.
 	srcConfig, err := srcPool.GenerateCustomVolumeBackupConfig(srcProjectName, srcVolName, snapshots, op)
 	if err != nil {
@@ -1651,6 +1659,14 @@ func (b *backend) RefreshCustomVolume(projectName string, srcProjectName string,
 			srcSnapVol := srcPool.GetVolume(drivers.VolumeTypeCustom, contentType, srcSnapVolStorageName, srcSnap.Config)
 			srcSnapVols = append(srcSnapVols, srcSnapVol)
 		}
+
+		// Hold the operation lock while the volume's content is replaced.
+		volOpUnlock, err := b.lockCustomVolume(projectName, volName)
+		if err != nil {
+			return err
+		}
+
+		defer volOpUnlock()
 
 		err = b.driver.RefreshVolume(vol, srcVol, srcSnapVols, false, op)
 		if err != nil {
@@ -6153,12 +6169,60 @@ func (b *backend) bucketServerCert() (*x509.Certificate, *x509.CertPool, error) 
 	return serverCert, nil, err
 }
 
-// lockCustomVolume takes the operation lock held while a custom volume's content is put in place,
-// so that access to the volume waits until it is ready.
+// customVolumeLockTimeout is how long to wait for a conflicting use of a custom volume to end.
+const customVolumeLockTimeout = 10 * time.Second
+
+// CustomVolumeLock takes the operation lock of a custom volume on this server, shared with its snapshots.
+// It is held exclusively to replace the volume or its content and shared to read it.
+// The holder may be waiting on a migration peer, so a conflicting holder is only waited on briefly.
+func CustomVolumeLock(ctx context.Context, poolName string, projectName string, volName string, exclusive bool) (locking.UnlockFunc, error) {
+	parentName, _, _ := api.GetParentAndSnapshotName(volName)
+	lockName := drivers.VolumeOperationLockName(poolName, drivers.VolumeTypeCustom, project.StorageVolume(projectName, parentName))
+
+	ctx, cancel := context.WithTimeout(ctx, customVolumeLockTimeout)
+	defer cancel()
+
+	var unlock locking.UnlockFunc
+	var err error
+	if exclusive {
+		unlock, err = locking.Lock(ctx, lockName)
+	} else {
+		unlock, err = locking.RLock(ctx, lockName)
+	}
+
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, api.StatusErrorf(http.StatusLocked, "Storage volume %q is in use by another operation", parentName)
+		}
+
+		return nil, err
+	}
+
+	return unlock, nil
+}
+
+// lockCustomVolume takes the operation lock exclusively, to replace a custom volume or its content.
 func (b *backend) lockCustomVolume(projectName string, volName string) (locking.UnlockFunc, error) {
-	volStorageName := project.StorageVolume(projectName, volName)
-	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentTypeFS, volStorageName, nil)
-	return locking.Lock(context.TODO(), vol.OperationLockName())
+	return CustomVolumeLock(b.state.ShutdownCtx, b.name, projectName, volName, true)
+}
+
+// rlockCustomVolume takes the operation lock shared, to read a custom volume without it being replaced.
+func (b *backend) rlockCustomVolume(projectName string, volName string) (locking.UnlockFunc, error) {
+	return CustomVolumeLock(b.state.ShutdownCtx, b.name, projectName, volName, false)
+}
+
+// waitCustomVolume waits for any operation replacing a custom volume or its content.
+func (b *backend) waitCustomVolume(projectName string, volName string) error {
+	lockName := drivers.VolumeOperationLockName(b.name, drivers.VolumeTypeCustom, project.StorageVolume(projectName, volName))
+
+	unlock, err := locking.RLock(context.TODO(), lockName)
+	if err != nil {
+		return err
+	}
+
+	unlock()
+
+	return nil
 }
 
 // CreateCustomVolume creates an empty custom volume.
@@ -6253,6 +6317,14 @@ func (b *backend) CreateCustomVolumeFromCopy(projectName string, srcProjectName 
 			return err
 		}
 	}
+
+	// Don't let the source volume be replaced while it's being read.
+	srcVolOpUnlock, err := CustomVolumeLock(b.state.ShutdownCtx, srcPoolName, srcProjectName, srcVolName, false)
+	if err != nil {
+		return err
+	}
+
+	defer srcVolOpUnlock()
 
 	// Check source volume exists and is custom type, and get its config.
 	srcConfig, err := srcPool.GenerateCustomVolumeBackupConfig(srcProjectName, srcVolName, snapshots, op)
@@ -6847,13 +6919,13 @@ func (b *backend) RenameCustomVolume(projectName string, volName string, newVolN
 	l.Debug("RenameCustomVolume started")
 	defer l.Debug("RenameCustomVolume finished")
 
-	// Wait for any in-progress operation still putting this volume's content in place.
+	// Don't replace the volume while it's being read or its content is put in place.
 	volOpUnlock, volOpErr := b.lockCustomVolume(projectName, volName)
 	if volOpErr != nil {
 		return volOpErr
 	}
 
-	volOpUnlock()
+	defer volOpUnlock()
 
 	if internalInstance.IsSnapshot(volName) {
 		return errors.New("Volume name cannot be a snapshot")
@@ -7335,13 +7407,13 @@ func (b *backend) DeleteCustomVolume(projectName string, volName string, op *ope
 	l.Debug("DeleteCustomVolume started")
 	defer l.Debug("DeleteCustomVolume finished")
 
-	// Wait for any in-progress operation still putting this volume's content in place.
+	// Don't replace the volume while it's being read or its content is put in place.
 	volOpUnlock, volOpErr := b.lockCustomVolume(projectName, volName)
 	if volOpErr != nil {
 		return volOpErr
 	}
 
-	volOpUnlock()
+	defer volOpUnlock()
 
 	_, _, isSnap := api.GetParentAndSnapshotName(volName)
 	if isSnap {
@@ -7611,14 +7683,12 @@ func (b *backend) MountCustomVolume(projectName, volName string, op *operations.
 	defer l.Debug("MountCustomVolume finished")
 
 	// Wait for any in-progress operation still putting this volume's content in place.
-	volOpUnlock, volOpErr := b.lockCustomVolume(projectName, volName)
-	if volOpErr != nil {
-		return nil, volOpErr
+	err := b.waitCustomVolume(projectName, volName)
+	if err != nil {
+		return nil, err
 	}
 
-	volOpUnlock()
-
-	err := b.isStatusReady()
+	err = b.isStatusReady()
 	if err != nil {
 		return nil, err
 	}
@@ -7825,13 +7895,25 @@ func (b *backend) createCustomVolumeSnapshot(projectName, volName string, newSna
 
 	fullSnapshotName := drivers.GetSnapshotVolumeName(volName, newSnapshotName)
 
+	// Don't let the volume be replaced while waiting to snapshot it.
+	volOpUnlock, err := b.rlockCustomVolume(projectName, volName)
+	if err != nil {
+		return err
+	}
+
+	// A batched volume isn't switched until the batch is committed, keep it locked until then.
+	if batch != nil {
+		batch.unlocks = append(batch.unlocks, volOpUnlock)
+	} else {
+		defer volOpUnlock()
+	}
+
 	// Only one snapshot is made at a time, lock before loading the volume as it may change while waiting.
 	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateCustomVolumeSnapshot", b.name, drivers.VolumeTypeCustom, "", project.StorageVolume(projectName, volName)))
 	if err != nil {
 		return err
 	}
 
-	// A batched volume isn't switched until the batch is committed, keep it locked until then.
 	if batch != nil {
 		batch.unlocks = append(batch.unlocks, unlock)
 	} else {
@@ -9179,6 +9261,14 @@ func (b *backend) BackupCustomVolume(projectName string, volName string, writer 
 	l := b.logger.AddContext(logger.Ctx{"project": projectName, "volume": volName, "optimized": optimized, "snapshots": snapshots})
 	l.Debug("BackupCustomVolume started")
 	defer l.Debug("BackupCustomVolume finished")
+
+	// Don't let the volume be replaced while it's being read.
+	volOpUnlock, err := b.rlockCustomVolume(projectName, volName)
+	if err != nil {
+		return err
+	}
+
+	defer volOpUnlock()
 
 	volume, err := VolumeDBGet(b, projectName, volName, drivers.VolumeTypeCustom)
 	if err != nil {
@@ -11419,6 +11509,23 @@ func (b *backend) migrateDependentVolumes(inst instance.Instance, conn io.ReadWr
 	storageProjectName, err := project.StorageVolumeProject(b.state.DB.Cluster, inst.Project().Name, db.StoragePoolVolumeTypeCustom)
 	if err != nil {
 		return err
+	}
+
+	// Don't let the volumes be replaced while they're being read.
+	volOpUnlocks := make([]locking.UnlockFunc, 0, len(args.DependentVolumes))
+	defer func() {
+		for _, volOpUnlock := range volOpUnlocks {
+			volOpUnlock()
+		}
+	}()
+
+	for _, dependentVol := range args.DependentVolumes {
+		volOpUnlock, err := CustomVolumeLock(b.state.ShutdownCtx, dependentVol.Pool, storageProjectName, dependentVol.Name, false)
+		if err != nil {
+			return err
+		}
+
+		volOpUnlocks = append(volOpUnlocks, volOpUnlock)
 	}
 
 	for _, dependentVol := range args.DependentVolumes {
