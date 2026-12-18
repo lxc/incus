@@ -79,6 +79,19 @@ void forkfile(void)
 		if (in_same_namespace(getpid(), ns_fd, "user") > 0)
 			setns_flags |= CLONE_NEWUSER;
 
+		// Parts of /proc follow the namespaces of the reader, so join those too.
+		if (in_same_namespace(getpid(), ns_fd, "net") > 0)
+			setns_flags |= CLONE_NEWNET;
+
+		if (in_same_namespace(getpid(), ns_fd, "ipc") > 0)
+			setns_flags |= CLONE_NEWIPC;
+
+		if (in_same_namespace(getpid(), ns_fd, "uts") > 0)
+			setns_flags |= CLONE_NEWUTS;
+
+		if (in_same_namespace(getpid(), ns_fd, "cgroup") > 0)
+			setns_flags |= CLONE_NEWCGROUP;
+
 		if (!change_namespaces(pidfd, ns_fd, setns_flags)) {
 			error("error: setns");
 			_exit(1);

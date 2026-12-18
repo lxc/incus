@@ -1,7 +1,6 @@
 package device
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -1079,28 +1078,14 @@ func (d *nicBridged) Start() (*deviceConfig.RunConfig, error) {
 
 	reverter.Add(func() { _ = network.DetachInterface(d.state, d.config["parent"], saveData["host_name"]) })
 
-	// Attempt to enable port isolation.
-	if util.IsTrue(d.config["security.port_isolation"]) {
-		link := &ip.Link{Name: saveData["host_name"]}
-		err = link.BridgeLinkSetIsolated(true)
-		if err != nil {
-			return nil, err
-		}
+	// Setup port isolation and VLAN settings on bridge port.
+	err = d.setupBridgePort(d.config["parent"], saveData["host_name"])
+	if err != nil {
+		return nil, err
 	}
 
 	// Detect bridge type.
 	nativeBridge := network.IsNativeBridge(d.config["parent"])
-
-	// Setup VLAN settings on bridge port.
-	if nativeBridge {
-		err = d.setupNativeBridgePortVLANs(saveData["host_name"])
-	} else {
-		err = d.setupOVSBridgePortVLANs(saveData["host_name"])
-	}
-
-	if err != nil {
-		return nil, err
-	}
 
 	// Check if hairpin mode needs to be enabled.
 	// IncusOS doesn't load br_netfilter as it breaks routed proxy traffic, so skip the hairpin handling there.
@@ -1319,6 +1304,11 @@ func (d *nicBridged) Update(oldDevices deviceConfig.Devices, isRunning bool) err
 
 // Stop is run when the device is removed from the instance.
 func (d *nicBridged) Stop() (*deviceConfig.RunConfig, error) {
+	// Ignore detached NICs.
+	if !util.IsTrueOrEmpty(d.config["attached"]) {
+		return &deviceConfig.RunConfig{}, nil
+	}
+
 	// Remove BGP announcements.
 	err := bgpRemovePrefix(&d.deviceCommon, d.config)
 	if err != nil {
@@ -1344,10 +1334,7 @@ func (d *nicBridged) Stop() (*deviceConfig.RunConfig, error) {
 // postStop is run after the device is removed from the instance.
 func (d *nicBridged) postStop() error {
 	// Handle the case where validation fails but the device still must be removed.
-	bridgeName := d.config["parent"]
-	if bridgeName == "" && d.config["network"] != "" {
-		bridgeName = d.config["network"]
-	}
+	bridgeName := d.bridgeName()
 
 	defer func() {
 		_ = d.volatileSet(map[string]string{
@@ -1391,14 +1378,14 @@ func (d *nicBridged) postStop() error {
 // Remove is run when the device is removed from the instance or the instance is deleted.
 func (d *nicBridged) Remove(cleanupDependencies bool) error {
 	// Handle the case where validation fails but the device still must be removed.
-	bridgeName := d.config["parent"]
-	if bridgeName == "" && d.config["network"] != "" {
-		bridgeName = d.config["network"]
-	}
+	bridgeName := d.bridgeName()
+
+	// Skip any name that can't be a bridge.
+	validBridge := validate.IsInterfaceName(bridgeName) == nil && bridgeName != ".."
 
 	// Detach an interface left over from an unclean stop (required for openvswitch particularly).
 	hostName := d.staleHostInterface()
-	if bridgeName != "" && hostName != "" {
+	if validBridge && hostName != "" {
 		err := network.DetachInterface(d.state, bridgeName, hostName)
 		if err != nil {
 			d.logger.Warn("Failed detaching left over host interface", logger.Ctx{"interface": hostName, "err": err})
@@ -1407,7 +1394,8 @@ func (d *nicBridged) Remove(cleanupDependencies bool) error {
 
 	d.removeStaleHostInterface()
 
-	if bridgeName != "" {
+	// Only managed bridges have dnsmasq files.
+	if validBridge {
 		dnsmasq.ConfigMutex.Lock()
 		defer dnsmasq.ConfigMutex.Unlock()
 
@@ -1432,6 +1420,16 @@ func (d *nicBridged) Remove(cleanupDependencies bool) error {
 	}
 
 	return nil
+}
+
+// bridgeName returns the bridge name (network for managed, parent for unmanaged).
+func (d *nicBridged) bridgeName() string {
+	// The config may not have passed validation, don't trust a leftover parent.
+	if d.config["network"] != "" {
+		return d.config["network"]
+	}
+
+	return d.config["parent"]
 }
 
 // rebuildDnsmasqEntry rebuilds the dnsmasq host entry if connected to a managed network and reloads dnsmasq.
@@ -1577,6 +1575,11 @@ func (d *nicBridged) removeFilters(m deviceConfig.Device) {
 		d.logger.Error("Failed to remove total protocol network filters", logger.Ctx{"err": err})
 	}
 
+	// Only managed bridges have dnsmasq files, skip any name that can't be one.
+	if validate.IsInterfaceName(m["parent"]) != nil || m["parent"] == ".." {
+		return
+	}
+
 	// Read current static DHCP IP allocation configured from dnsmasq host config (if exists).
 	// This covers the case when IPs are not defined in config, but have been assigned in managed DHCP.
 	deviceStaticFileName := dnsmasq.StaticAllocationFileName(d.inst.Project().Name, d.inst.Name(), d.Name())
@@ -1637,6 +1640,11 @@ func (d *nicBridged) setFilters(m deviceConfig.Device) (err error) {
 
 	if m["parent"] == "" {
 		return errors.New("Failed to set network filters: require parent defined")
+	}
+
+	// The filters rely on bridge netfilter hooks, which Open vSwitch doesn't go through.
+	if !network.IsNativeBridge(m["parent"]) {
+		return fmt.Errorf("Failed to set network filters: parent %q isn't a native Linux bridge", m["parent"])
 	}
 
 	// Parse device config.
@@ -1884,18 +1892,16 @@ func (d *nicBridged) networkClearLease(name string, networkName string, hwaddr s
 	}
 
 	// Iterate the dnsmasq leases file looking for matching leases for this instance to release.
-	file, err := os.Open(leaseFile)
+	// Lease lines hold the client supplied DUID, so can exceed the bufio.Scanner line limit.
+	content, err := os.ReadFile(leaseFile)
 	if err != nil {
 		return err
 	}
 
-	defer logger.WarnOnError(file.Close, "Failed to close file")
-
 	var dstDUID string
 	errs := []error{}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+	for lease := range strings.SplitSeq(string(content), "\n") {
+		fields := strings.Fields(lease)
 		fieldsLen := len(fields)
 
 		// Handle lease lines
@@ -1946,11 +1952,6 @@ func (d *nicBridged) networkClearLease(name string, networkName string, hwaddr s
 
 	if len(errs) > 0 {
 		return fmt.Errorf("%v", errs)
-	}
-
-	err = scanner.Err()
-	if err != nil {
-		return err
 	}
 
 	return nil
@@ -2099,19 +2100,38 @@ func (d *nicBridged) networkDHCPv6CreateIAAddress(IP net.IP) []byte {
 	return data
 }
 
+// setupBridgePort configures the bridge port with the specified port isolation and VLAN settings.
+func (d *nicBridged) setupBridgePort(bridgeName string, hostName string) error {
+	// Attempt to enable port isolation.
+	if util.IsTrue(d.config["security.port_isolation"]) {
+		link := &ip.Link{Name: hostName}
+		err := link.BridgeLinkSetIsolated(true)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Setup VLAN settings on bridge port.
+	if network.IsNativeBridge(bridgeName) {
+		return d.setupNativeBridgePortVLANs(bridgeName, hostName)
+	}
+
+	return d.setupOVSBridgePortVLANs(hostName)
+}
+
 // setupNativeBridgePortVLANs configures the bridge port with the specified VLAN settings on the native bridge.
-func (d *nicBridged) setupNativeBridgePortVLANs(hostName string) error {
+func (d *nicBridged) setupNativeBridgePortVLANs(bridgeName string, hostName string) error {
 	link := &ip.Link{Name: hostName}
 
 	// Check vlan_filtering is enabled on bridge if needed.
 	if d.config["vlan"] != "" || d.config["vlan.tagged"] != "" {
-		vlanFilteringStatus, err := network.BridgeVLANFilteringStatus(d.config["parent"])
+		vlanFilteringStatus, err := network.BridgeVLANFilteringStatus(bridgeName)
 		if err != nil {
 			return err
 		}
 
 		if vlanFilteringStatus != "1" {
-			return fmt.Errorf("VLAN filtering is not enabled in parent bridge %q", d.config["parent"])
+			return fmt.Errorf("VLAN filtering is not enabled in parent bridge %q", bridgeName)
 		}
 	}
 
@@ -2123,7 +2143,7 @@ func (d *nicBridged) setupNativeBridgePortVLANs(hostName string) error {
 		}
 
 		// Get default PVID membership on port.
-		defaultPVID, err := network.BridgeVLANDefaultPVID(d.config["parent"])
+		defaultPVID, err := network.BridgeVLANDefaultPVID(bridgeName)
 		if err != nil {
 			return err
 		}
@@ -2411,33 +2431,63 @@ func (d *nicBridged) getHostMTU() (int, error) {
 // Register sets up anything needed on startup.
 func (d *nicBridged) Register() error {
 	// Determine the bridge name (parent is set for unmanaged, network for managed).
-	bridgeName := d.config["parent"]
-	if bridgeName == "" && d.config["network"] != "" {
-		bridgeName = d.config["network"]
-	}
+	bridgeName := d.bridgeName()
 
-	// Re-attach the host-side veth to its bridge if it has become orphaned.
-	networkVethFillFromVolatile(d.config, d.volatileGet())
-	hostName := d.config["host_name"]
+	// Re-attach the host-side veth recorded by Start to its bridge if it has become orphaned.
+	hostName := d.volatileGet()["host_name"]
 
-	if bridgeName != "" && hostName != "" && network.InterfaceExists(bridgeName) && network.InterfaceExists(hostName) {
+	if bridgeName != "" && hostName != "" && util.IsTrueOrEmpty(d.config["attached"]) && network.InterfaceExists(bridgeName) && network.InterfaceExists(hostName) {
+		// Start creates a veth pair for containers and a tap for VMs.
+		hostKind := "veth"
+		if d.inst.Type() == instancetype.VM {
+			hostKind = "tuntap"
+		}
+
+		// Leave alone anything that has since taken over the name or is attached elsewhere.
 		linkInfo, err := ip.LinkByName(hostName)
-		if err == nil && linkInfo.Master != bridgeName {
+		if err == nil && linkInfo.Kind == hostKind && linkInfo.Master == "" {
 			// Re-apply disable_ipv6 before re-attaching to prevent RA processing on the bridge.
 			err = localUtil.SysctlSet(fmt.Sprintf("net/ipv6/conf/%s/disable_ipv6", hostName), "1")
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("Failed disabling IPv6 on host-side veth %q: %w", hostName, err)
 			}
 
+			// Keep a native bridge port down until it's configured as the instance is running.
+			link := &ip.Link{Name: hostName}
+			holdDown := linkInfo.Up && network.IsNativeBridge(bridgeName)
+			if holdDown {
+				err = link.SetDown()
+				if err != nil {
+					return fmt.Errorf("Failed bringing down host-side veth %q: %w", hostName, err)
+				}
+			}
+
 			err = network.AttachInterface(d.state, bridgeName, hostName)
+			if err == nil {
+				// The port isolation and VLAN settings were lost with the old bridge port.
+				err = d.setupBridgePort(bridgeName, hostName)
+				if err != nil {
+					// Don't leave the instance on the bridge without them.
+					_ = network.DetachInterface(d.state, bridgeName, hostName)
+				}
+			}
+
+			// The interface is either configured or detached at this point.
+			if holdDown {
+				upErr := link.SetUp()
+				if err == nil {
+					err = upErr
+				}
+			}
+
 			if err != nil {
 				return fmt.Errorf("Failed re-attaching host-side veth %q to bridge %q: %w", hostName, bridgeName, err)
 			}
 		}
 	}
 
-	// Skip the rest when not using a managed network.
-	if d.config["network"] == "" {
+	// Skip the rest when detached or not using a managed network.
+	if d.config["network"] == "" || !util.IsTrueOrEmpty(d.config["attached"]) {
 		return nil
 	}
 

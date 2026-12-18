@@ -25,7 +25,6 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/ip"
 	"github.com/lxc/incus/v7/internal/server/network"
-	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/warnings"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
@@ -266,50 +265,26 @@ func (d *proxy) validateEnvironment() error {
 // overlap on existing network forward (both entities can't have the same listening address with
 // the same port number).
 func (d *proxy) validateListenAddressConflicts(proxyListenAddr net.IP) error {
-	return d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		var projectNetworksForwardsOnUplink map[string]map[int64][]string
+	// Only an IP address can conflict with a network forward.
+	if proxyListenAddr == nil {
+		return nil
+	}
 
-		networksByProjects, err := tx.GetNetworksAllProjects(ctx)
+	return d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Get the network forwards of all networks (of any type) in a single query.
+		networkForwards, err := cluster.GetNetworkForwards(ctx, tx.Tx())
 		if err != nil {
 			return fmt.Errorf("Failed loading network forward listen addresses: %w", err)
 		}
 
-		for projectName, networks := range networksByProjects {
-			for _, networkName := range networks {
-				networkID, err := tx.GetNetworkID(ctx, projectName, networkName)
-				if err != nil {
-					return fmt.Errorf("Failed loading network forward listen addresses: %w", err)
-				}
-
-				// Get all network forward listen addresses for all networks (of any type) connected to our uplink.
-				networkForwards, err := cluster.GetNetworkForwards(ctx, tx.Tx(), cluster.NetworkForwardFilter{
-					NetworkID: &networkID,
-				})
-				if err != nil {
-					return fmt.Errorf("Failed loading network forward listen addresses: %w", err)
-				}
-
-				projectNetworksForwardsOnUplink = make(map[string]map[int64][]string)
-				for _, forward := range networkForwards {
-					// Filter network forwards that belong to this specific cluster member
-					if forward.NodeID.Valid && (forward.NodeID.Int64 == tx.GetNodeID()) {
-						if projectNetworksForwardsOnUplink[projectName] == nil {
-							projectNetworksForwardsOnUplink[projectName] = make(map[int64][]string)
-						}
-
-						projectNetworksForwardsOnUplink[projectName][networkID] = append(projectNetworksForwardsOnUplink[projectName][networkID], forward.ListenAddress)
-					}
-				}
+		for _, forward := range networkForwards {
+			// Filter network forwards that belong to this specific cluster member.
+			if !forward.NodeID.Valid || forward.NodeID.Int64 != tx.GetNodeID() {
+				continue
 			}
-		}
 
-		for _, networks := range projectNetworksForwardsOnUplink {
-			for _, listenAddresses := range networks {
-				for _, netFwdAddr := range listenAddresses {
-					if proxyListenAddr.Equal(net.ParseIP(netFwdAddr)) {
-						return fmt.Errorf("Listen address %q conflicts with existing network forward", netFwdAddr)
-					}
-				}
+			if proxyListenAddr.Equal(net.ParseIP(forward.ListenAddress)) {
+				return fmt.Errorf("Listen address %q conflicts with existing network forward", forward.ListenAddress)
 			}
 		}
 
@@ -384,8 +359,24 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 				return fmt.Errorf("Failed to start device %q: Failed running: %s %s: %w", d.name, command, strings.Join(forkproxyargs, " "), err)
 			}
 
+			// Record the process right away as Stop relies on the file to find it.
+			saveErr := p.Save(pidPath)
+
+			// Stop may have run before the file existed if the instance's init (first fd) is gone.
+			initErr := linux.PidfdSendSignal(int(proxyValues.inheritFds[0].Fd()), 0, 0)
+
 			for _, file := range proxyValues.inheritFds {
 				_ = file.Close()
+			}
+
+			if saveErr != nil {
+				_ = p.Stop()
+				return fmt.Errorf("Failed to start device %q: Failed saving subprocess details: %w", d.name, saveErr)
+			}
+
+			if initErr != nil {
+				_ = p.Stop()
+				return nil
 			}
 
 			// Poll log file a few times until we see "Started" to indicate successful start.
@@ -397,17 +388,6 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 				}
 
 				if started {
-					err = p.Save(pidPath)
-					if err != nil {
-						// Kill Process if started, but could not save the file
-						err2 := p.Stop()
-						if err != nil {
-							return fmt.Errorf("Could not kill subprocess while handling saving error: %s: %s", err, err2)
-						}
-
-						return fmt.Errorf("Failed to start device %q: Failed saving subprocess details: %w", d.name, err)
-					}
-
 					return nil
 				}
 
@@ -416,6 +396,18 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 
 			_ = p.Stop()
 			return fmt.Errorf("Failed to start device %q: Please look in %s", d.name, logPath)
+		},
+		func() error {
+			// Stop has already run if the instance stopped while the device was starting, undo the setup.
+			// InitPID is used as IsRunning returns false during instance startup.
+			if d.inst.InitPID() <= 0 {
+				_, err := d.Stop()
+				if err != nil {
+					d.logger.Warn("Failed to stop device after the instance stopped", logger.Ctx{"err": err})
+				}
+			}
+
+			return nil
 		},
 	}
 
@@ -669,18 +661,15 @@ func (d *proxy) stopNATMonitor() {
 }
 
 func (d *proxy) setupProxyProcInfo() (*proxyProcInfo, error) {
-	cname := project.Instance(d.inst.Project().Name, d.inst.Name())
-	cc, err := instance.NewLXCContainer(cname, d.state.OS.LxcPath)
-	if err != nil {
-		return nil, err
+	c, ok := d.inst.(instance.Container)
+	if !ok {
+		return nil, errors.New("Instance is not a container")
 	}
 
-	defer logger.WarnOnError(cc.Release, "Failed to release container")
-
-	containerPid := strconv.Itoa(cc.InitPid())
+	containerPid := strconv.Itoa(c.InitPID())
 	daemonPid := strconv.Itoa(os.Getpid())
 
-	cPidFd, err := cc.InitPidFd()
+	cPidFd, err := c.InitPidFd()
 	if err != nil {
 		return nil, err
 	}

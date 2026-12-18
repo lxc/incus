@@ -447,8 +447,8 @@ func DiskVMVirtiofsdStart(execPath string, inst instance.Instance, socketPath st
 		cacheOption = "never"
 	}
 
-	// Start the virtiofsd process in non-daemon mode.
-	args := []string{"--fd=3", fmt.Sprintf("--cache=%s", cacheOption), fmt.Sprintf("--shared-dir=%s", sharePath)}
+	// Start the virtiofsd process in non-daemon mode, unable to create device nodes.
+	args := []string{"--fd=3", "--modcaps=-mknod", fmt.Sprintf("--cache=%s", cacheOption), fmt.Sprintf("--shared-dir=%s", sharePath)}
 
 	// For a restricted source path, translate even with an empty map so guest root is forbidden on it.
 	if restricted || len(idmaps) > 0 {

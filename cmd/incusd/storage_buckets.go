@@ -748,6 +748,14 @@ func storagePoolBucketsPost(d *Daemon, r *http.Request) response.Response {
 		return resp
 	}
 
+	// Enforce the project's storage pool restrictions, including for imports.
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return project.AllowBucketCreation(tx, request.ProjectParam(r), poolName)
+	})
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	if r.Header.Get("Content-Type") == "application/octet-stream" {
 		return createStoragePoolBucketFromBackup(s, r, request.ProjectParam(r), bucketProjectName, r.Body, poolName, r.Header.Get("X-Incus-name"))
 	}
@@ -762,14 +770,6 @@ func storagePoolBucketsPost(d *Daemon, r *http.Request) response.Response {
 	pool, err := storagePools.LoadByName(s, poolName)
 	if err != nil {
 		return response.SmartError(fmt.Errorf("Failed loading storage pool: %w", err))
-	}
-
-	// Enforce the project's storage pool restrictions.
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowBucketCreation(tx, request.ProjectParam(r), poolName)
-	})
-	if err != nil {
-		return response.SmartError(err)
 	}
 
 	// Quick checks.
@@ -1738,7 +1738,7 @@ func createStoragePoolBucketFromBackup(s *state.State, r *http.Request, requestP
 	var budget int64
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		budget, err = project.GetSpaceBudget(tx, projectName)
+		budget, err = project.GetSpaceBudget(tx, projectName, pool)
 		if err != nil {
 			return err
 		}
@@ -1746,7 +1746,7 @@ func createStoragePoolBucketFromBackup(s *state.State, r *http.Request, requestP
 		return nil
 	})
 	if err != nil {
-		return response.InternalError(err)
+		return response.SmartError(err)
 	}
 
 	// Stream uploaded backup data into temporary file.

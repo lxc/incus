@@ -229,7 +229,8 @@ func networkAddressSetsGet(d *Daemon, r *http.Request) response.Response {
 			}
 
 			netAddressSetInfo := netAddressSet.Info()
-			netAddressSetInfo.UsedBy, _ = netAddressSet.UsedBy() // Ignore errors in UsedBy, will return nil.
+			usedBy, _ := netAddressSet.UsedBy() // Ignore errors in UsedBy, will return nil.
+			netAddressSetInfo.UsedBy = project.FilterUsedBy(s.Authorizer, r, usedBy)
 			if clauses != nil && len(clauses.Clauses) > 0 {
 				match, err := filter.Match(*netAddressSetInfo, *clauses)
 				if err != nil {
@@ -471,10 +472,12 @@ func networkAddressSetGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	info := netAddrSet.Info()
-	info.UsedBy, err = netAddrSet.UsedBy()
+	usedBy, err := netAddrSet.UsedBy()
 	if err != nil {
 		return response.SmartError(err)
 	}
+
+	info.UsedBy = project.FilterUsedBy(s.Authorizer, r, usedBy)
 
 	return response.SyncResponseETag(true, info, netAddrSet.Etag())
 }

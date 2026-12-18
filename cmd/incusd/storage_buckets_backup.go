@@ -33,8 +33,9 @@ import (
 var storagePoolBucketBackupsCmd = APIEndpoint{
 	Path: "storage-pools/{poolName}/buckets/{bucketName}/backups",
 
+	// POST can return the backup directly, which includes the bucket's S3 keys.
 	Get:  APIEndpointAction{Handler: storagePoolBucketBackupsGet, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanView, "poolName", "bucketName", "location")},
-	Post: APIEndpointAction{Handler: storagePoolBucketBackupsPost, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanManageBackups, "poolName", "bucketName", "location")},
+	Post: APIEndpointAction{Handler: storagePoolBucketBackupsPost, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit, "poolName", "bucketName", "location")},
 }
 
 var storagePoolBucketBackupCmd = APIEndpoint{
@@ -48,7 +49,8 @@ var storagePoolBucketBackupCmd = APIEndpoint{
 var storagePoolBucketBackupsExportCmd = APIEndpoint{
 	Path: "storage-pools/{poolName}/buckets/{bucketName}/backups/{backupName}/export",
 
-	Get: APIEndpointAction{Handler: storagePoolBucketBackupExportGet, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanManageBackups, "poolName", "bucketName", "location")},
+	// Backups include the bucket's S3 keys.
+	Get: APIEndpointAction{Handler: storagePoolBucketBackupExportGet, AccessHandler: allowPermission(auth.ObjectTypeStorageBucket, auth.EntitlementCanEdit, "poolName", "bucketName", "location")},
 }
 
 // swagger:operation GET /1.0/storage-pools/{poolName}/buckets/{bucketName}/backups storage storage_pool_buckets_backups_get
@@ -471,7 +473,11 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 		fullName = bucketName + internalInstance.SnapshotDelimiter + req.Name
 	}
 
+	backupCtx, backupCancel := context.WithCancel(context.Background())
+
 	do := func(op *operations.Operation) error {
+		defer backupCancel()
+
 		args := db.StoragePoolBucketBackup{
 			Name:         fullName,
 			BucketID:     bucket.ID,
@@ -483,7 +489,7 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 		}
 
 		// Create the backup.
-		err := bucketBackupCreate(s, args, projectName, poolName, bucketName, writer)
+		err := bucketBackupCreate(backupCtx, s, args, projectName, poolName, bucketName, writer)
 		if err != nil {
 			// In order to actually fail piped exports, we use a dirty trick where we close the reader.
 			// This doesn't provide a clean error message in the case of direct backups, but it is a
@@ -506,7 +512,19 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 		resources["backups"] = []api.URL{*api.NewURL().Path(version.APIVersion, "storage-pools", poolName, "buckets", bucketName, "backups", req.Name)}
 	}
 
-	op, err := operations.OperationCreate(s, request.ProjectParam(r), operations.OperationClassTask, operationtype.BucketBackupCreate, resources, nil, do, nil, nil, r)
+	// Creating a backup can take arbitrarily long, so allow cancelling it.
+	cancel := func(op *operations.Operation) error {
+		// Make the consumer of a piped backup fail rather than see a clean end.
+		if reader != nil {
+			_ = reader.Close()
+		}
+
+		backupCancel()
+
+		return nil
+	}
+
+	op, err := operations.OperationCreate(s, request.ProjectParam(r), operations.OperationClassTask, operationtype.BucketBackupCreate, resources, nil, do, cancel, nil, r)
 	if err != nil {
 		return response.InternalError(err)
 	}
@@ -517,7 +535,7 @@ func storagePoolBucketBackupsPost(d *Daemon, r *http.Request) response.Response 
 			return response.InternalError(err)
 		}
 
-		return response.PipeResponse(r, reader)
+		return response.PipeResponse(r, reader, exportWriteTimeout, backupCancel)
 	}
 
 	return operations.OperationResponse(op)

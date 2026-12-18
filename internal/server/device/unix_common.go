@@ -147,6 +147,12 @@ func (d *unixCommon) validateConfig(instConf instance.ConfigReader, partialValid
 		return errors.New("Unix device entry is missing the required \"source\" or \"path\" property")
 	}
 
+	destPath := unixDeviceDestPath(d.config)
+	err = unixValidDestPath(destPath)
+	if err != nil {
+		return fmt.Errorf("Invalid device path %q: %w", destPath, err)
+	}
+
 	if d.config["type"] != "unix-block" && (d.config["limits.read"] != "" || d.config["limits.write"] != "") {
 		return errors.New("I/O limits are only supported for unix-block devices")
 	}
@@ -169,6 +175,8 @@ func (d *unixCommon) Register() error {
 	// Extract variables needed to run the event hook so that the reference to this device
 	// struct is not needed to be kept in memory.
 	devicesPath := d.inst.DevicesPath()
+	projectName := d.inst.Project().Name
+	instanceName := d.inst.Name()
 	devConfig := d.config
 	deviceName := d.name
 	state := d.state
@@ -209,6 +217,12 @@ func (d *unixCommon) Register() error {
 
 			if !unixIsOurDeviceType(d.config, dType) {
 				return nil, fmt.Errorf("Path specified is not a %s device", d.config["type"])
+			}
+
+			// A handler can outlive its device, so check that the instance still has it before adding anything.
+			err = instanceCheckDevice(state, projectName, instanceName, deviceName, devConfig["type"])
+			if err != nil {
+				return nil, err
 			}
 
 			err = unixDeviceSetup(state, devicesPath, "unix", deviceName, devConfig, true, &runConf)

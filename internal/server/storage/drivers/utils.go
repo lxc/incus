@@ -298,6 +298,15 @@ func GetSnapshotVolumeName(parentName, snapshotName string) string {
 	return fmt.Sprintf("%s%s%s", parentName, internalInstance.SnapshotDelimiter, snapshotName)
 }
 
+// validateSnapshotName ensures a snapshot name from untrusted input (backup or migration header) is a single path segment.
+func validateSnapshotName(snapshotName string) error {
+	if snapshotName == "" || snapshotName == "." || snapshotName == ".." || strings.Contains(snapshotName, internalInstance.SnapshotDelimiter) {
+		return fmt.Errorf("Invalid snapshot name %q", snapshotName)
+	}
+
+	return nil
+}
+
 // CreateParentSnapshotDirIfMissing creates the parent directory for volume snapshots.
 func CreateParentSnapshotDirIfMissing(poolName string, volType VolumeType, volName string) error {
 	snapshotsPath := GetVolumeSnapshotDir(poolName, volType, volName)
@@ -910,7 +919,7 @@ func BlockDiskSizeBytes(blockDiskPath string) (int64, error) {
 	}
 
 	// Block device is assumed to be a raw file.
-	fi, err := os.Lstat(blockDiskPath)
+	fi, err := os.Stat(blockDiskPath)
 	if err != nil {
 		return -1, err
 	}
@@ -1295,8 +1304,8 @@ func UnpackVolume(d Driver, vol Volume, r io.ReadSeeker, tarArgs []string, unpac
 			args = append(args, fmt.Sprintf("--strip-components=%d", len(srcParts)))
 		}
 
-		// Directory to unpack comes after other options.
-		args = append(args, srcPrefix)
+		// Directory to unpack comes after other options and must not be parsed as one.
+		args = append(args, "--", srcPrefix)
 
 		// Extract filesystem volume.
 		d.Logger().Debug(fmt.Sprintf("Unpacking %s filesystem volume", volTypeName), logger.Ctx{"source": srcPrefix, "target": mountPath, "args": fmt.Sprintf("%+v", args)})

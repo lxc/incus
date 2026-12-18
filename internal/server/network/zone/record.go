@@ -52,6 +52,11 @@ func (d *zone) AddRecord(req api.NetworkZoneRecordsPost) error {
 		}
 
 		// Add the config.
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_zones_records", "network_zone_record", -1, req.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = dbCluster.CreateNetworkZoneRecordConfig(ctx, tx.Tx(), id, req.Config)
 		if err != nil {
 			return err
@@ -185,6 +190,11 @@ func (d *zone) UpdateRecord(name string, req api.NetworkZoneRecordPut, clientTyp
 		}
 
 		// Update the config.
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_zones_records", "network_zone_record", int64(dbRecord.ID), req.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = dbCluster.UpdateNetworkZoneRecordConfig(ctx, tx.Tx(), int64(dbRecord.ID), req.Config)
 		if err != nil {
 			return err

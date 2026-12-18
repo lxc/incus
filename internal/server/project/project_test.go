@@ -17,6 +17,20 @@ func ExampleInstance() {
 	// project_name_test1
 }
 
+func ExampleInstanceDevice() {
+	name := project.InstanceDevice(api.ProjectDefaultName, "c1", "my_eth0")
+	fmt.Println(name)
+
+	name = project.InstanceDevice("foo.bar", "c1", "eth0")
+	fmt.Println(name)
+
+	name = project.InstanceDevice(api.ProjectDefaultName, "foo", "bar_c1.eth0")
+	fmt.Println(name)
+	// Output: c1.my_eth0
+	// foo.bar_c1.eth0
+	// default_foo.bar_c1.eth0
+}
+
 func ExampleInstanceParts() {
 	projectName, name := project.InstanceParts("unprefixed")
 	fmt.Println(projectName, name)
@@ -44,4 +58,23 @@ func ExampleStorageVolume() {
 	fmt.Println(prefixed)
 	// Output: default_test
 	// project_name_test1
+}
+
+func ExampleNetworkAllowed() {
+	config := map[string]string{
+		"features.networks":          "true",
+		"restricted":                 "true",
+		"restricted.networks.access": "allowed0",
+	}
+
+	// The default project always has features.networks enabled but is still filtered.
+	p := &api.Project{Name: api.ProjectDefaultName, ProjectPut: api.ProjectPut{Config: config}}
+	fmt.Println(project.NetworkAllowed(p, "allowed0", true), project.NetworkAllowed(p, "other0", true))
+
+	// Other projects with features.networks enabled only see their own or shared networks.
+	p = &api.Project{Name: "project_name", ProjectPut: api.ProjectPut{Config: config}}
+	fmt.Println(project.NetworkAllowed(p, "allowed0", true), project.NetworkAllowed(p, "other0", true))
+
+	// Output: true false
+	// true true
 }

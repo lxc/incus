@@ -18,6 +18,11 @@ func NewProcessWithFds(name string, args []string, stdin io.ReadCloser, stdout i
 	return nil
 }
 
+// NewProcessFromPID is a constructor for a process object tracking a running process started outside of this package.
+func NewProcessFromPID(name string, args []string, pid int) *Process {
+	return nil
+}
+
 // ImportProcess imports a saved process into a subprocess object.
 func ImportProcess(path string) (*Process, error) {
 	return nil, errors.New("Windows isn't supported at this time")

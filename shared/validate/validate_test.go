@@ -141,6 +141,29 @@ func ExampleIsValidCPUSet() {
 	// Cannot define CPU multiple times
 }
 
+func ExampleIsValidCPUTopology() {
+	tests := []string{
+		"sockets=2,cores=4,threads=2",
+		"cores=4096",
+		"sockets=0",
+		"sockets=4097",
+		"sockets=64,cores=65",
+		"sockets=281474976710657,cores=1,threads=1",
+	}
+
+	for _, v := range tests {
+		err := validate.IsValidCPUTopology(v)
+		fmt.Printf("%s, %t\n", v, err == nil)
+	}
+
+	// Output: sockets=2,cores=4,threads=2, true
+	// cores=4096, true
+	// sockets=0, false
+	// sockets=4097, false
+	// sockets=64,cores=65, false
+	// sockets=281474976710657,cores=1,threads=1, false
+}
+
 func ExampleIsBGPCommunity() {
 	tests := []string{
 		"65000:100",   // valid

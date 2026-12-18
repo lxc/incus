@@ -269,24 +269,6 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Re-evaluate the preconditions and publish the object atomically.
-	objectWriteMu.Lock()
-	defer objectWriteMu.Unlock()
-
-	s3Err = checkWritePreconditions(r, dataPath)
-	if s3Err != nil {
-		_ = os.Remove(tmp)
-		s3Err.Response(w)
-		return
-	}
-
-	err = os.Rename(tmp, dataPath)
-	if err != nil {
-		_ = os.Remove(tmp)
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
-		return
-	}
-
 	etag := hex.EncodeToString(combined.Sum(nil))
 	meta := &objectMeta{
 		ContentType: info.ContentType,
@@ -296,10 +278,9 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 		UserMeta:    info.UserMeta,
 	}
 
-	err = writeMeta(metaPathFor(dataPath), meta)
-	if err != nil {
-		_ = os.Remove(dataPath)
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
+	s3Err = publishObject(r, tmp, dataPath, meta)
+	if s3Err != nil {
+		s3Err.Response(w)
 		return
 	}
 
@@ -343,7 +324,7 @@ func (s *Server) abortMultipartUpload(w http.ResponseWriter, key, uploadID strin
 }
 
 // listMultipartUploads enumerates in-flight uploads. Minimal implementation:
-// returns all uploads regardless of prefix/delimiter parameters.
+// returns the uploads in upload ID order regardless of prefix/delimiter parameters.
 func (s *Server) listMultipartUploads(w http.ResponseWriter, r *http.Request) {
 	type upload struct {
 		Key       string `xml:"Key"`
@@ -352,11 +333,17 @@ func (s *Server) listMultipartUploads(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type result struct {
-		XMLName xml.Name `xml:"ListMultipartUploadsResult"`
-		Uploads []upload `xml:"Upload"`
+		XMLName            xml.Name `xml:"ListMultipartUploadsResult"`
+		UploadIDMarker     string   `xml:"UploadIdMarker,omitempty"`
+		NextKeyMarker      string   `xml:"NextKeyMarker,omitempty"`
+		NextUploadIDMarker string   `xml:"NextUploadIdMarker,omitempty"`
+		IsTruncated        bool     `xml:"IsTruncated"`
+		Uploads            []upload `xml:"Upload"`
 	}
 
-	out := &result{}
+	// The listing is ordered by upload ID, so that alone tells where the next page starts.
+	out := &result{UploadIDMarker: r.URL.Query().Get("upload-id-marker")}
+	keyBytes := 0
 
 	entries, err := os.ReadDir(s.uploadsDir())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -365,8 +352,18 @@ func (s *Server) listMultipartUploads(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || e.Name() <= out.UploadIDMarker {
 			continue
+		}
+
+		// Same page limits as for the object listing.
+		if len(out.Uploads) >= listMaxKeys || keyBytes >= listMaxKeyBytes {
+			last := out.Uploads[len(out.Uploads)-1]
+			out.NextKeyMarker = last.Key
+			out.NextUploadIDMarker = last.UploadID
+			out.IsTruncated = true
+
+			break
 		}
 
 		b, err := os.ReadFile(filepath.Join(s.uploadsDir(), e.Name(), "upload.json"))
@@ -384,16 +381,9 @@ func (s *Server) listMultipartUploads(w http.ResponseWriter, r *http.Request) {
 			UploadID:  e.Name(),
 			Initiated: info.Initiated.UTC().Format("2006-01-02T15:04:05.000Z"),
 		})
+
+		keyBytes += len(info.Key)
 	}
 
-	body, err := xml.Marshal(out)
-	if err != nil {
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/xml")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>`))
-	_, _ = w.Write(body)
+	writeListing(w, out)
 }

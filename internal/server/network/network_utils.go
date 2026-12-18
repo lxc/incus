@@ -1293,6 +1293,11 @@ func InterfaceRemove(nic string) error {
 
 // InterfaceExists returns true if network interface exists.
 func InterfaceExists(nic string) bool {
+	// Path-like names can't be interfaces.
+	if nic == "." || nic == ".." || strings.Contains(nic, "/") {
+		return false
+	}
+
 	if nic != "" && util.PathExists(fmt.Sprintf("/sys/class/net/%s", nic)) {
 		return true
 	}
@@ -1338,6 +1343,16 @@ func IPisNetworkID(subnet *net.IPNet, ipAddress net.IP) bool {
 	return ipAddress.Equal(subnet.IP)
 }
 
+// subnetMaskSize returns the mask size of a subnet, with an IPv4-mapped IPv6 subnet sized as the IPv4 subnet it is.
+func subnetMaskSize(subnet *net.IPNet) (int, int) {
+	ones, bits := subnet.Mask.Size()
+	if bits == 128 && ones >= 96 && subnet.IP.To4() != nil {
+		return ones - 96, 32
+	}
+
+	return ones, bits
+}
+
 // SubnetContains returns true if outerSubnet contains innerSubnet.
 func SubnetContains(outerSubnet *net.IPNet, innerSubnet *net.IPNet) bool {
 	if outerSubnet == nil || innerSubnet == nil {
@@ -1348,8 +1363,8 @@ func SubnetContains(outerSubnet *net.IPNet, innerSubnet *net.IPNet) bool {
 		return false
 	}
 
-	outerOnes, outerBits := outerSubnet.Mask.Size()
-	innerOnes, innerBits := innerSubnet.Mask.Size()
+	outerOnes, outerBits := subnetMaskSize(outerSubnet)
+	innerOnes, innerBits := subnetMaskSize(innerSubnet)
 
 	// Check number of bits in mask match.
 	if innerBits != outerBits {

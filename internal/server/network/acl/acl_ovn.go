@@ -2,6 +2,7 @@ package acl
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,14 +27,15 @@ import (
 
 // OVN ACL rule priorities.
 const (
-	ovnACLPriorityPortGroupDefaultAction      = 0
-	ovnACLPriorityNICDefaultActionEgressAllow = 99
-	ovnACLPriorityNICDefaultActionIngress     = 100
+	ovnACLPriorityPortGroupDefaultAction  = 0
+	ovnACLPriorityNICDefaultActionIngress = 100
 )
 
-// ovnACLPriorityNICDefaultActionEgress needs to be >10 higher than ovnACLPriorityNICDefaultActionIngress so that
-// ingress reject rules (that OVN adds 10 to their priorities) don't prevent egress rules being tested first.
-// An allowing egress default goes below the ingress one instead so the receiving NIC's default still applies.
+// ovnACLNameMaxLength is the longest ACL name (the label of its log entries) that OVN accepts.
+const ovnACLNameMaxLength = 63
+
+// Egress rules are from-lport and ingress rules are to-lport, which OVN evaluates as separate tables.
+// Traffic between two NICs has to pass both, so the priorities only compare within a direction.
 const (
 	ovnACLPriorityNICDefaultActionEgress  = 111
 	ovnACLPrioritySwitchAllow             = 200
@@ -44,6 +46,9 @@ const (
 	ovnACLPriorityPortGroupDrop           = 500
 	ovnACLPriorityReversedPortGroupAllow  = 500
 )
+
+// ovnACLPriorityPortGroupFromLportAllow needs to be >10 higher than the port group priorities it overrides.
+const ovnACLPriorityPortGroupFromLportAllow = 600
 
 // ovnACLPortGroupPrefix prefix used when naming ACL related port groups in OVN.
 const ovnACLPortGroupPrefix = "incus_acl"
@@ -145,6 +150,14 @@ func OVNACLPortGroupNamePrefix(networkACLID int64) string {
 	return fmt.Sprintf("%s%d", ovnACLPortGroupPrefix, networkACLID)
 }
 
+// OVNACLPortGroupMatchesID indicates whether the port group belongs to the Network ACL ID.
+func OVNACLPortGroupMatchesID(portGroup ovn.OVNPortGroup, networkACLID int64) bool {
+	prefix := OVNACLPortGroupNamePrefix(networkACLID)
+
+	// Match the ID as a whole (bare prefix or prefix and separator), so that ACL 1 doesn't match ACL 10.
+	return string(portGroup) == prefix || strings.HasPrefix(string(portGroup), prefix+"_")
+}
+
 // OVNACLDirectionalPortGroups returns the port group names of all kinds for a Network ACL ID.
 func OVNACLDirectionalPortGroups(networkACLID int64) *DirectionalPortGroups {
 	prefix := OVNACLPortGroupNamePrefix(networkACLID)
@@ -227,6 +240,25 @@ var ovnEnsureACLsMu sync.Mutex
 // is checked for existence (it is created & applies network specific ACL rules if not).
 // Returns a revert fail function that can be used to undo this function if a subsequent step fails.
 func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, aclNames []string, reapplyRules bool) (revert.Hook, error) {
+	return ovnEnsureACLs(s, l, client, aclProjectName, aclNameIDs, aclNets, aclNames, reapplyRules, nil, false)
+}
+
+// OVNEnsureACLsTransitional re-applies the ACLs with their egress rules in both directions.
+// This is only for upgrading NICs that still have a to-lport egress default rule, see OVNUpgradeInstanceNICDefaultRules.
+func OVNEnsureACLsTransitional(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, aclNames []string) (revert.Hook, error) {
+	return ovnEnsureACLs(s, l, client, aclProjectName, aclNameIDs, aclNets, aclNames, true, nil, true)
+}
+
+// OVNRouterMemberChange is a child network joining or leaving a logical router ahead of the database.
+type OVNRouterMemberChange struct {
+	RouterNetworkID int64
+	NetworkID       int64
+	Leaving         bool
+}
+
+// ovnEnsureACLs is OVNEnsureACLs with an optional pending change to the networks behind a peer.
+// If legacyEgress is true, the pre-split to-lport egress rules are kept next to the from-lport ones.
+func ovnEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, aclNames []string, reapplyRules bool, memberChange *OVNRouterMemberChange, legacyEgress bool) (revert.Hook, error) {
 	// Concurrent instance starts would otherwise race on creating the same port groups.
 	ovnEnsureACLsMu.Lock()
 	defer ovnEnsureACLsMu.Unlock()
@@ -296,8 +328,17 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 
 				for _, childNetworks := range projectChildren {
 					for childNetID := range childNetworks {
+						if memberChange != nil && memberChange.NetworkID == childNetID {
+							continue
+						}
+
 						peerTargetNetIDs[peerKey] = append(peerTargetNetIDs[peerKey], childNetID)
 					}
+				}
+
+				// A joining child isn't marked as created yet and a leaving one still is.
+				if memberChange != nil && !memberChange.Leaving && memberChange.RouterNetworkID == targetNetID {
+					peerTargetNetIDs[peerKey] = append(peerTargetNetIDs[peerKey], memberChange.NetworkID)
 				}
 			}
 		}
@@ -397,11 +438,13 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 		ovnAddReferencedACLs(aclStatus.aclInfo, referencedACLs)
 	}
 
-	if reapplyRules {
-		// Also add referenced ACLs in existing ACL rulesets if reapplying rules, as they may have changed.
-		for _, aclStatus := range existingACLPortGroups {
-			ovnAddReferencedACLs(aclStatus.aclInfo, referencedACLs)
+	// Also add referenced ACLs in existing ACL rulesets that are about to have their rules applied.
+	for _, aclStatus := range existingACLPortGroups {
+		if aclStatus.aclInfo == nil {
+			continue
 		}
+
+		ovnAddReferencedACLs(aclStatus.aclInfo, referencedACLs)
 	}
 
 	// Remove any references for our creation ACLs as we don't want to try and create them twice.
@@ -449,7 +492,7 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 
 		// Now apply our ACL rules to port group (and any per-ACL-per-network port groups needed).
 		aclStatus.aclInfo.Project = aclProjectName
-		err = ovnApplyToPortGroup(s, l, client, aclStatus.aclInfo, aclStatus.name, aclNameIDs, aclNets, peerTargetNetIDs)
+		err = ovnApplyToPortGroup(s, l, client, aclStatus.aclInfo, aclStatus.name, aclNameIDs, aclNets, peerTargetNetIDs, legacyEgress)
 		if err != nil {
 			return nil, fmt.Errorf("Failed applying ACL rules to directional port groups %s for security ACL %q setup: %w", dPortGroups.Prefix, aclStatus.name, err)
 		}
@@ -483,7 +526,7 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 		if aclStatus.aclInfo != nil {
 			l.Debug("Applying ACL rules to OVN port group", logger.Ctx{"networkACL": aclStatus.name, "directionalPortGroup": dPortGroups.Prefix})
 			aclStatus.aclInfo.Project = aclProjectName
-			err := ovnApplyToPortGroup(s, l, client, aclStatus.aclInfo, aclStatus.name, aclNameIDs, aclNets, peerTargetNetIDs)
+			err := ovnApplyToPortGroup(s, l, client, aclStatus.aclInfo, aclStatus.name, aclNameIDs, aclNets, peerTargetNetIDs, legacyEgress)
 			if err != nil {
 				return nil, fmt.Errorf("Failed applying ACL rules to directional port groups %s for security ACL %q setup: %w", dPortGroups.Prefix, aclStatus.name, err)
 			}
@@ -494,6 +537,121 @@ func OVNEnsureACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectNa
 	reverter.Success()
 
 	return cleanup, nil
+}
+
+// OVNReapplyPeerACLs re-applies the ACLs of a project that have a rule referring to a peer of networkName.
+// Such rules are expanded to the networks behind the peer's logical router, so this is needed when those change.
+func OVNReapplyPeerACLs(s *state.State, l logger.Logger, client *ovn.NB, aclProjectName string, networkName string, memberChange *OVNRouterMemberChange) error {
+	var acls []cluster.NetworkACL
+
+	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		acls, err = cluster.GetNetworkACLs(ctx, tx.Tx(), cluster.NetworkACLFilter{Project: &aclProjectName})
+
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("Failed getting network ACLs for project %q: %w", aclProjectName, err)
+	}
+
+	aclNameIDs := make(map[string]int64, len(acls))
+	for _, acl := range acls {
+		aclNameIDs[acl.Name] = int64(acl.ID)
+	}
+
+	peerPrefix := fmt.Sprintf("@%s/", networkName)
+	usesPeer := func(rules []api.NetworkACLRule) bool {
+		for _, rule := range rules {
+			subjects := slices.Concat(util.SplitNTrimSpace(rule.Source, ",", -1, true), util.SplitNTrimSpace(rule.Destination, ",", -1, true))
+			if slices.ContainsFunc(subjects, func(subject string) bool { return strings.HasPrefix(subject, peerPrefix) }) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	for _, acl := range acls {
+		if !usesPeer(acl.Ingress) && !usesPeer(acl.Egress) {
+			continue
+		}
+
+		// ACLs without rules in OVN get expanded when they are first applied.
+		portGroupsExist, portGroupsHaveACLs, err := OVNACLDirectionalPortGroups(int64(acl.ID)).Exist(client)
+		if err != nil {
+			return err
+		}
+
+		if !portGroupsExist || !portGroupsHaveACLs {
+			continue
+		}
+
+		// Network specific rules are applied to each OVN network using the ACL.
+		aclNets := map[string]NetworkACLUsage{}
+		err = NetworkUsage(s, aclProjectName, []string{acl.Name}, aclNets)
+		if err != nil {
+			return fmt.Errorf("Failed getting ACL network usage: %w", err)
+		}
+
+		for aclNetName, aclNet := range aclNets {
+			if aclNet.Type != "ovn" {
+				delete(aclNets, aclNetName)
+			}
+		}
+
+		_, err = ovnEnsureACLs(s, l, client, aclProjectName, aclNameIDs, aclNets, []string{acl.Name}, true, memberChange, false)
+		if err != nil {
+			return fmt.Errorf("Failed ensuring ACL %q is configured in OVN: %w", acl.Name, err)
+		}
+	}
+
+	return nil
+}
+
+// OVNValidateACLPeers returns an error if any of the ACLs has a rule for a peer of a network other than the one specified.
+func OVNValidateACLPeers(s *state.State, projectName string, networkName string, aclNames ...string) error {
+	return s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		for _, aclName := range aclNames {
+			_, aclInfo, err := cluster.GetNetworkACLAPI(ctx, tx.Tx(), projectName, aclName)
+			if err != nil {
+				return fmt.Errorf("Failed loading ACL %q: %w", aclName, err)
+			}
+
+			if ovnRulesNeedOtherNetworkPeer(networkName, append(aclInfo.Ingress, aclInfo.Egress...)...) {
+				return fmt.Errorf("ACL %q requiring a peer of another network cannot be applied to network %q", aclName, networkName)
+			}
+		}
+
+		return nil
+	})
+}
+
+// ovnRulesNeedOtherNetworkPeer returns whether any enabled rule has a peer of another network as a subject.
+func ovnRulesNeedOtherNetworkPeer(networkName string, rules ...api.NetworkACLRule) bool {
+	for _, rule := range rules {
+		if rule.State == "disabled" {
+			continue
+		}
+
+		subjects := util.SplitNTrimSpace(rule.Source, ",", -1, true)
+		subjects = append(subjects, util.SplitNTrimSpace(rule.Destination, ",", -1, true)...)
+
+		for _, subject := range subjects {
+			// Only peer subjects (@<network>/<peer>) are tied to a network.
+			after, ok := strings.CutPrefix(subject, "@")
+			if !ok {
+				continue
+			}
+
+			peerNetworkName, _, ok := strings.Cut(after, "/")
+			if ok && peerNetworkName != networkName {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // ovnAddReferencedACLs adds to the referencedACLNames any ACLs referenced by the rules in the supplied ACL.
@@ -549,7 +707,8 @@ func replaceAddressSetNames(subject string, addressSetIDs map[string]int) string
 }
 
 // ovnApplyToPortGroup applies the rules in the specified ACL to the specified port group.
-func ovnApplyToPortGroup(s *state.State, l logger.Logger, client *ovn.NB, aclInfo *api.NetworkACL, aclName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, peerTargetNetIDs map[cluster.NetworkPeerConnection][]int64) error {
+// If legacyEgress is true, the pre-split to-lport egress rules are kept next to the from-lport ones.
+func ovnApplyToPortGroup(s *state.State, l logger.Logger, client *ovn.NB, aclInfo *api.NetworkACL, aclName string, aclNameIDs map[string]int64, aclNets map[string]NetworkACLUsage, peerTargetNetIDs map[cluster.NetworkPeerConnection][]int64, legacyEgress bool) error {
 	directionalPortGroups := OVNACLDirectionalPortGroups(aclNameIDs[aclName])
 	// Create slice for port group rules that has the capacity for ingress and egress rules, plus default rule.
 	ingressPGRules := make([]ovn.OVNACLRule, 0)
@@ -604,7 +763,7 @@ func ovnApplyToPortGroup(s *state.State, l logger.Logger, client *ovn.NB, aclInf
 		}
 	}
 	// convertACLRules converts the ACL rules to OVN ACL rules.
-	convertACLRules := func(portGroupName ovn.OVNPortGroup, direction string, reversed bool, rules ...api.NetworkACLRule) error {
+	convertACLRules := func(portGroupName ovn.OVNPortGroup, direction string, reversed bool, legacy bool, rules ...api.NetworkACLRule) error {
 		for ruleIndex, rule := range rules {
 			if rule.State == "disabled" {
 				continue
@@ -614,12 +773,13 @@ func ovnApplyToPortGroup(s *state.State, l logger.Logger, client *ovn.NB, aclInf
 			rule.Source = replaceAddressSetNames(rule.Source, addressSetIDs)
 			rule.Destination = replaceAddressSetNames(rule.Destination, addressSetIDs)
 
-			ovnACLRule, isAllRule, networkSpecific, networkPeers, err := ovnRuleCriteriaToOVNACLRule(s, direction, &rule, portGroupName, aclNameIDs, peerTargetNetIDs, reversed)
+			ovnACLRule, isAllRule, networkSpecific, networkPeers, err := ovnRuleCriteriaToOVNACLRule(s, direction, &rule, portGroupName, aclNameIDs, peerTargetNetIDs, reversed, legacy)
 			if err != nil {
 				return err
 			}
 
-			if rule.State == "logged" {
+			// Don't log twice when the legacy egress rules are kept.
+			if rule.State == "logged" && !legacy {
 				ovnACLRule.Log = true
 				ovnACLRule.LogName = fmt.Sprintf("%s-%s-%d", portGroupName, direction, ruleIndex)
 			}
@@ -644,31 +804,47 @@ func ovnApplyToPortGroup(s *state.State, l logger.Logger, client *ovn.NB, aclInf
 		return nil
 	}
 
-	err := convertACLRules(directionalPortGroups.Ingress, "ingress", false, aclInfo.Ingress...)
+	err := convertACLRules(directionalPortGroups.Ingress, "ingress", false, false, aclInfo.Ingress...)
 	if err != nil {
 		return fmt.Errorf("Failed converting ACL %q ingress rules for port group %q: %w", aclInfo.Name, directionalPortGroups.Ingress, err)
 	}
 
-	err = convertACLRules(directionalPortGroups.Egress, "egress", false, aclInfo.Egress...)
+	err = convertACLRules(directionalPortGroups.Egress, "egress", false, false, aclInfo.Egress...)
 	if err != nil {
 		return fmt.Errorf("Failed converting ACL %q egress rules for port group %q: %w", aclInfo.Name, directionalPortGroups.Egress, err)
 	}
 
-	err = convertACLRules(directionalPortGroups.IngressReversed, "ingress", true, aclInfo.Ingress...)
+	err = convertACLRules(directionalPortGroups.IngressReversed, "ingress", true, false, aclInfo.Ingress...)
 	if err != nil {
 		return fmt.Errorf("Failed converting ACL %q reverted ingress rules for port group %q: %w", aclInfo.Name, directionalPortGroups.IngressReversed, err)
 	}
 
-	err = convertACLRules(directionalPortGroups.EgressReversed, "egress", true, aclInfo.Egress...)
+	err = convertACLRules(directionalPortGroups.EgressReversed, "egress", true, false, aclInfo.Egress...)
 	if err != nil {
 		return fmt.Errorf("Failed converting ACL %q reverted egress rules for port group %q: %w", aclInfo.Name, directionalPortGroups.EgressReversed, err)
 	}
 
-	allPGRules = addPortGroupDefaultAction(directionalPortGroups.All, allPGRules)
-	ingressPGRules = addPortGroupDefaultAction(directionalPortGroups.Ingress, ingressPGRules)
-	egressPGRules = addPortGroupDefaultAction(directionalPortGroups.Egress, egressPGRules)
-	revIngressPGRules = addPortGroupDefaultAction(directionalPortGroups.IngressReversed, revIngressPGRules)
-	revEgressPGRules = addPortGroupDefaultAction(directionalPortGroups.EgressReversed, revEgressPGRules)
+	// Keep the legacy egress rules for NICs that still have a to-lport egress default rule.
+	if legacyEgress {
+		err = convertACLRules(directionalPortGroups.Egress, "egress", false, true, aclInfo.Egress...)
+		if err != nil {
+			return fmt.Errorf("Failed converting ACL %q legacy egress rules for port group %q: %w", aclInfo.Name, directionalPortGroups.Egress, err)
+		}
+
+		err = convertACLRules(directionalPortGroups.EgressReversed, "egress", true, true, aclInfo.Egress...)
+		if err != nil {
+			return fmt.Errorf("Failed converting ACL %q legacy reverted egress rules for port group %q: %w", aclInfo.Name, directionalPortGroups.EgressReversed, err)
+		}
+	}
+
+	egressPGRules = addPortGroupFromLportAllow(directionalPortGroups.Egress, egressPGRules)
+	revEgressPGRules = addPortGroupFromLportAllow(directionalPortGroups.EgressReversed, revEgressPGRules)
+
+	allPGRules = addPortGroupDefaultAction(directionalPortGroups.All, allPGRules, legacyEgress)
+	ingressPGRules = addPortGroupDefaultAction(directionalPortGroups.Ingress, ingressPGRules, legacyEgress)
+	egressPGRules = addPortGroupDefaultAction(directionalPortGroups.Egress, egressPGRules, legacyEgress)
+	revIngressPGRules = addPortGroupDefaultAction(directionalPortGroups.IngressReversed, revIngressPGRules, legacyEgress)
+	revEgressPGRules = addPortGroupDefaultAction(directionalPortGroups.EgressReversed, revEgressPGRules, legacyEgress)
 
 	// Check ACL is only being applied to networks that have the required peers.
 	for _, aclNet := range aclNets {
@@ -727,12 +903,14 @@ func ovnApplyToPortGroup(s *state.State, l logger.Logger, client *ovn.NB, aclInf
 
 // ovnRuleCriteriaToOVNACLRule converts an ACL rule into an OVNACLRule for an OVN port group or network.
 // Returns a bool indicating if any of the rule subjects are network specific.
-func ovnRuleCriteriaToOVNACLRule(s *state.State, direction string, rule *api.NetworkACLRule, portGroupName ovn.OVNPortGroup, aclNameIDs map[string]int64, peerTargetNetIDs map[cluster.NetworkPeerConnection][]int64, reversed bool) (ovn.OVNACLRule, bool, bool, []cluster.NetworkPeerConnection, error) {
+// Egress rules are from-lport rules matching on the sending port and ingress rules to-lport ones on the receiving port.
+// If legacy is true, egress rules are converted to the pre-split to-lport rules matching on source addresses.
+func ovnRuleCriteriaToOVNACLRule(s *state.State, direction string, rule *api.NetworkACLRule, portGroupName ovn.OVNPortGroup, aclNameIDs map[string]int64, peerTargetNetIDs map[cluster.NetworkPeerConnection][]int64, reversed bool, legacy bool) (ovn.OVNACLRule, bool, bool, []cluster.NetworkPeerConnection, error) {
 	networkSpecific := false
 	isAllRule := false
 	networkPeersNeeded := make([]cluster.NetworkPeerConnection, 0)
 	portGroupRule := ovn.OVNACLRule{
-		Direction: "to-lport", // Always use this so that outport is available to Match.
+		Direction: "to-lport", // Use this by default so that outport is available to Match.
 	}
 
 	// Populate Action and Priority based on rule's Action.
@@ -758,7 +936,14 @@ func ovnRuleCriteriaToOVNACLRule(s *state.State, direction string, rule *api.Net
 	case "ingress":
 		matchParts = []string{fmt.Sprintf("outport == @%s", portGroupName)}
 	case "egress":
-		matchParts = []string{ovnPortGroupSourceMatch(portGroupName)}
+		if legacy {
+			matchParts = []string{ovnPortGroupSourceMatch(portGroupName)}
+		} else {
+			// Port groups expand to locally bound ports, which is where from-lport rules are evaluated.
+			portGroupRule.Direction = "from-lport"
+			matchParts = []string{fmt.Sprintf("inport == @%s", portGroupName)}
+		}
+
 	default:
 		matchParts = []string{fmt.Sprintf("(%s || outport == @%s)", ovnPortGroupSourceMatch(portGroupName), portGroupName)}
 	}
@@ -862,20 +1047,31 @@ func ovnRuleSubjectToOVNACLMatch(s *state.State, direction string, aclNameIDs ma
 				return "", false, false, nil, fmt.Errorf("Invalid IP range %q", subjectCriterion)
 			}
 
-			ip := net.ParseIP(criterionParts[0])
-			if ip != nil {
+			// Use the parsed addresses as OVN refuses IPv4-mapped ones in an ip4 match.
+			start := net.ParseIP(criterionParts[0])
+			end := net.ParseIP(criterionParts[1])
+			if start != nil && end != nil {
 				protocol := "ip4"
-				if ip.To4() == nil {
+				if start.To4() == nil {
 					protocol = "ip6"
 				}
 
-				fieldParts = append(fieldParts, fmt.Sprintf("(%s.%s >= %s && %s.%s <= %s)", protocol, direction, criterionParts[0], protocol, direction, criterionParts[1]))
+				fieldParts = append(fieldParts, fmt.Sprintf("(%s.%s >= %s && %s.%s <= %s)", protocol, direction, start.String(), protocol, direction, end.String()))
 			}
 		} else {
 			// Try parsing subject as single IP or CIDR.
+			// Use the parsed value as OVN refuses CIDRs with host bits set and IPv4-mapped addresses.
+			var subject string
+
 			ip := net.ParseIP(subjectCriterion)
-			if ip == nil {
-				ip, _, _ = net.ParseCIDR(subjectCriterion)
+			if ip != nil {
+				subject = ip.String()
+			} else {
+				_, ipNet, err := net.ParseCIDR(subjectCriterion)
+				if err == nil {
+					ip = ipNet.IP
+					subject = ipNet.String()
+				}
 			}
 
 			if ip != nil {
@@ -884,7 +1080,7 @@ func ovnRuleSubjectToOVNACLMatch(s *state.State, direction string, aclNameIDs ma
 					protocol = "ip6"
 				}
 
-				fieldParts = append(fieldParts, fmt.Sprintf("%s.%s == %s", protocol, direction, subjectCriterion))
+				fieldParts = append(fieldParts, fmt.Sprintf("%s.%s == %s", protocol, direction, subject))
 			} else {
 				// If not valid IP subnet, check if subject is ACL name or address set or network peer name.
 				if slices.Contains(ruleSubjectInternalAliases, subjectCriterion) {
@@ -961,6 +1157,97 @@ func OVNApplyUplinkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, provi
 	return nil
 }
 
+// ovnBaselineRouterSolicitationMatch returns the match for IPv6 router solicitations to the router.
+func ovnBaselineRouterSolicitationMatch(routerPortName ovn.OVNSwitchPort) string {
+	return fmt.Sprintf(`outport == "%s" && ip6.dst == ff02::2 && nd_rs`, routerPortName)
+}
+
+// ovnBaselineDHCPMatch returns the match for broadcast and multicast DHCP requests to the router.
+func ovnBaselineDHCPMatch(routerPortName ovn.OVNSwitchPort) string {
+	return fmt.Sprintf(`outport == "%s" && ((ip4.dst == 255.255.255.255 && udp.dst == 67) || (ip6.dst == ff02::1:2 && udp.dst == 547))`, routerPortName)
+}
+
+// ovnBaselineRouterDHCPRule returns the rule allowing unicast DHCP to an internal router IP.
+func ovnBaselineRouterDHCPRule(routerPortName ovn.OVNSwitchPort, routerIP net.IP) ovn.OVNACLRule {
+	ipVersion := 4
+	dhcpPort := 67
+	if routerIP.To4() == nil {
+		ipVersion = 6
+		dhcpPort = 547
+	}
+
+	return ovn.OVNACLRule{
+		Direction: "to-lport",
+		Action:    "allow",
+		Priority:  ovnACLPrioritySwitchAllow,
+		Match:     fmt.Sprintf(`outport == "%s" && ip%d.dst == %s && udp.dst == %d`, routerPortName, ipVersion, routerIP, dhcpPort),
+	}
+}
+
+// ovnBaselineEgressRules returns the from-lport counterparts of the baseline rules for traffic sent by the NICs.
+func ovnBaselineEgressRules(routerPortName ovn.OVNSwitchPort, rules []ovn.OVNACLRule) []ovn.OVNACLRule {
+	egressRules := make([]ovn.OVNACLRule, 0, len(rules))
+
+	for _, rule := range rules {
+		// Skip the rules for traffic coming from the router.
+		if rule.Direction != "to-lport" || strings.HasPrefix(rule.Match, "inport == ") {
+			continue
+		}
+
+		// The outport isn't known yet when the from-lport rules are evaluated.
+		rule.Direction = "from-lport"
+		rule.Match = strings.TrimPrefix(rule.Match, fmt.Sprintf(`outport == "%s" && `, routerPortName))
+		egressRules = append(egressRules, rule)
+	}
+
+	return egressRules
+}
+
+// OVNUpgradeNetworkBaselineRules narrows the DHCP and router solicitation baseline rules of an existing switch.
+// It also adds the from-lport baseline rules if missing.
+func OVNUpgradeNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, routerPortName ovn.OVNSwitchPort, intRouterIPs []net.IP) error {
+	rules, err := client.GetLogicalSwitchACLRules(context.TODO(), switchName)
+	if err != nil {
+		return err
+	}
+
+	// The from-lport rules are derived from the to-lport ones.
+	existingRules := len(rules)
+	rules = slices.DeleteFunc(rules, func(rule ovn.OVNACLRule) bool { return rule.Direction != "to-lport" })
+
+	oldRouterSolicitationMatch := fmt.Sprintf(`outport == "%s" && nd_rs`, routerPortName)
+	oldDHCPMatch := fmt.Sprintf(`outport == "%s" && ((ip4 && udp.dst == 67) || (ip6 && udp.dst == 547))`, routerPortName)
+
+	changed := false
+	for i, rule := range rules {
+		switch rule.Match {
+		case oldRouterSolicitationMatch:
+			rules[i].Match = ovnBaselineRouterSolicitationMatch(routerPortName)
+			changed = true
+		case oldDHCPMatch:
+			rules[i].Match = ovnBaselineDHCPMatch(routerPortName)
+			changed = true
+
+			for _, intRouterIP := range intRouterIPs {
+				rules = append(rules, ovnBaselineRouterDHCPRule(routerPortName, intRouterIP))
+			}
+		}
+	}
+
+	rules = append(rules, ovnBaselineEgressRules(routerPortName, rules)...)
+
+	if !changed && len(rules) == existingRules {
+		return nil
+	}
+
+	err = client.UpdateLogicalSwitchACLRules(context.TODO(), switchName, rules...)
+	if err != nil {
+		return fmt.Errorf("Failed applying baseline ACL rules to logical switch %q: %w", switchName, err)
+	}
+
+	return nil
+}
+
 // OVNApplyNetworkBaselineRules applies preset baseline logical switch rules to a allow access to network services.
 func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, routerPortName ovn.OVNSwitchPort, intRouterIPs []*net.IPNet, dnsIPs []net.IP) error {
 	rules := []ovn.OVNACLRule{
@@ -980,7 +1267,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			Direction: "to-lport",
 			Action:    "allow",
 			Priority:  ovnACLPrioritySwitchAllow,
-			Match:     fmt.Sprintf(`outport == "%s" && nd_rs`, routerPortName), // IPv6 router solicitation to router.
+			Match:     ovnBaselineRouterSolicitationMatch(routerPortName), // IPv6 router solicitation to router.
 		},
 		{
 			Direction: "to-lport",
@@ -998,7 +1285,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			Direction: "to-lport",
 			Action:    "allow",
 			Priority:  ovnACLPrioritySwitchAllow,
-			Match:     fmt.Sprintf(`outport == "%s" && ((ip4 && udp.dst == 67) || (ip6 && udp.dst == 547))`, routerPortName), // DHCP to router.
+			Match:     ovnBaselineDHCPMatch(routerPortName), // DHCP broadcast/multicast to router.
 		},
 		// These 3 rules allow packets sent by the ACL when matching a reject rule. It is very important
 		// that they are allowed when no stateful rules are in use, otherwise a bug in OVN causes it to
@@ -1024,7 +1311,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 		},
 	}
 
-	// Add rules to allow ping to/from internal router IPs.
+	// Add rules to allow ping to/from and unicast DHCP to internal router IPs.
 	for _, intRouterIP := range intRouterIPs {
 		ipVersion := 4
 		icmpPingType := 8
@@ -1049,6 +1336,7 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 				Priority:  ovnACLPrioritySwitchAllow,
 				Match:     fmt.Sprintf(`inport == "%s" && icmp%d.type == %d && ip%d.src == %s`, routerPortName, ipVersion, icmpPingReplyType, ipVersion, intRouterIP.IP),
 			},
+			ovnBaselineRouterDHCPRule(routerPortName, intRouterIP.IP),
 		)
 	}
 
@@ -1069,6 +1357,9 @@ func OVNApplyNetworkBaselineRules(client *ovn.NB, switchName ovn.OVNSwitch, rout
 			},
 		)
 	}
+
+	// Traffic sent by the NICs also has to get past their egress rules.
+	rules = append(rules, ovnBaselineEgressRules(routerPortName, rules)...)
 
 	err := client.UpdateLogicalSwitchACLRules(context.TODO(), switchName, rules...)
 	if err != nil {
@@ -1124,12 +1415,11 @@ func OVNPortGroupDeleteIfUnused(s *state.State, l logger.Logger, client *ovn.NB,
 		return fmt.Errorf("Failed getting port groups for project %q: %w", aclProjectName, err)
 	}
 
-	// hasKeeperPrefix indicates if the port group provided matches the prefix of one of the keepACLs.
+	// hasKeeperPrefix indicates if the port group provided belongs to one of the keepACLs.
 	// This will include ACL network port groups too.
 	hasKeeperPrefix := func(portGroup ovn.OVNPortGroup) bool {
 		for _, keepACLName := range keepACLs {
-			keepACLPortGroup := OVNACLPortGroupNamePrefix(aclNameIDs[keepACLName])
-			if strings.HasPrefix(string(portGroup), keepACLPortGroup) {
+			if OVNACLPortGroupMatchesID(portGroup, aclNameIDs[keepACLName]) {
 				return true
 			}
 		}
@@ -1339,6 +1629,19 @@ func OVNPortGroupInstanceNICSchedule(portUUID ovn.OVNSwitchPortUUID, changeSet m
 	}
 }
 
+// ovnInstanceNICLogPrefix shortens a log prefix that would make the NIC default rule names too long for OVN.
+func ovnInstanceNICLogPrefix(logPrefix string) string {
+	maxLength := ovnACLNameMaxLength - len("-ingress")
+	if len(logPrefix) <= maxLength {
+		return logPrefix
+	}
+
+	// Keep the start of the prefix and replace the rest with a hash of the whole.
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(logPrefix)))[:8]
+
+	return fmt.Sprintf("%s-%s", logPrefix[:maxLength-len(hash)-1], hash)
+}
+
 // OVNApplyInstanceNICDefaultRules applies instance NIC default rules to per-network port group.
 func OVNApplyInstanceNICDefaultRules(client *ovn.NB, switchPortGroup ovn.OVNPortGroup, logPrefix string, nicPortName ovn.OVNSwitchPort, ingressAction string, ingressLogged bool, egressAction string, egressLogged bool) error {
 	if !slices.Contains(ValidActions, ingressAction) {
@@ -1349,22 +1652,25 @@ func OVNApplyInstanceNICDefaultRules(client *ovn.NB, switchPortGroup ovn.OVNPort
 		return fmt.Errorf("Invalid egress action %q", egressAction)
 	}
 
-	egressPriority := ovnACLPriorityNICDefaultActionEgress
-	if egressAction == "allow" || egressAction == "allow-stateless" {
-		egressPriority = ovnACLPriorityNICDefaultActionEgressAllow
+	// Track the connections allowed by default so that their replies get past the other direction's rules.
+	if ingressAction == "allow" {
+		ingressAction = "allow-related"
 	}
 
 	if egressAction == "allow" {
 		egressAction = "allow-related"
 	}
 
+	// The prefix holds the device name, which can be too long for an OVN ACL name.
+	logPrefix = ovnInstanceNICLogPrefix(logPrefix)
+
 	rules := []ovn.OVNACLRule{
 		{
-			Direction: "to-lport",
+			Direction: "from-lport",
 			Action:    egressAction,
 			Log:       egressLogged,
 			LogName:   fmt.Sprintf("%s-egress", logPrefix), // Max 63 chars.
-			Priority:  egressPriority,
+			Priority:  ovnACLPriorityNICDefaultActionEgress,
 			Match:     fmt.Sprintf(`inport == "%s"`, nicPortName), // From NIC.
 		},
 		{
@@ -1380,6 +1686,61 @@ func OVNApplyInstanceNICDefaultRules(client *ovn.NB, switchPortGroup ovn.OVNPort
 	err := client.UpdatePortGroupPortACLRules(context.TODO(), switchPortGroup, nicPortName, rules...)
 	if err != nil {
 		return fmt.Errorf("Failed applying instance NIC default ACL rules for port %q: %w", nicPortName, err)
+	}
+
+	return nil
+}
+
+// ovnUpgradeInstanceNICDefaultRule converts a pre-split instance NIC default rule, returns whether it changed.
+func ovnUpgradeInstanceNICDefaultRule(rule *ovn.OVNACLRule) bool {
+	if rule.Direction != "to-lport" {
+		return false
+	}
+
+	// The egress default rule used to be a to-lport rule matching on inport.
+	if strings.HasPrefix(rule.Match, `inport == "`) {
+		rule.Direction = "from-lport"
+		rule.Priority = ovnACLPriorityNICDefaultActionEgress
+
+		return true
+	}
+
+	// The ingress default rule didn't explicitly track connections.
+	if rule.Action == "allow" {
+		rule.Action = "allow-related"
+
+		return true
+	}
+
+	return false
+}
+
+// OVNInstanceNICDefaultRulesNeedUpgrade returns whether a network has to-lport instance NIC egress default rules.
+func OVNInstanceNICDefaultRulesNeedUpgrade(client *ovn.NB, networkID int64) (bool, error) {
+	needed := false
+
+	_, err := client.UpdatePortGroupACLRulesFunc(context.TODO(), OVNIntSwitchPortGroupName(networkID), func(rule *ovn.OVNACLRule) bool {
+		// Only the egress default rules need the ACLs to be re-applied around their move.
+		checkRule := *rule
+		if ovnUpgradeInstanceNICDefaultRule(&checkRule) && checkRule.Direction != rule.Direction {
+			needed = true
+		}
+
+		return false
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return needed, nil
+}
+
+// OVNUpgradeInstanceNICDefaultRules moves the egress default rules of a network's instance NICs to from-lport.
+// The egress rules of the ACLs must be present in both directions by then (see OVNEnsureACLsTransitional).
+func OVNUpgradeInstanceNICDefaultRules(client *ovn.NB, networkID int64) error {
+	_, err := client.UpdatePortGroupACLRulesFunc(context.TODO(), OVNIntSwitchPortGroupName(networkID), ovnUpgradeInstanceNICDefaultRule)
+	if err != nil {
+		return fmt.Errorf("Failed moving the instance NIC default egress ACL rules of network %d: %w", networkID, err)
 	}
 
 	return nil
@@ -1489,23 +1850,52 @@ func ovnParseLogEntry(input string, prefix string) string {
 	return string(out)
 }
 
-func addPortGroupDefaultAction(portGroupName ovn.OVNPortGroup, portGroupRules []ovn.OVNACLRule) []ovn.OVNACLRule {
-	// Add default rule to port group ACL.
+// addPortGroupFromLportAllow keeps the from-lport egress rules away from the requests that OVN answers itself.
+func addPortGroupFromLportAllow(portGroupName ovn.OVNPortGroup, portGroupRules []ovn.OVNACLRule) []ovn.OVNACLRule {
+	// OVN answers those after the from-lport rules, which would otherwise apply to them.
+	return append(
+		portGroupRules,
+		ovn.OVNACLRule{
+			Direction: "from-lport",
+			Action:    "allow",
+			Priority:  ovnACLPriorityPortGroupFromLportAllow,
+			Match:     fmt.Sprintf("inport == @%s && (arp || nd || nd_rs)", portGroupName), // Neighbor discovery and IPv6 router solicitation.  // codespell:ignore nd
+		},
+		ovn.OVNACLRule{
+			Direction: "from-lport",
+			Action:    "allow",
+			Priority:  ovnACLPriorityPortGroupFromLportAllow,
+			Match:     fmt.Sprintf("inport == @%s && ((ip4.dst == 255.255.255.255 && udp.src == 68 && udp.dst == 67) || (ip6.dst == ff02::1:2 && udp.src == 546 && udp.dst == 547))", portGroupName), // DHCP requests.
+		},
+	)
+}
+
+// addPortGroupDefaultAction adds the failsafe default rules (one per direction) to the port group rules.
+// If legacyEgress is true, the from-lport one is left out as the NICs may not have a from-lport default rule yet.
+func addPortGroupDefaultAction(portGroupName ovn.OVNPortGroup, portGroupRules []ovn.OVNACLRule, legacyEgress bool) []ovn.OVNACLRule {
 	// This is a failsafe to drop unmatched traffic if the per-NIC default rule has unexpectedly not kicked in.
-	defaultAction := "drop"
-	defaultLogged := false
+	portGroupRules = append(portGroupRules, ovn.OVNACLRule{
+		Direction: "to-lport",
+		Action:    "drop",
+		Priority:  ovnACLPriorityPortGroupDefaultAction, // Lowest priority to catch only unmatched traffic.
+		Match:     fmt.Sprintf("outport == @%s", portGroupName),
+		LogName:   string(portGroupName),
+	})
+
+	if legacyEgress {
+		return portGroupRules
+	}
 
 	return append(portGroupRules, ovn.OVNACLRule{
-		Direction: "to-lport", // Always use this so that outport is available to Match.
-		Action:    defaultAction,
+		Direction: "from-lport",
+		Action:    "drop",
 		Priority:  ovnACLPriorityPortGroupDefaultAction, // Lowest priority to catch only unmatched traffic.
-		Match:     fmt.Sprintf("(%s || outport == @%s)", ovnPortGroupSourceMatch(portGroupName), portGroupName),
-		Log:       defaultLogged,
+		Match:     fmt.Sprintf("inport == @%s", portGroupName),
 		LogName:   string(portGroupName),
 	})
 }
 
-// ovnPortGroupSourceMatch returns a match for traffic sourced from the port group's addresses.
+// ovnPortGroupSourceMatch returns the pre-split egress match for traffic sourced from the port group's addresses.
 func ovnPortGroupSourceMatch(portGroupName ovn.OVNPortGroup) string {
 	return fmt.Sprintf("(ip4.src == $%s_ip4 || ip6.src == $%s_ip6)", portGroupName, portGroupName)
 }

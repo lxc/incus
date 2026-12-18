@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -165,61 +166,77 @@ func (d *common) validateAddresses(addresses []string) error {
 	}
 
 	// Interval sets refuse overlapping members, so catch those before nftables does.
-	nets := []*net.IPNet{}
+	intervals := make([]addressInterval, 0, len(addresses))
 	for _, addr := range addresses {
-		addrNets, err := addressNets(addr)
+		interval, err := parseAddressInterval(addr)
 		if err != nil {
 			return err
 		}
 
-		for _, addrNet := range addrNets {
-			for _, existing := range nets {
-				if existing.Contains(addrNet.IP) || addrNet.Contains(existing.IP) {
-					return fmt.Errorf("Address %q overlaps with %q", addrNet.String(), existing.String())
-				}
-			}
+		intervals = append(intervals, interval)
+	}
 
-			nets = append(nets, addrNet)
+	// Once sorted by family and first address, overlapping members are always next to each other.
+	slices.SortFunc(intervals, func(a addressInterval, b addressInterval) int {
+		return a.first.Compare(b.first)
+	})
+
+	for i := 1; i < len(intervals); i++ {
+		previous := intervals[i-1]
+		if intervals[i].first.Compare(previous.last) <= 0 {
+			return fmt.Errorf("Address %q overlaps with %q", intervals[i].member, previous.member)
 		}
 	}
 
 	return nil
 }
 
-// addressNets returns the networks covered by an address set member.
-func addressNets(addr string) ([]*net.IPNet, error) {
-	ip := net.ParseIP(addr)
-	if ip != nil {
-		return []*net.IPNet{ipToNet(ip)}, nil
-	}
-
-	_, ipNet, err := net.ParseCIDR(addr)
-	if err == nil {
-		return []*net.IPNet{ipNet}, nil
-	}
-
-	// Ranges were already validated, they only expand to individual addresses.
-	ips, err := expandIPRange(addr)
-	if err != nil {
-		return nil, err
-	}
-
-	nets := make([]*net.IPNet, 0, len(ips))
-	for _, rangeIP := range ips {
-		nets = append(nets, ipToNet(net.ParseIP(rangeIP)))
-	}
-
-	return nets, nil
+// addressInterval holds the first and last address covered by an address set member.
+type addressInterval struct {
+	member string
+	first  netip.Addr
+	last   netip.Addr
 }
 
-// ipToNet returns the single address network for an IP.
-func ipToNet(ip net.IP) *net.IPNet {
-	bits := 128
-	if ip.To4() != nil {
-		bits = 32
+// parseAddressInterval returns the first and last address covered by an address set member.
+func parseAddressInterval(member string) (addressInterval, error) {
+	var firstIP, lastIP net.IP
+
+	_, ipNet, err := net.ParseCIDR(member)
+	if err == nil {
+		firstIP = ipNet.IP
+		lastIP = make(net.IP, len(ipNet.IP))
+		for i := range lastIP {
+			lastIP[i] = ipNet.IP[i] | ^ipNet.Mask[i]
+		}
+	} else {
+		// Single addresses and ranges were already validated.
+		start, end, isRange := strings.Cut(member, "-")
+		if !isRange {
+			end = start
+		}
+
+		firstIP = net.ParseIP(start)
+		lastIP = net.ParseIP(end)
 	}
 
-	return &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}
+	first, ok := netip.AddrFromSlice(firstIP)
+	if !ok {
+		return addressInterval{}, fmt.Errorf("Unsupported address format %q", member)
+	}
+
+	last, ok := netip.AddrFromSlice(lastIP)
+	if !ok {
+		return addressInterval{}, fmt.Errorf("Unsupported address format %q", member)
+	}
+
+	// Treat IPv4-mapped IPv6 addresses as IPv4, same as net.IPNet does.
+	if first.Is4In6() {
+		first = first.Unmap()
+		last = last.Unmap()
+	}
+
+	return addressInterval{member: member, first: first, last: last}, nil
 }
 
 // expandIPRange expands a "start-end" IP range into its individual addresses.
@@ -359,6 +376,11 @@ func (d *common) Update(config *api.NetworkAddressSetPut, clientType request.Cli
 			}
 
 			// Update the configuration.
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_address_sets", "network_address_set", int64(dbRecord.ID), config.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.UpdateNetworkAddressSetConfig(ctx, tx.Tx(), int64(dbRecord.ID), config.Config)
 			if err != nil {
 				return err

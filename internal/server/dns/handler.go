@@ -12,50 +12,62 @@ import (
 	"github.com/lxc/incus/v7/shared/logger"
 )
 
+// transferMessageSize leaves room below dns.MaxMsgSize for the header, question and TSIG.
+const transferMessageSize = 32 * 1024
+
 type dnsHandler struct {
 	server *Server
 }
 
 // ServeDNS handles an incoming DNS query and writes the response.
 func (d dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
+	messages := d.reply(w, r)
+
+	// Write without holding any lock as the client may be slow to read.
+	for _, m := range messages {
+		err := w.WriteMsg(m)
+		if err != nil {
+			logger.Error("Unable to write message", logger.Ctx{"err": err})
+
+			// Drop the connection as it may be left with a partial message.
+			_ = w.Close()
+
+			return
+		}
+
+		// Only the first message is signed with the full TSIG variables.
+		w.TsigTimersOnly(true)
+	}
+}
+
+// reply builds the response to a DNS query.
+func (d dnsHandler) reply(w dns.ResponseWriter, r *dns.Msg) []*dns.Msg {
 	// Don't allow concurrent queries.
-	d.server.mu.Lock()
-	defer d.server.mu.Unlock()
+	d.server.queryMu.Lock()
+	defer d.server.queryMu.Unlock()
 
 	// Check if we're ready to serve queries.
 	if d.server.zoneRetriever == nil {
 		m := &dns.Msg{}
 		m.SetRcode(r, dns.RcodeServerFailure)
-		err := w.WriteMsg(m)
-		if err != nil {
-			logger.Error("Unable to write message", logger.Ctx{"err": err})
-		}
 
-		return
+		return []*dns.Msg{m}
 	}
 
 	// Only allow a single request.
 	if len(r.Question) != 1 {
 		m := &dns.Msg{}
 		m.SetRcode(r, dns.RcodeServerFailure)
-		err := w.WriteMsg(m)
-		if err != nil {
-			logger.Error("Unable to write message", logger.Ctx{"err": err})
-		}
 
-		return
+		return []*dns.Msg{m}
 	}
 
 	// Check that it's a supported request type.
 	if r.Question[0].Qtype != dns.TypeAXFR && r.Question[0].Qtype != dns.TypeIXFR && r.Question[0].Qtype != dns.TypeSOA {
 		m := &dns.Msg{}
 		m.SetRcode(r, dns.RcodeNotImplemented)
-		err := w.WriteMsg(m)
-		if err != nil {
-			logger.Error("Unable to write message", logger.Ctx{"err": err})
-		}
 
-		return
+		return []*dns.Msg{m}
 	}
 
 	// Extract the request information.
@@ -64,12 +76,8 @@ func (d dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	if err != nil {
 		m := &dns.Msg{}
 		m.SetRcode(r, dns.RcodeServerFailure)
-		err := w.WriteMsg(m)
-		if err != nil {
-			logger.Error("Unable to write message", logger.Ctx{"err": err})
-		}
 
-		return
+		return []*dns.Msg{m}
 	}
 
 	// Prepare the response.
@@ -83,12 +91,8 @@ func (d dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		// On failure, return NXDOMAIN.
 		m := &dns.Msg{}
 		m.SetRcode(r, dns.RcodeNameError)
-		err := w.WriteMsg(m)
-		if err != nil {
-			logger.Error("Unable to write message", logger.Ctx{"err": err})
-		}
 
-		return
+		return []*dns.Msg{m}
 	}
 
 	// Check access.
@@ -96,13 +100,13 @@ func (d dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		// On auth failure, return NXDOMAIN to avoid information leaks.
 		m := &dns.Msg{}
 		m.SetRcode(r, dns.RcodeNameError)
-		err := w.WriteMsg(m)
-		if err != nil {
-			logger.Error("Unable to write message", logger.Ctx{"err": err})
-		}
 
-		return
+		return []*dns.Msg{m}
 	}
+
+	// Spread the records over as many messages as needed.
+	messages := []*dns.Msg{m}
+	size := 0
 
 	zoneRR := dns.NewZoneParser(strings.NewReader(zone.Content), "", "")
 	for {
@@ -114,29 +118,44 @@ func (d dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 
 				m := &dns.Msg{}
 				m.SetRcode(r, dns.RcodeFormatError)
-				err := w.WriteMsg(m)
-				if err != nil {
-					logger.Error("Unable to write message", logger.Ctx{"err": err})
-				}
 
-				return
+				return []*dns.Msg{m}
 			}
 
 			break
 		}
 
+		// Start a new message when this one is full.
+		rrSize := dns.Len(rr)
+		if len(m.Answer) > 0 && size+rrSize > transferMessageSize {
+			m = &dns.Msg{}
+			m.SetReply(r)
+			m.Authoritative = true
+
+			messages = append(messages, m)
+			size = 0
+		}
+
 		m.Answer = append(m.Answer, rr)
+		size += rrSize
+	}
+
+	// Only TCP can carry several messages, have UDP clients retry over it.
+	_, isUDP := w.RemoteAddr().(*net.UDPAddr)
+	if isUDP && len(messages) > 1 {
+		messages = messages[:1]
+		messages[0].Answer = nil
+		messages[0].Truncated = true
 	}
 
 	tsig := r.IsTsig()
 	if tsig != nil && w.TsigStatus() == nil {
-		m.SetTsig(tsig.Hdr.Name, tsig.Algorithm, 300, time.Now().Unix())
+		for _, m := range messages {
+			m.SetTsig(tsig.Hdr.Name, tsig.Algorithm, 300, time.Now().Unix())
+		}
 	}
 
-	err = w.WriteMsg(m)
-	if err != nil {
-		logger.Error("Unable to write message", logger.Ctx{"err": err})
-	}
+	return messages
 }
 
 func isAllowed(zone api.NetworkZone, ip string, tsig *dns.TSIG, tsigStatus bool) bool {

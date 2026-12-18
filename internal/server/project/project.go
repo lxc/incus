@@ -27,6 +27,19 @@ func Instance(projectName string, instanceName string) string {
 	return instanceName
 }
 
+// InstanceDevice returns the "<instance>.<device>" name of an instance device, prefixed as Instance does.
+func InstanceDevice(projectName string, instanceName string, deviceName string) string {
+	prefix := Instance(projectName, instanceName)
+
+	// Project names can contain dots, so device "bar_c1.eth0" of "foo" would otherwise match "eth0" of "c1" in "foo.bar".
+	_, after, _ := strings.Cut(deviceName, separator)
+	if projectName == api.ProjectDefaultName && strings.Contains(after, ".") {
+		prefix = fmt.Sprintf("%s%s%s", projectName, separator, instanceName)
+	}
+
+	return fmt.Sprintf("%s.%s", prefix, deviceName)
+}
+
 // DNS adds ".<project>" as a suffix to instance name when the given project name is not "default".
 func DNS(projectName string, instanceName string) string {
 	if projectName != api.ProjectDefaultName {
@@ -331,8 +344,10 @@ func NetworkZoneAllowed(reqProjectConfig map[string]string, zoneName string) boo
 	return false
 }
 
-// NetworkAllowed returns whether access is allowed to a particular network based on projectConfig.
-func NetworkAllowed(reqProjectConfig map[string]string, networkName string, isManaged bool) bool {
+// NetworkAllowed returns whether access is allowed to a particular network based on the requested project.
+func NetworkAllowed(reqProject *api.Project, networkName string, isManaged bool) bool {
+	reqProjectConfig := reqProject.Config
+
 	// If project is not restricted, then access to network is allowed.
 	if util.IsFalseOrEmpty(reqProjectConfig["restricted"]) {
 		return true
@@ -348,8 +363,8 @@ func NetworkAllowed(reqProjectConfig map[string]string, networkName string, isMa
 		return false
 	}
 
-	// Don't filter managed networks in projects with features.networks enabled (own or shared networks).
-	if isManaged && util.IsTrue(reqProjectConfig["features.networks"]) {
+	// Don't filter managed networks in non-default projects with features.networks enabled.
+	if isManaged && reqProject.Name != api.ProjectDefaultName && util.IsTrue(reqProjectConfig["features.networks"]) {
 		return true
 	}
 

@@ -304,6 +304,7 @@ func instanceProfile(sysOS *sys.OS, inst instance, extraBinaries []string) (stri
 			"libraryPath":       libraryPaths(),
 			"logPath":           logPath,
 			"runPath":           inst.RunPath(),
+			"runDir":            internalUtil.RunPath(),
 			"id":                inst.ID(),
 			"imageMetadataPath": imageMetadataPath,
 			"name":              InstanceProfileName(inst),

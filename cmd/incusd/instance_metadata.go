@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/sys/unix"
 
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
 	"github.com/lxc/incus/v7/internal/server/instance"
@@ -128,13 +129,13 @@ func instanceMetadataGet(d *Daemon, r *http.Request) response.Response {
 	defer logger.WarnOnError(root.Close, "Failed to close instance root")
 
 	// Read the metadata (if missing, just return empty result).
-	metadataFile, err := root.Open("metadata.yaml")
+	metadataFile, err := instanceOpenRegularFile(root, "metadata.yaml", os.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return response.SyncResponse(true, api.ImageMetadata{})
 		}
 
-		return response.InternalError(err)
+		return response.SmartError(err)
 	}
 
 	defer logger.WarnOnError(metadataFile.Close, "Failed to close metadata file")
@@ -146,7 +147,7 @@ func instanceMetadataGet(d *Daemon, r *http.Request) response.Response {
 
 	// Parse into the API struct
 	metadata := api.ImageMetadata{}
-	err = yaml.Load(data, &metadata)
+	err = yaml.Load(data, &metadata, localUtil.YAMLNoAliases)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -251,9 +252,9 @@ func instanceMetadataPatch(d *Daemon, r *http.Request) response.Response {
 
 	// Read the existing data.
 	metadata := api.ImageMetadata{}
-	metadataFile, err := root.Open("metadata.yaml")
+	metadataFile, err := instanceOpenRegularFile(root, "metadata.yaml", os.O_RDONLY, 0)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return response.InternalError(err)
+		return response.SmartError(err)
 	}
 
 	if err == nil {
@@ -265,7 +266,7 @@ func instanceMetadataPatch(d *Daemon, r *http.Request) response.Response {
 		}
 
 		// Parse into the API struct
-		err = yaml.Load(data, &metadata)
+		err = yaml.Load(data, &metadata, localUtil.YAMLNoAliases)
 		if err != nil {
 			return response.SmartError(err)
 		}
@@ -404,7 +405,18 @@ func doInstanceMetadataUpdate(s *state.State, inst instance.Instance, metadata a
 
 	defer logger.WarnOnError(root.Close, "Failed to close instance root")
 
-	err = root.WriteFile("metadata.yaml", data, 0o644)
+	metadataFile, err := instanceOpenRegularFile(root, "metadata.yaml", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	_, err = metadataFile.Write(data)
+	if err != nil {
+		_ = metadataFile.Close()
+		return response.InternalError(err)
+	}
+
+	err = metadataFile.Close()
 	if err != nil {
 		return response.InternalError(err)
 	}
@@ -520,22 +532,14 @@ func instanceMetadataTemplatesGet(d *Daemon, r *http.Request) response.Response 
 	// Look at the request
 	templateName := r.FormValue("path")
 	if templateName == "" {
-		templates := []string{}
-
 		// List templates
-		entries, err := fs.ReadDir(root.FS(), "templates")
+		templates, err := instanceDirNames(root, "templates", func(entry fs.DirEntry) bool { return !entry.IsDir() })
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return response.SyncResponse(true, templates)
+				return response.SyncResponse(true, []string{})
 			}
 
-			return response.InternalError(err)
-		}
-
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				templates = append(templates, entry.Name())
-			}
+			return response.SmartError(err)
 		}
 
 		return response.SyncResponse(true, templates)
@@ -549,7 +553,7 @@ func instanceMetadataTemplatesGet(d *Daemon, r *http.Request) response.Response 
 
 	// Create a temporary file with the template content (since the container
 	// storage might not be available when the file is read from FileResponse)
-	template, err := root.Open(templatePath)
+	template, err := instanceOpenRegularFile(root, templatePath, os.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return response.NotFound(fmt.Errorf("Template %q not found", templateName))
@@ -708,7 +712,7 @@ func instanceMetadataTemplatesPost(d *Daemon, r *http.Request) response.Response
 	}
 
 	// Write the new template
-	template, err := root.OpenFile(templatePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	template, err := instanceOpenRegularFile(root, templatePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -841,6 +845,38 @@ func instanceMetadataTemplatesDelete(d *Daemon, r *http.Request) response.Respon
 	s.Events.SendLifecycle(projectName, lifecycle.InstanceMetadataTemplateDeleted.Event(c, request.CreateRequestor(r), logger.Ctx{"path": templateName}))
 
 	return response.EmptySyncResponse
+}
+
+// instanceOpenRegularFile opens name within root, refusing anything that isn't a regular file.
+func instanceOpenRegularFile(root *os.Root, name string, flag int, perm os.FileMode) (*os.File, error) {
+	// Don't even open device nodes or pipes, that can block or have side effects.
+	fi, err := root.Lstat(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+
+	if err == nil && !fi.Mode().IsRegular() {
+		return nil, api.StatusErrorf(http.StatusBadRequest, "%q isn't a regular file", name)
+	}
+
+	// The entry may have been replaced since, so never block and check what actually got opened.
+	f, err := root.OpenFile(name, flag|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, perm)
+	if err != nil {
+		return nil, err
+	}
+
+	fi, err = f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, api.StatusErrorf(http.StatusBadRequest, "%q isn't a regular file", name)
+	}
+
+	return f, nil
 }
 
 // Return the template path relative to the instance root.

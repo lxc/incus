@@ -184,7 +184,7 @@ func projectsGet(d *Daemon, r *http.Request) response.Response {
 		return response.InternalError(err)
 	}
 
-	filtered := make([]api.Project, 0)
+	loaded := make([]api.Project, 0)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		projects, err := cluster.GetProjects(ctx, tx.Tx())
 		if err != nil {
@@ -206,24 +206,32 @@ func projectsGet(d *Daemon, r *http.Request) response.Response {
 				return err
 			}
 
-			if clauses != nil && len(clauses.Clauses) > 0 {
-				match, err := filter.Match(*apiProject, *clauses)
-				if err != nil {
-					return err
-				}
-
-				if !match {
-					continue
-				}
-			}
-
-			filtered = append(filtered, *apiProject)
+			loaded = append(loaded, *apiProject)
 		}
 
 		return nil
 	})
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	filtered := make([]api.Project, 0, len(loaded))
+	for _, apiProject := range loaded {
+		// Only show what the caller can view.
+		apiProject.UsedBy = projecthelpers.FilterUsedBy(s.Authorizer, r, apiProject.UsedBy)
+
+		if clauses != nil && len(clauses.Clauses) > 0 {
+			match, err := filter.Match(apiProject, *clauses)
+			if err != nil {
+				return response.SmartError(err)
+			}
+
+			if !match {
+				continue
+			}
+		}
+
+		filtered = append(filtered, apiProject)
 	}
 
 	if recursion {
@@ -535,6 +543,9 @@ func projectGet(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Only show what the caller can view.
+	project.UsedBy = projecthelpers.FilterUsedBy(s.Authorizer, r, project.UsedBy)
+
 	etag := []any{
 		project.Description,
 		project.Config,
@@ -773,6 +784,33 @@ func projectPatch(d *Daemon, r *http.Request) response.Response {
 	return response.EmptySyncResponse
 }
 
+// projectCheckFeatureChanges checks that the features can be changed on a project used by those entities.
+func projectCheckFeatureChanges(project *api.Project, usedBy []string, featuresChanged []string) error {
+	// Consider the project empty if it is only used by the default profile.
+	usedByLen := len(usedBy)
+	projectInUse := usedByLen > 1 || (usedByLen == 1 && !strings.Contains(usedBy[0], "/profiles/default"))
+	if !projectInUse {
+		return nil
+	}
+
+	// Check if feature is allowed to be changed.
+	for _, featureChanged := range featuresChanged {
+		// If feature is currently enabled, and it is being changed in the request, it
+		// must be being disabled. So prevent it on non-empty projects.
+		if util.IsTrue(project.Config[featureChanged]) {
+			return api.StatusErrorf(http.StatusBadRequest, "Project feature %q cannot be disabled on non-empty projects", featureChanged)
+		}
+
+		// If feature is currently disabled, and it is being changed in the request, it
+		// must be being enabled. So check if feature can be enabled on non-empty projects.
+		if util.IsFalse(project.Config[featureChanged]) && !cluster.ProjectFeatures[featureChanged].CanEnableNonEmpty {
+			return api.StatusErrorf(http.StatusBadRequest, "Project feature %q cannot be enabled on non-empty projects", featureChanged)
+		}
+	}
+
+	return nil
+}
+
 // Common logic between PUT and PATCH.
 func projectChange(ctx context.Context, s *state.State, project *api.Project, req api.ProjectPut) error {
 	// Make a list of config keys that have changed.
@@ -805,24 +843,9 @@ func projectChange(ctx context.Context, s *state.State, project *api.Project, re
 			return api.StatusErrorf(http.StatusBadRequest, "You can't change the features of the default project")
 		}
 
-		// Consider the project empty if it is only used by the default profile.
-		usedByLen := len(project.UsedBy)
-		projectInUse := usedByLen > 1 || (usedByLen == 1 && !strings.Contains(project.UsedBy[0], "/profiles/default"))
-		if projectInUse {
-			// Check if feature is allowed to be changed.
-			for _, featureChanged := range featuresChanged {
-				// If feature is currently enabled, and it is being changed in the request, it
-				// must be being disabled. So prevent it on non-empty projects.
-				if util.IsTrue(project.Config[featureChanged]) {
-					return api.StatusErrorf(http.StatusBadRequest, "Project feature %q cannot be disabled on non-empty projects", featureChanged)
-				}
-
-				// If feature is currently disabled, and it is being changed in the request, it
-				// must be being enabled. So check if feature can be enabled on non-empty projects.
-				if util.IsFalse(project.Config[featureChanged]) && !cluster.ProjectFeatures[featureChanged].CanEnableNonEmpty {
-					return api.StatusErrorf(http.StatusBadRequest, "Project feature %q cannot be enabled on non-empty projects", featureChanged)
-				}
-			}
+		err := projectCheckFeatureChanges(project, project.UsedBy, featuresChanged)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -842,8 +865,26 @@ func projectChange(ctx context.Context, s *state.State, project *api.Project, re
 
 	// Update the database entry.
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the feature changes now, the project may have been used since it was loaded.
+		if len(featuresChanged) > 0 {
+			dbProject, err := cluster.GetProject(ctx, tx.Tx(), project.Name)
+			if err != nil {
+				return err
+			}
+
+			usedBy, err := projectUsedBy(ctx, tx, dbProject)
+			if err != nil {
+				return err
+			}
+
+			err = projectCheckFeatureChanges(project, usedBy, featuresChanged)
+			if err != nil {
+				return err
+			}
+		}
+
 		// Prevent networks shared from the default project from conflicting with the project's own networks.
-		if util.IsTrue(req.Config["restricted"]) && util.IsTrue(req.Config["features.networks"]) && req.Config["restricted.networks.access"] != "" {
+		if project.Name != api.ProjectDefaultName && util.IsTrue(req.Config["restricted"]) && util.IsTrue(req.Config["features.networks"]) && req.Config["restricted.networks.access"] != "" {
 			networks, err := tx.GetNetworks(ctx, project.Name)
 			if err != nil {
 				return err
@@ -1219,6 +1260,24 @@ func projectDelete(d *Daemon, r *http.Request) response.Response {
 			count++
 		}
 
+		// Entries of a disabled feature can't be reached, requests for them go to the default project.
+		entryFeatures := map[string]string{
+			"images":               "features.images",
+			"profiles":             "features.profiles",
+			"networks":             "features.networks",
+			"network-acls":         "features.networks",
+			"network-address-sets": "features.networks",
+			"network-zones":        "features.networks.zones",
+			"storage-volumes":      "features.storage.volumes",
+			"storage-buckets":      "features.storage.buckets",
+		}
+
+		for entry, feature := range entryFeatures {
+			if len(entries[entry]) > 0 && util.IsFalseOrEmpty(projectConfig[feature]) {
+				return response.BadRequest(fmt.Errorf("Project couldn't be automatically emptied, it has %s but %q is disabled", entry, feature))
+			}
+		}
+
 		// Connect to the local server.
 		target, err := incus.ConnectIncusUnix(s.OS.GetUnixSocket(), nil)
 		if err != nil {
@@ -1441,6 +1500,25 @@ func projectDelete(d *Daemon, r *http.Request) response.Response {
 	}
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Check again as entries may have been added since the project was last looked at.
+		project, err := cluster.GetProject(ctx, tx.Tx(), name)
+		if err != nil {
+			return fmt.Errorf("Fetch project %q: %w", name, err)
+		}
+
+		empty, err := projectIsEmpty(ctx, project, tx)
+		if err != nil {
+			return err
+		}
+
+		if !empty {
+			if force {
+				return api.StatusErrorf(http.StatusBadRequest, "Project couldn't be automatically emptied")
+			}
+
+			return errors.New("Only empty projects can be removed.")
+		}
+
 		return cluster.DeleteProject(ctx, tx.Tx(), name)
 	})
 	if err != nil {
@@ -1890,6 +1968,7 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		// Possible values are `allow`, `block`, or `full`.
 		// When set to `allow`, interception options that are usually safe are allowed.
 		// File system mounting remains blocked.
+		// When set to `full`, all interception options are allowed.
 		// ---
 		//  type: string
 		//  defaultdesc: `block`
@@ -2015,7 +2094,8 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		// - When set to `managed`, this option allows using network devices only if `network=` is set.
 		// - When set to `allow`, there is no restriction on which network devices can be used.
 		//
-		// Unless set to `allow`, the `host_name` option of network devices can't be set.
+		// Unless set to `allow`, the `host_name`, `vlan`, `vlan.tagged` and `vlan.ingress` options of network devices can't be set
+		// (`vlan` remains available to nested OVN network devices).
 		// ---
 		//  type: string
 		//  defaultdesc: `managed`
@@ -2114,6 +2194,8 @@ func projectValidateConfig(s *state.State, config map[string]string) error {
 		// gendoc:generate(entity=project, group=restricted, key=restricted.networks.subnets)
 		// Specify a comma-delimited list of network subnets from the uplink networks that are allocated for use in this project.
 		// Use the form `<uplink>:<subnet>`.
+		// Without it, the project can't use any external address or route on OVN networks and NICs (external routes,
+		// subnets without NAT, NAT addresses, network forwards and load balancers).
 		// Host-side routes on bridged NICs must fall within the subnets listed for their network.
 		// ---
 		//  type: string

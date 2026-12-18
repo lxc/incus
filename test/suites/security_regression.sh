@@ -1046,8 +1046,9 @@ test_security_regression_vm_template_traversal() {
 test_security_regression_vm_screenshot_symlink() {
     # GHSA-q9vp-3wcg-8p4x / CVE-2026-33711: the VM VGA screenshot handler created
     # /tmp/incus_screenshot_<id> with os.Create, which follows a pre-planted
-    # symlink and truncates and chmods the target as root. The fix removes the
-    # path first and recreates it with O_EXCL, discarding any planted symlink.
+    # symlink and truncates and chmods the target as root. The screenshot is now
+    # written to a per-request file in the root-owned run directory, so nothing
+    # planted in /tmp is opened by either the daemon or QEMU.
 
     if [ ! -e /dev/kvm ] || ! command -v "qemu-system-$(uname -m)" > /dev/null 2>&1; then
         echo "==> SKIP: QEMU and KVM needed to run virtual machines"
@@ -1072,7 +1073,7 @@ test_security_regression_vm_screenshot_symlink() {
     # A blank framebuffer is enough.
     incus start secreg-q9vpvm < /dev/null
 
-    # The screenshot path is derived from the instance's database ID.
+    # The old screenshot path was derived from the instance's database ID.
     id="$(incus admin sql global --format csv,noheader "SELECT id FROM instances WHERE name = 'secreg-q9vpvm'")"
     if [ -z "${id}" ]; then
         echo "FAIL: could not look up the instance ID for the screenshot path" >&2
@@ -1094,13 +1095,6 @@ test_security_regression_vm_screenshot_symlink() {
     out="$(cat "${victim}" 2>/dev/null || true)"
 
     printf '%s\n' "${protected}" > /proc/sys/fs/protected_symlinks 2>/dev/null || true
-
-    # The fixed handler removes the planted symlink before creating its own file.
-    if [ -L "${captured}" ]; then
-        echo "FAIL: the screenshot handler left the planted symlink in place" >&2
-        rm -f "${captured}"
-        false
-    fi
 
     rm -f "${captured}"
     incus stop -f secreg-q9vpvm 2>/dev/null || true
@@ -2334,7 +2328,7 @@ EOF
         false
     fi
 
-    if ! printf '%s\n' "${out}" | grep -qF "Invalid image fingerprint"; then
+    if ! printf '%s\n' "${out}" | grep -qE "Invalid image fingerprint|Invalid Incus-Image-Hash header"; then
         echo "FAIL: a server-supplied traversal image hash was not rejected" >&2
         printf '  got: %s\n' "${out}" >&2
         rm -f "${victim}" "${ready}"

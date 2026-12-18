@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"path/filepath"
 	"reflect"
@@ -182,6 +183,64 @@ func TestListenStreamResponse(t *testing.T) {
 	}
 }
 
+func TestListenTooLong(t *testing.T) {
+	mon := &qemuMachineProtocol{}
+	mon.listeners.Store(1)
+
+	r, w := io.Pipe()
+
+	events := make(chan qmpEvent, 1)
+	replies := &mon.replies
+
+	go mon.listen(r, events, replies)
+
+	// An oversized reply only fails the command waiting for it.
+	repCh := make(chan rawResponse, 1)
+	replies.Store(uint32(1), repCh)
+
+	go func() {
+		_, _ = io.WriteString(w, `{"id": 1, "return": "`+strings.Repeat("a", maxMessageSize)+"\"}\r\n")
+	}()
+
+	res := <-repCh
+	if !errors.Is(res.err, ErrMonitorMessageTooLong) {
+		t.Fatalf("unexpected error:\n- want: %v\n-  got: %v", ErrMonitorMessageTooLong, res.err)
+	}
+
+	// The messages behind it are still processed.
+	repCh = make(chan rawResponse, 1)
+	replies.Store(uint32(2), repCh)
+
+	want := `{"id": 2, "return": {}}`
+	_, err := io.WriteString(w, want+"\r\n"+`{"event": "RESET"}`+"\r\n")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	res = <-repCh
+	if res.err != nil {
+		t.Fatalf("unexpected error: %v", res.err)
+	}
+
+	got := string(res.raw)
+	if want != got {
+		t.Fatalf("unexpected response:\n- want: %q\n-  got: %q", want, got)
+	}
+
+	e, ok := <-events
+	if !ok || e.Event != "RESET" {
+		t.Fatalf("unexpected event: %v (%v)", e, ok)
+	}
+
+	// Only the end of the stream closes the events channel.
+	_ = w.Close()
+
+	_, ok = <-events
+	if ok {
+		t.Fatal("events channel should be closed")
+	}
+}
+
 func TestListenEventNoListeners(t *testing.T) {
 	mon := &qemuMachineProtocol{}
 
@@ -214,6 +273,49 @@ func TestListenEventOneListener(t *testing.T) {
 	want, got := eventStop, e.Event
 	if want != got {
 		t.Fatalf("unexpected event:\n- want: %q\n-  got: %q", want, got)
+	}
+}
+
+// Hotplugged memory must be part of the memory size.
+func TestGetMemorySizeBytes(t *testing.T) {
+	eg := &errgroup.Group{}
+	m := &qemuMachineProtocol{}
+	mockMonitorServer(t, eg, m, func(nc net.Conn) error {
+		var cmd qmpCommand
+		err := json.NewDecoder(nc).Decode(&cmd)
+		if err != nil {
+			return err
+		}
+
+		return json.NewEncoder(nc).Encode(map[string]any{
+			"id":     cmd.ID,
+			"return": map[string]int64{"base-memory": 1 << 30, "plugged-memory": 2 << 30},
+		})
+	})
+
+	err := m.connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	monitor := &Monitor{qmp: m}
+	size, err := monitor.GetMemorySizeBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if size != 3<<30 {
+		t.Errorf("Expected 3GiB, got %d bytes", size)
+	}
+
+	err = m.disconnect()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = eg.Wait()
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

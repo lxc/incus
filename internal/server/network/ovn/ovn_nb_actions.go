@@ -140,9 +140,10 @@ type OVNSwitchPortOpts struct {
 }
 
 // OVNACLRule represents an ACL rule that can be added to a logical switch or port group.
+// The "from-lport" rules are always applied after load balancing (see aclRuleOptions).
 type OVNACLRule struct {
 	Direction string // Either "from-lport" or "to-lport".
-	Action    string // Either "allow-related", "allow", "drop", or "reject".
+	Action    string // Either "allow-related", "allow-stateless", "allow", "drop", or "reject".
 	Match     string // Match criteria. See OVN Southbound database's Logical_Flow table match column usage.
 	Priority  int    // Priority (between 0 and 32767, inclusive). Higher values take precedence.
 	Log       bool   // Whether or not to log matched packets.
@@ -521,6 +522,28 @@ func (o *NB) DeleteLogicalRouterNAT(ctx context.Context, routerName OVNRouter, n
 	})
 }
 
+// DeleteLogicalRouterNATByIPs deletes NAT rules of the given type between the external IP and any of the supplied internal IPs.
+func (o *NB) DeleteLogicalRouterNATByIPs(ctx context.Context, routerName OVNRouter, natType string, extIP net.IP, intIPs ...net.IP) error {
+	if len(intIPs) == 0 {
+		return nil
+	}
+
+	// The logical IP of a single address rule is recorded with (snat) or without (dnat_and_snat) its mask.
+	logicalIPs := make([]string, 0, len(intIPs)*2)
+	for _, intIP := range intIPs {
+		bits := 32
+		if intIP.To4() == nil {
+			bits = 128
+		}
+
+		logicalIPs = append(logicalIPs, intIP.String(), fmt.Sprintf("%s/%d", intIP.String(), bits))
+	}
+
+	return o.deleteLogicalRouterNAT(ctx, routerName, natType, func(natRule ovnNB.NAT) bool {
+		return natRule.ExternalIP == extIP.String() && slices.Contains(logicalIPs, natRule.LogicalIP)
+	})
+}
+
 // DeleteLogicalRouterNATByLogicalIP deletes NAT rules of the given type whose logical IP matches the supplied networks.
 func (o *NB) DeleteLogicalRouterNATByLogicalIP(ctx context.Context, routerName OVNRouter, natType string, logicalIPs ...*net.IPNet) error {
 	if len(logicalIPs) == 0 {
@@ -829,8 +852,33 @@ func (o *NB) CreateLogicalRouterRoute(ctx context.Context, routerName OVNRouter,
 	return nil
 }
 
-// DeleteLogicalRouterRoute deletes a static route from the logical router.
-func (o *NB) DeleteLogicalRouterRoute(ctx context.Context, routerName OVNRouter, prefixes ...net.IPNet) error {
+// logicalRouterRouteMatches checks if an existing static route is the one described by route (any next hop if unset).
+func logicalRouterRouteMatches(existing ovnNB.LogicalRouterStaticRoute, route OVNRouterRoute) bool {
+	// Normal CIDR entry or IP-only entry.
+	if existing.IPPrefix != route.Prefix.String() {
+		ones, bits := route.Prefix.Mask.Size()
+		if ones != bits || existing.IPPrefix != route.Prefix.IP.String() {
+			return false
+		}
+	}
+
+	if (existing.Nexthop == "discard") != route.Discard {
+		return false
+	}
+
+	if route.NextHop != nil && !route.NextHop.Equal(net.ParseIP(existing.Nexthop)) {
+		return false
+	}
+
+	if existing.OutputPort == nil {
+		return route.Port == ""
+	}
+
+	return *existing.OutputPort == string(route.Port)
+}
+
+// DeleteLogicalRouterRoute deletes static routes from the logical router, leaving other routes for the same prefix alone.
+func (o *NB) DeleteLogicalRouterRoute(ctx context.Context, routerName OVNRouter, routes ...OVNRouterRoute) error {
 	// Get the logical router.
 	logicalRouter, err := o.GetLogicalRouter(ctx, routerName)
 	if err != nil {
@@ -854,20 +902,12 @@ func (o *NB) DeleteLogicalRouterRoute(ctx context.Context, routerName OVNRouter,
 
 	// Delete the requested routes.
 	operations := []ovsdb.Operation{}
-	for _, prefix := range prefixes {
+	for _, requested := range routes {
 		var route ovnNB.LogicalRouterStaticRoute
 
 		// Look for a matching entry.
 		for _, existing := range existingRoutes {
-			// Normal CIDR entry.
-			if existing.IPPrefix == prefix.String() {
-				route = existing
-				break
-			}
-
-			// IP-only entry.
-			ones, bits := prefix.Mask.Size()
-			if ones == bits && existing.IPPrefix == prefix.IP.String() {
+			if logicalRouterRouteMatches(existing, requested) {
 				route = existing
 				break
 			}
@@ -1852,6 +1892,40 @@ func (o *NB) UpdateLogicalSwitchACLRules(ctx context.Context, switchName OVNSwit
 	}
 
 	return nil
+}
+
+// GetLogicalSwitchACLRules returns the ACL rules applied directly to a logical switch.
+func (o *NB) GetLogicalSwitchACLRules(ctx context.Context, switchName OVNSwitch) ([]OVNACLRule, error) {
+	ls, err := o.GetLogicalSwitch(ctx, switchName)
+	if err != nil {
+		return nil, err
+	}
+
+	rules := make([]OVNACLRule, 0, len(ls.ACLs))
+	for _, aclUUID := range ls.ACLs {
+		acl := ovnNB.ACL{UUID: aclUUID}
+
+		err = o.get(ctx, &acl)
+		if err != nil {
+			return nil, err
+		}
+
+		rule := OVNACLRule{
+			Direction: acl.Direction,
+			Action:    acl.Action,
+			Match:     acl.Match,
+			Priority:  acl.Priority,
+			Log:       acl.Log,
+		}
+
+		if acl.Name != nil {
+			rule.LogName = *acl.Name
+		}
+
+		rules = append(rules, rule)
+	}
+
+	return rules, nil
 }
 
 // logicalSwitchPortQoSRules returns the QoS rule UUIDs belonging to a logical switch port.
@@ -3578,6 +3652,78 @@ func (o *NB) qosRuleDeleteOperations(ctx context.Context, entityTable string, en
 	return operations, nil
 }
 
+// aclRuleOptions returns the ACL options to use for a rule direction.
+func aclRuleOptions(direction string) map[string]string {
+	// OVN has two from-lport stages with independent priorities, before and after the switch load balancers.
+	// Use the latter for all rules so that they are a single table matching on the actual (backend) destination.
+	if direction == "from-lport" {
+		return map[string]string{"apply-after-lb": "true"}
+	}
+
+	return map[string]string{}
+}
+
+// UpdatePortGroupACLRulesFunc updates in place the ACL rules of a port group that the update function changes.
+// The update function returns whether it changed the rule. All updates are applied in a single transaction.
+// Returns the number of rules updated.
+func (o *NB) UpdatePortGroupACLRulesFunc(ctx context.Context, portGroupName OVNPortGroup, update func(rule *OVNACLRule) bool) (int, error) {
+	operations := []ovsdb.Operation{}
+
+	// Get the port group.
+	pg := ovnNB.PortGroup{
+		Name: string(portGroupName),
+	}
+
+	err := o.get(ctx, &pg)
+	if err != nil {
+		return 0, err
+	}
+
+	updated := 0
+	for _, aclUUID := range pg.ACLs {
+		acl := ovnNB.ACL{UUID: aclUUID}
+
+		err = o.get(ctx, &acl)
+		if err != nil {
+			return 0, err
+		}
+
+		rule := OVNACLRule{
+			Direction: acl.Direction,
+			Action:    acl.Action,
+			Match:     acl.Match,
+			Priority:  acl.Priority,
+		}
+
+		if !update(&rule) {
+			continue
+		}
+
+		// The log settings aren't updated.
+		acl.Direction = rule.Direction
+		acl.Action = rule.Action
+		acl.Match = rule.Match
+		acl.Priority = rule.Priority
+		acl.Options = aclRuleOptions(rule.Direction)
+
+		updateOps, err := o.client.Where(&acl).Update(&acl, &acl.Direction, &acl.Action, &acl.Match, &acl.Priority, &acl.Options)
+		if err != nil {
+			return 0, err
+		}
+
+		operations = append(operations, updateOps...)
+		updated++
+	}
+
+	// Apply the changes.
+	err = o.transact(ctx, operations)
+	if err != nil {
+		return 0, err
+	}
+
+	return updated, nil
+}
+
 // aclRuleAddOperations returns the operations to add the provided ACL rules to the specified OVN entity.
 func (o *NB) aclRuleAddOperations(ctx context.Context, entityTable string, entityName string, externalIDs map[string]string, matchReplace map[string]string, aclRules ...OVNACLRule) ([]ovsdb.Operation, error) {
 	operations := []ovsdb.Operation{}
@@ -3596,6 +3742,7 @@ func (o *NB) aclRuleAddOperations(ctx context.Context, entityTable string, entit
 			Priority:    rule.Priority,
 			Match:       rule.Match,
 			ExternalIDs: map[string]string{},
+			Options:     aclRuleOptions(rule.Direction),
 		}
 
 		if rule.Log {
@@ -4420,17 +4567,17 @@ func (o *NB) UpdateAddressSetRemove(ctx context.Context, addressSetPrefix OVNAdd
 
 	ipv6Set.Addresses = ipv6Addresses
 
-	// Prepare the records.
+	// Prepare the records, naming the column explicitly so that an empty value clears it.
 	operations := []ovsdb.Operation{}
 
-	updateOps, err := o.client.Where(&ipv4Set).Update(&ipv4Set)
+	updateOps, err := o.client.Where(&ipv4Set).Update(&ipv4Set, &ipv4Set.Addresses)
 	if err != nil {
 		return err
 	}
 
 	operations = append(operations, updateOps...)
 
-	updateOps, err = o.client.Where(&ipv6Set).Update(&ipv6Set)
+	updateOps, err = o.client.Where(&ipv6Set).Update(&ipv6Set, &ipv6Set.Addresses)
 	if err != nil {
 		return err
 	}

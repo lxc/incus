@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
+	"sync"
 	"syscall"
 
 	"github.com/pkg/sftp"
@@ -12,13 +14,70 @@ import (
 )
 
 // forkfileHandlers serves the local file system over SFTP, only ever opening regular files and directories.
-type forkfileHandlers struct{}
+type forkfileHandlers struct {
+	mu sync.Mutex
+
+	// The open files by path, the server hands the requests made on a handle over by path.
+	files map[string][]*forkfileFile
+}
+
+// forkfileFile is a file opened by a SFTP client.
+type forkfileFile struct {
+	*os.File
+
+	handlers *forkfileHandlers
+	path     string
+}
+
+// Close closes the file and forgets about it.
+func (f *forkfileFile) Close() error {
+	h := f.handlers
+
+	h.mu.Lock()
+	h.files[f.path] = slices.DeleteFunc(h.files[f.path], func(e *forkfileFile) bool { return e == f })
+	if len(h.files[f.path]) == 0 {
+		delete(h.files, f.path)
+	}
+
+	h.mu.Unlock()
+
+	return f.File.Close()
+}
 
 // forkfileSFTPHandlers returns the handlers for the SFTP request server.
 func forkfileSFTPHandlers() sftp.Handlers {
-	h := forkfileHandlers{}
+	h := &forkfileHandlers{files: map[string][]*forkfileFile{}}
 
 	return sftp.Handlers{FileGet: h, FilePut: h, FileCmd: h, FileList: h}
+}
+
+// open opens a file and keeps track of it.
+func (h *forkfileHandlers) open(r *sftp.Request, flag int, mode os.FileMode) (*forkfileFile, error) {
+	f, err := forkfileOpen(r.Filepath, flag, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	file := &forkfileFile{File: f, handlers: h, path: r.Filepath}
+
+	h.mu.Lock()
+	h.files[r.Filepath] = append(h.files[r.Filepath], file)
+	h.mu.Unlock()
+
+	return file, nil
+}
+
+// opened returns the file last opened at the path, if still open.
+func (h *forkfileHandlers) opened(path string) *forkfileFile {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	files := h.files[path]
+	if len(files) == 0 {
+		return nil
+	}
+
+	return files[len(files)-1]
 }
 
 // forkfileOpen opens a regular file or a directory (older clients open those), refusing anything else.
@@ -84,24 +143,83 @@ func forkfileOpenMode(r *sftp.Request) os.FileMode {
 }
 
 // Fileread opens a file for reading.
-func (forkfileHandlers) Fileread(r *sftp.Request) (io.ReaderAt, error) {
-	return forkfileOpen(r.Filepath, os.O_RDONLY, 0)
+func (h *forkfileHandlers) Fileread(r *sftp.Request) (io.ReaderAt, error) {
+	f, err := h.open(r, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	return f, nil
 }
 
 // Filewrite opens a file for writing.
-func (forkfileHandlers) Filewrite(r *sftp.Request) (io.WriterAt, error) {
-	return forkfileOpen(r.Filepath, forkfileOpenFlags(r, os.O_WRONLY), forkfileOpenMode(r))
+func (h *forkfileHandlers) Filewrite(r *sftp.Request) (io.WriterAt, error) {
+	f, err := h.open(r, forkfileOpenFlags(r, os.O_WRONLY), forkfileOpenMode(r))
+	if err != nil {
+		return nil, err
+	}
+
+	return f, nil
 }
 
 // OpenFile opens a file for reading and writing.
-func (forkfileHandlers) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
-	return forkfileOpen(r.Filepath, forkfileOpenFlags(r, os.O_RDWR), forkfileOpenMode(r))
+func (h *forkfileHandlers) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
+	f, err := h.open(r, forkfileOpenFlags(r, os.O_RDWR), forkfileOpenMode(r))
+	if err != nil {
+		return nil, err
+	}
+
+	return f, nil
+}
+
+// setstat changes the attributes of an open file.
+func (f *forkfileFile) setstat(r *sftp.Request) error {
+	flags := r.AttrFlags()
+	attrs := r.Attributes()
+
+	if flags.Size {
+		err := f.Truncate(int64(attrs.Size))
+		if err != nil {
+			return err
+		}
+	}
+
+	if flags.Permissions {
+		err := f.Chmod(attrs.FileMode())
+		if err != nil {
+			return err
+		}
+	}
+
+	if flags.UidGid {
+		err := f.Chown(int(attrs.UID), int(attrs.GID))
+		if err != nil {
+			return err
+		}
+	}
+
+	if flags.Acmodtime {
+		ts := []unix.Timespec{unix.NsecToTimespec(attrs.AccessTime().UnixNano()), unix.NsecToTimespec(attrs.ModTime().UnixNano())}
+
+		err := unix.UtimesNanoAt(int(f.Fd()), "", ts, unix.AT_EMPTY_PATH)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Filecmd handles the requests changing the file system.
-func (forkfileHandlers) Filecmd(r *sftp.Request) error {
+func (h *forkfileHandlers) Filecmd(r *sftp.Request) error {
 	switch r.Method {
 	case "Setstat":
+		// The path may lead elsewhere by now, stick to the file if it's open.
+		f := h.opened(r.Filepath)
+		if f != nil {
+			return f.setstat(r)
+		}
+
 		flags := r.AttrFlags()
 		attrs := r.Attributes()
 
@@ -150,12 +268,12 @@ func (forkfileHandlers) Filecmd(r *sftp.Request) error {
 }
 
 // PosixRename renames a file, replacing the target.
-func (forkfileHandlers) PosixRename(r *sftp.Request) error {
+func (*forkfileHandlers) PosixRename(r *sftp.Request) error {
 	return os.Rename(r.Filepath, r.Target)
 }
 
 // StatVFS returns the file system statistics.
-func (forkfileHandlers) StatVFS(r *sftp.Request) (*sftp.StatVFS, error) {
+func (*forkfileHandlers) StatVFS(r *sftp.Request) (*sftp.StatVFS, error) {
 	stat := unix.Statfs_t{}
 
 	err := unix.Statfs(r.Filepath, &stat)
@@ -178,7 +296,7 @@ func (forkfileHandlers) StatVFS(r *sftp.Request) (*sftp.StatVFS, error) {
 }
 
 // Filelist handles directory listings and stat requests.
-func (forkfileHandlers) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+func (*forkfileHandlers) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	switch r.Method {
 	case "List":
 		// O_DIRECTORY fails on anything else without blocking.
@@ -201,7 +319,7 @@ func (forkfileHandlers) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 }
 
 // Lstat returns the details of a file without following symlinks.
-func (forkfileHandlers) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
+func (*forkfileHandlers) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 	info, err := os.Lstat(r.Filepath)
 	if err != nil {
 		return nil, err
@@ -211,7 +329,7 @@ func (forkfileHandlers) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 }
 
 // Readlink returns the target of a symlink.
-func (forkfileHandlers) Readlink(path string) (string, error) {
+func (*forkfileHandlers) Readlink(path string) (string, error) {
 	return os.Readlink(path)
 }
 

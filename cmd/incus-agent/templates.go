@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/util"
@@ -46,14 +48,42 @@ func templatesApply(path string) ([]string, error) {
 				return nil
 			}
 
+			// Open the target directory without trusting what unprivileged users control.
+			volume := filepath.VolumeName(tplPath)
+
+			root, err := os.OpenRoot(volume + string(filepath.Separator))
+			if err != nil {
+				return err
+			}
+
+			defer logger.WarnOnError(root.Close, "Failed to close root directory")
+
+			dir, name, err := internalUtil.OpenTrustedParent(root, tplPath[len(volume):], 0, 0)
+			if errors.Is(err, internalUtil.ErrUntrustedPath) || errors.Is(err, internalUtil.ErrPathEscapes) {
+				logger.Warn("Skipping template", logger.Ctx{"path": tplPath, "err": err})
+				return nil
+			}
+
+			if err != nil {
+				return fmt.Errorf("Failed to open template directory: %w", err)
+			}
+
+			defer logger.WarnOnError(dir.Close, "Failed to close template directory")
+
+			// Check whether the target file already exists.
+			_, err = dir.Lstat(name)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("Failed to check template file: %w", err)
+			}
+
 			var w *os.File
-			if util.PathExists(tplPath) {
+			if err == nil {
 				if tpl.CreateOnly {
 					return nil
 				}
 
 				// Open the existing file.
-				w, err = os.Create(tplPath)
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
 				if err != nil {
 					return fmt.Errorf("Failed to create template file: %w", err)
 				}
@@ -95,14 +125,8 @@ func templatesApply(path string) ([]string, error) {
 					fileMode = os.FileMode(mode) & os.ModePerm
 				}
 
-				// Create the directories leading to the file.
-				err := os.MkdirAll(filepath.Dir(tplPath), 0o755)
-				if err != nil {
-					return err
-				}
-
-				// Create the file itself.
-				w, err = os.Create(tplPath)
+				// Create the file itself, private until its ownership and mode are set.
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 				if err != nil {
 					return err
 				}

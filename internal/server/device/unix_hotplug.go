@@ -125,6 +125,8 @@ func (d *unixHotplug) Register() error {
 	// Extract variables needed to run the event hook so that the reference to this device
 	// struct is not needed to be kept in memory.
 	devicesPath := d.inst.DevicesPath()
+	projectName := d.inst.Project().Name
+	instanceName := d.inst.Name()
 	devConfig := d.config
 	deviceName := d.name
 	state := d.state
@@ -137,6 +139,12 @@ func (d *unixHotplug) Register() error {
 		case "add":
 			if !unixHotplugIsOurDevice(devConfig, &e) {
 				return nil, nil
+			}
+
+			// A handler can outlive its device, so check that the instance still has it before adding anything.
+			err := instanceCheckDevice(state, projectName, instanceName, deviceName, devConfig["type"])
+			if err != nil {
+				return nil, err
 			}
 
 			if e.Subsystem == "block" {
@@ -241,7 +249,7 @@ func (d *unixHotplug) postStop() error {
 	return nil
 }
 
-// loadUnixDevice scans the host machine for unix devices with matching product/vendor ids
+// loadUnixDevice scans the host machine for unix devices with matching product/vendor ids and PCI address
 // and returns the first matching device with the subsystem type char or block.
 func (d *unixHotplug) loadUnixDevice() *udev.Device {
 	// Find device if exists
@@ -259,13 +267,6 @@ func (d *unixHotplug) loadUnixDevice() *udev.Device {
 		err := e.AddMatchProperty("ID_MODEL_ID", d.config["productid"])
 		if err != nil {
 			logger.Warn("Failed to add property to device", logger.Ctx{"property_name": "ID_MODEL_ID", "property_value": d.config["productid"], "err": err})
-		}
-	}
-
-	if d.config["pci"] != "" {
-		err := e.AddMatchProperty("ID_PCI_ID", d.config["pci"])
-		if err != nil {
-			logger.Warn("Failed to add property to device", logger.Ctx{"property_name": "ID_PCI_ID", "property_value": d.config["pci"], "err": err})
 		}
 	}
 
@@ -292,7 +293,18 @@ func (d *unixHotplug) loadUnixDevice() *udev.Device {
 			continue
 		}
 
-		if !strings.HasPrefix(device.Subsystem(), "usb") {
+		if strings.HasPrefix(device.Subsystem(), "usb") {
+			continue
+		}
+
+		// The enumerator returns devices matching any one property, so check all the filters here.
+		event := UnixHotplugEvent{
+			Vendor:  device.PropertyValue("ID_VENDOR_ID"),
+			Product: device.PropertyValue("ID_MODEL_ID"),
+			PCI:     UnixHotplugPCIAddress(device.Devpath()),
+		}
+
+		if unixHotplugIsOurDevice(d.config, &event) {
 			return device
 		}
 	}

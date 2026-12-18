@@ -930,6 +930,7 @@ Only supported on native Linux bridges.
 ```{config:option} ipv4.address devices-nic_ipvlan
 :shortdesc: "Comma-delimited list of IPv4 static addresses to add to the instance (in l2 mode, these can be specified as CIDR values or singular addresses using a subnet of /24)"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -943,12 +944,14 @@ Only supported on native Linux bridges.
 ```{config:option} ipv4.host_table devices-nic_ipvlan
 :shortdesc: "The custom policy routing table ID to add IPv4 static routes to (in addition to the main routing table)"
 :type: "integer"
+The `local` routing table (255) cannot be used.
 
 ```
 
 ```{config:option} ipv6.address devices-nic_ipvlan
 :shortdesc: "Comma-delimited list of IPv6 static addresses to add to the instance (in `l2` mode, these can be specified as CIDR values or singular addresses using a subnet of /64)"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -962,6 +965,7 @@ Only supported on native Linux bridges.
 ```{config:option} ipv6.host_table devices-nic_ipvlan
 :shortdesc: "The custom policy routing table ID to add IPv6 static routes to (in addition to the main routing table)"
 :type: "integer"
+The `local` routing table (255) cannot be used.
 
 ```
 
@@ -1313,7 +1317,7 @@ Only supported on native Linux bridges.
 :managed: "no"
 :shortdesc: "Action to use for egress traffic that doesn't match any ACL rule"
 :type: "string"
-
+This can't differ from the network's default action when the network has ACLs of its own.
 ```
 
 ```{config:option} security.acls.default.egress.logged devices-nic_ovn
@@ -1329,7 +1333,7 @@ Only supported on native Linux bridges.
 :managed: "no"
 :shortdesc: "Action to use for ingress traffic that doesn't match any ACL rule"
 :type: "string"
-
+This can't differ from the network's default action when the network has ACLs of its own.
 ```
 
 ```{config:option} security.acls.default.ingress.logged devices-nic_ovn
@@ -1677,6 +1681,7 @@ Only supported when the parent is a native Linux bridge.
 ```{config:option} ipv4.address devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv4 static addresses to add to the instance"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -1705,6 +1710,9 @@ The custom policy routing table ID to add IPv4 static routes to (in addition to 
 :default: "254"
 :shortdesc: "Comma-delimited list of routing tables IDs to add IPv4 static routes to"
 :type: "string"
+When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
+The `local` routing table (255) cannot be used.
+In restricted projects, at most 16 tables can be set.
 
 ```
 
@@ -1718,12 +1726,14 @@ The custom policy routing table ID to add IPv4 static routes to (in addition to 
 ```{config:option} ipv4.routes devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv4 static routes to add on host to NIC (without L2 ARP/NDP proxy)"
 :type: "string"
+In restricted projects, at most 256 routes can be set.
 
 ```
 
 ```{config:option} ipv6.address devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv6 static addresses to add to the instance"
 :type: "string"
+In restricted projects, at most 256 addresses can be set.
 
 ```
 
@@ -1752,6 +1762,9 @@ The custom policy routing table ID to add IPv6 static routes to (in addition to 
 :default: "254"
 :shortdesc: "Comma-delimited list of routing tables IDs to add IPv6 static routes to"
 :type: "string"
+When `vrf` is set, the routes are always added to the routing table of the VRF and by default to no other table.
+The `local` routing table (255) cannot be used.
+In restricted projects, at most 16 tables can be set.
 
 ```
 
@@ -1765,6 +1778,7 @@ The custom policy routing table ID to add IPv6 static routes to (in addition to 
 ```{config:option} ipv6.routes devices-nic_routed
 :shortdesc: "Comma-delimited list of IPv6 static routes to add on host to NIC (without L2 ARP/NDP proxy)"
 :type: "string"
+In restricted projects, at most 256 routes can be set.
 
 ```
 
@@ -4691,7 +4705,7 @@ User keys can be used in search.
 ```{config:option} bridge.hwaddr network_ovn-common
 :shortdesc: "MAC address for the virtual bridge interface"
 :type: "string"
-
+In a restricted project, the router port on the uplink network keeps its generated MAC address.
 ```
 
 ```{config:option} bridge.mtu network_ovn-common
@@ -5538,6 +5552,7 @@ When set to `allow`, this option allows targeting of cluster members (either dir
 Possible values are `allow`, `block`, or `full`.
 When set to `allow`, interception options that are usually safe are allowed.
 File system mounting remains blocked.
+When set to `full`, all interception options are allowed.
 ```
 
 ```{config:option} restricted.containers.lowlevel project-restricted
@@ -5610,7 +5625,8 @@ Possible values are `allow`, `block`, or `managed`.
 - When set to `managed`, this option allows using network devices only if `network=` is set.
 - When set to `allow`, there is no restriction on which network devices can be used.
 
-Unless set to `allow`, the `host_name` option of network devices can't be set.
+Unless set to `allow`, the `host_name`, `vlan`, `vlan.tagged` and `vlan.ingress` options of network devices can't be set
+(`vlan` remains available to nested OVN network devices).
 ```
 
 ```{config:option} restricted.devices.pci project-restricted
@@ -5715,6 +5731,8 @@ Peering between networks of this project is always allowed.
 :type: "string"
 Specify a comma-delimited list of network subnets from the uplink networks that are allocated for use in this project.
 Use the form `<uplink>:<subnet>`.
+Without it, the project can't use any external address or route on OVN networks and NICs (external routes,
+subnets without NAT, NAT addresses, network forwards and load balancers).
 Host-side routes on bridged NICs must fall within the subnets listed for their network.
 ```
 

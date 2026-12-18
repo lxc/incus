@@ -56,6 +56,10 @@ Traffic that doesn't match any rule is rejected, even when the ACL only contains
 To block specific traffic and allow everything else, change the {ref}`default action <network-acls-defaults>` to `allow`.
 ```
 
+On OVN networks, the two lists are enforced separately.
+Traffic between two instances must be allowed by both the egress rules (or default egress action) of the sending NIC and the ingress rules (or default ingress action) of the receiving NIC.
+Replies to traffic allowed by an `allow` rule are always let through, while `allow-stateless` rules need a matching rule for the replies.
+
 To add a rule to an ACL, use the following command, where `<direction>` can be either `ingress` or `egress`:
 
 ```bash
@@ -214,6 +218,7 @@ This rule rejects all traffic that doesn't match any of the rules in the applied
 
 You can change this behavior with the network and NIC level `security.acls.default.ingress.action` and `security.acls.default.egress.action` settings.
 The NIC level settings override the network level settings.
+On OVN networks, the NIC level default actions can't differ from those of a network that has ACLs of its own.
 
 For example, to set the default action for inbound traffic to `allow` for all instances connected to a network, use the following command:
 
@@ -235,6 +240,8 @@ When using network ACLs with a bridge network, be aware of the following limitat
 - Unlike OVN ACLs, bridge ACLs are applied only on the boundary between the bridge and the Incus host.
   This means they can only be used to apply network policies for traffic going to or from external networks.
   They cannot be used for to create {spellexception}`intra-bridge` firewalls, thus firewalls that control traffic between instances connected to the same bridge, except when ACLs are applied directly to the NIC device. In that case the `reject` ACL rules applied to the ingress traffic are converted to `drop` to address `nftables` limitation.
+- ACLs applied directly to the NIC device require a native Linux bridge.
+  A NIC using them can't be started on an Open vSwitch bridge.
 - {ref}`ACL groups and network selectors <network-acls-selectors>` are not supported.
 - ACLs cannot be applied directly to a NIC device that is connected to an Open vSwitch bridge (`bridge.driver=openvswitch` or an unmanaged Open vSwitch bridge).
   The traffic of such a NIC bypasses the `nftables` bridge rules, so Incus refuses to set `security.acls` on it and refuses to start an instance that has it set.
@@ -243,6 +250,7 @@ When using network ACLs with a bridge network, be aware of the following limitat
 - Traffic belonging to an established connection is allowed ahead of the ACL rules, and connections are tracked for the host as a whole.
   The rules therefore rely on instances not being able to send traffic from an address that isn't theirs.
   Enable `security.ipv4_filtering` and `security.ipv6_filtering` on the NICs of instances that you do not trust and that share a bridge with instances protected by ACLs.
+- When ACLs are applied directly to the NIC device, any Ethernet frames that are not ARP, IPv4 or IPv6 are dropped, as ACL rules cannot be applied to them.
 
 (network-acls-routed-limitations)=
 ## Routed NIC limitations

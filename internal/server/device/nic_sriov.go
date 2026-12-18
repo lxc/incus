@@ -11,6 +11,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/network"
+	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/resources"
@@ -432,6 +433,11 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 
 // Stop is run when the device is removed from the instance.
 func (d *nicSRIOV) Stop() (*deviceConfig.RunConfig, error) {
+	// Ignore detached NICs.
+	if !util.IsTrueOrEmpty(d.config["attached"]) {
+		return &deviceConfig.RunConfig{}, nil
+	}
+
 	v := d.volatileGet()
 	runConf := deviceConfig.RunConfig{
 		PostHooks: []func() error{d.postStop},
@@ -526,6 +532,13 @@ func (d *nicSRIOV) findParent() (string, error) {
 
 		network.SRIOVVirtualFunctionMutex.Lock()
 		for _, port := range nic.Ports {
+			// Skip any port that the project isn't allowed to use.
+			instProject := d.inst.Project()
+			if !project.NetworkAllowed(&instProject, port.ID, false) {
+				d.logger.Debug("Skip port not allowed in project", logger.Ctx{"pci": nic.PCIAddress, "port": port.ID})
+				continue
+			}
+
 			freeVf, totalVf, err := network.SRIOVCountFreeVirtualFunctions(d.state, port.ID, d.inst.Type())
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
@@ -672,7 +685,7 @@ func (d *nicSRIOV) setupFailover() (string, error) {
 	nic.config = bridge
 
 	if network.IsNativeBridge(parent) {
-		err = nic.setupNativeBridgePortVLANs(hostName)
+		err = nic.setupNativeBridgePortVLANs(parent, hostName)
 	} else {
 		err = nic.setupOVSBridgePortVLANs(hostName)
 	}

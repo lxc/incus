@@ -106,7 +106,7 @@ type Pool interface {
 	GetInstanceAllDisksNBD(inst instance.Instance, reuse bool) (net.Conn, func(), error)
 
 	// Images.
-	EnsureImage(fingerprint string, op *operations.Operation) error
+	EnsureImage(projectName string, fingerprint string, op *operations.Operation) error
 	DeleteImage(fingerprint string, op *operations.Operation) error
 	UpdateImage(fingerprint string, newDesc string, newConfig map[string]string, op *operations.Operation) error
 

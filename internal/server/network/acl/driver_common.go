@@ -127,6 +127,74 @@ func (d *common) Info() *api.NetworkACL {
 	return &info
 }
 
+// usageURL returns the API endpoint of a resource reported by UsedBy.
+func usageURL(aclProjectName string, usageType any) (string, error) {
+	var uri string
+
+	switch u := usageType.(type) {
+	case db.InstanceArgs:
+		uri = fmt.Sprintf("/%s/instances/%s", version.APIVersion, u.Name)
+		if u.Project != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", u.Project)
+		}
+
+	case *api.Network:
+		uri = fmt.Sprintf("/%s/networks/%s", version.APIVersion, u.Name)
+		if aclProjectName != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", aclProjectName)
+		}
+
+	case dbCluster.Profile:
+		uri = fmt.Sprintf("/%s/profiles/%s", version.APIVersion, u.Name)
+		if u.Project != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", u.Project)
+		}
+
+	case *api.NetworkACL:
+		uri = fmt.Sprintf("/%s/network-acls/%s", version.APIVersion, u.Name)
+		if aclProjectName != api.ProjectDefaultName {
+			uri += fmt.Sprintf("?project=%s", aclProjectName)
+		}
+
+	default:
+		return "", fmt.Errorf("Unrecognised usage type %T", u)
+	}
+
+	return uri, nil
+}
+
+// UsedByURLs returns the API endpoints referencing each of the specified ACLs.
+func UsedByURLs(s *state.State, aclProjectName string, aclNames ...string) (map[string][]string, error) {
+	usedBy := make(map[string][]string, len(aclNames))
+	for _, aclName := range aclNames {
+		usedBy[aclName] = []string{}
+	}
+
+	// Find all networks, profiles, ACLs and instance NICs that use these Network ACLs.
+	err := UsedBy(s, aclProjectName, func(_ context.Context, _ *db.ClusterTx, matchedACLNames []string, usageType any, _ string, _ map[string]string) error {
+		uri, err := usageURL(aclProjectName, usageType)
+		if err != nil {
+			return err
+		}
+
+		for i, aclName := range matchedACLNames {
+			// Record the resource once, even if it lists the ACL multiple times.
+			if slices.Contains(matchedACLNames[:i], aclName) {
+				continue
+			}
+
+			usedBy[aclName] = append(usedBy[aclName], uri)
+		}
+
+		return nil
+	}, aclNames...)
+	if err != nil {
+		return nil, fmt.Errorf("Failed getting ACL usage: %w", err)
+	}
+
+	return usedBy, nil
+}
+
 // usedBy returns a list of API endpoints referencing this ACL.
 // If firstOnly is true then search stops at first result.
 func (d *common) usedBy(firstOnly bool) ([]string, error) {
@@ -134,38 +202,12 @@ func (d *common) usedBy(firstOnly bool) ([]string, error) {
 
 	// Find all networks, profiles and instance NICs that use this Network ACL.
 	err := UsedBy(d.state, d.projectName, func(ctx context.Context, tx *db.ClusterTx, _ []string, usageType any, _ string, _ map[string]string) error {
-		switch u := usageType.(type) {
-		case db.InstanceArgs:
-			uri := fmt.Sprintf("/%s/instances/%s", version.APIVersion, u.Name)
-			if u.Project != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", u.Project)
-			}
-
-			usedBy = append(usedBy, uri)
-		case *api.Network:
-			uri := fmt.Sprintf("/%s/networks/%s", version.APIVersion, u.Name)
-			if d.projectName != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", d.projectName)
-			}
-
-			usedBy = append(usedBy, uri)
-		case dbCluster.Profile:
-			uri := fmt.Sprintf("/%s/profiles/%s", version.APIVersion, u.Name)
-			if u.Project != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", u.Project)
-			}
-
-			usedBy = append(usedBy, uri)
-		case *api.NetworkACL:
-			uri := fmt.Sprintf("/%s/network-acls/%s", version.APIVersion, u.Name)
-			if d.projectName != api.ProjectDefaultName {
-				uri += fmt.Sprintf("?project=%s", d.projectName)
-			}
-
-			usedBy = append(usedBy, uri)
-		default:
-			return fmt.Errorf("Unrecognised usage type %T", u)
+		uri, err := usageURL(d.projectName, usageType)
+		if err != nil {
+			return err
 		}
+
+		usedBy = append(usedBy, uri)
 
 		if firstOnly {
 			return db.ErrInstanceListStop
@@ -225,9 +267,20 @@ func (d *common) validateConfig(info *api.NetworkACLPut) error {
 		info.Egress[i].Normalise()
 	}
 
+	var validSubjectNames []string
+	var addressSetNames []string
+
+	// Load the names that rule subjects can reference once for all rules.
+	if len(info.Ingress) > 0 || len(info.Egress) > 0 {
+		validSubjectNames, addressSetNames, err = d.ruleSubjectNames()
+		if err != nil {
+			return err
+		}
+	}
+
 	// Validate each ingress rule.
 	for i, ingressRule := range info.Ingress {
-		err := d.validateRule(ruleDirectionIngress, ingressRule)
+		err := d.validateRule(ruleDirectionIngress, ingressRule, validSubjectNames, addressSetNames)
 		if err != nil {
 			return fmt.Errorf("Invalid ingress rule %d: %w", i, err)
 		}
@@ -246,7 +299,7 @@ func (d *common) validateConfig(info *api.NetworkACLPut) error {
 
 	// Validate each egress rule.
 	for i, egressRule := range info.Egress {
-		err := d.validateRule(ruleDirectionEgress, egressRule)
+		err := d.validateRule(ruleDirectionEgress, egressRule, validSubjectNames, addressSetNames)
 		if err != nil {
 			return fmt.Errorf("Invalid egress rule %d: %w", i, err)
 		}
@@ -297,8 +350,45 @@ func (d *common) validateConfigMap(config map[string]string, rules map[string]fu
 	return nil
 }
 
+// ruleSubjectNames returns the valid ACL or special classifier names and the address set names of the project.
+func (d *common) ruleSubjectNames() ([]string, []string, error) {
+	validSubjectNames := make([]string, 0, len(ruleSubjectInternalAliases)+len(ruleSubjectExternalAliases))
+	validSubjectNames = append(validSubjectNames, ruleSubjectInternalAliases...)
+	validSubjectNames = append(validSubjectNames, ruleSubjectExternalAliases...)
+
+	var addressSetNames []string
+
+	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbACLs, err := dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &d.projectName})
+		if err != nil {
+			return fmt.Errorf("Failed getting network ACLs for security ACL subject validation: %w", err)
+		}
+
+		for _, dbACL := range dbACLs {
+			validSubjectNames = append(validSubjectNames, dbACL.Name)
+		}
+
+		dbSets, err := dbCluster.GetNetworkAddressSets(ctx, tx.Tx(), dbCluster.NetworkAddressSetFilter{Project: &d.projectName})
+		if err != nil {
+			return fmt.Errorf("Failed getting network address sets for subject validation: %w", err)
+		}
+
+		for _, dbSet := range dbSets {
+			addressSetNames = append(addressSetNames, dbSet.Name)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return validSubjectNames, addressSetNames, nil
+}
+
 // validateRule validates the rule supplied.
-func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule) error {
+// Accepts the validSubjectNames and addressSetNames lists returned by ruleSubjectNames.
+func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule, validSubjectNames []string, addressSetNames []string) error {
 	// Validate Action field (required).
 	if !slices.Contains(ValidActions, rule.Action) {
 		return fmt.Errorf("Action must be one of: %s", strings.Join(ValidActions, ", "))
@@ -310,42 +400,13 @@ func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule) 
 		return fmt.Errorf("State must be one of: %s", strings.Join(validStates, ", "))
 	}
 
-	var acls map[string]int64
-
-	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		var err error
-
-		// Get map of ACL names to DB IDs (used for generating OVN port group names).
-		dbAcls, err := dbCluster.GetNetworkACLs(ctx, tx.Tx(), dbCluster.NetworkACLFilter{Project: &d.projectName})
-		if err != nil {
-			return err
-		}
-
-		acls = make(map[string]int64, len(dbAcls))
-		for _, acl := range dbAcls {
-			acls[acl.Name] = int64(acl.ID)
-		}
-
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("Failed getting network ACLs for security ACL subject validation: %w", err)
-	}
-
-	validSubjectNames := make([]string, 0, len(acls)+len(ruleSubjectInternalAliases)+len(ruleSubjectExternalAliases))
-	validSubjectNames = append(validSubjectNames, ruleSubjectInternalAliases...)
-	validSubjectNames = append(validSubjectNames, ruleSubjectExternalAliases...)
-
-	for aclName := range acls {
-		validSubjectNames = append(validSubjectNames, aclName)
-	}
-
+	var err error
 	var srcHasName, srcHasIPv4, srcHasIPv6 bool
 	var dstHasName, dstHasIPv4, dstHasIPv6 bool
 
 	// Validate Source field.
 	if rule.Source != "" {
-		srcHasName, srcHasIPv4, srcHasIPv6, err = d.validateRuleSubjects("Source", direction, util.SplitNTrimSpace(rule.Source, ",", -1, false), validSubjectNames)
+		srcHasName, srcHasIPv4, srcHasIPv6, err = d.validateRuleSubjects("Source", direction, util.SplitNTrimSpace(rule.Source, ",", -1, false), validSubjectNames, addressSetNames)
 		if err != nil {
 			return fmt.Errorf("Invalid Source: %w", err)
 		}
@@ -353,7 +414,7 @@ func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule) 
 
 	// Validate Destination field.
 	if rule.Destination != "" {
-		dstHasName, dstHasIPv4, dstHasIPv6, err = d.validateRuleSubjects("Destination", direction, util.SplitNTrimSpace(rule.Destination, ",", -1, false), validSubjectNames)
+		dstHasName, dstHasIPv4, dstHasIPv6, err = d.validateRuleSubjects("Destination", direction, util.SplitNTrimSpace(rule.Destination, ",", -1, false), validSubjectNames, addressSetNames)
 		if err != nil {
 			return fmt.Errorf("Invalid Destination: %w", err)
 		}
@@ -469,8 +530,9 @@ func (d *common) validateRule(direction ruleDirection, rule api.NetworkACLRule) 
 
 // validateRuleSubjects checks that the source or destination subjects for a rule are valid.
 // Accepts a validSubjectNames list of valid ACL or special classifier names.
+// Accepts an addressSetNames list of the address sets existing in the project.
 // Returns whether the subjects include names, IPv4 and IPv6 addresses respectively.
-func (d *common) validateRuleSubjects(fieldName string, direction ruleDirection, subjects []string, validSubjectNames []string) (bool, bool, bool, error) {
+func (d *common) validateRuleSubjects(fieldName string, direction ruleDirection, subjects []string, validSubjectNames []string, addressSetNames []string) (bool, bool, bool, error) {
 	// Check if named subjects are allowed in field/direction combination.
 	allowSubjectNames := (fieldName == "Source" && direction == ruleDirectionIngress) || (fieldName == "Destination" && direction == ruleDirectionEgress)
 
@@ -562,13 +624,8 @@ func (d *common) validateRuleSubjects(fieldName string, direction ruleDirection,
 			addrSetName := strings.Trim(subject, "$")
 
 			// Check that the address set exists.
-			err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-				var err error
-				_, err = dbCluster.GetNetworkAddressSet(ctx, tx.Tx(), d.Project(), addrSetName)
-				return err
-			})
-			if err != nil {
-				return 0, fmt.Errorf("Failed getting network address set %q for subject validation: %w", addrSetName, err)
+			if !slices.Contains(addressSetNames, addrSetName) {
+				return 0, api.StatusErrorf(http.StatusNotFound, "Network address set %q not found", addrSetName)
 			}
 
 			return 0, nil // Found valid subject.
@@ -641,15 +698,12 @@ func (d *common) validateFirewallUsage(config *api.NetworkACLPut) error {
 			continue
 		}
 
+		// Don't name the user of the ACL, the client may not be allowed to see it.
 		if aclNet.DeviceName != "" {
-			if aclNet.InstanceName == "" {
-				return fmt.Errorf("ACL is used by device %q of profile %q: %w", aclNet.DeviceName, aclNet.Name, firewallErr)
-			}
-
-			return fmt.Errorf("ACL is used by device %q of instance %q: %w", aclNet.DeviceName, aclNet.InstanceName, firewallErr)
+			return fmt.Errorf("ACL is used by a bridged NIC: %w", firewallErr)
 		}
 
-		return fmt.Errorf("ACL is used by network %q: %w", aclNet.Name, firewallErr)
+		return fmt.Errorf("ACL is used by a bridge network: %w", firewallErr)
 	}
 
 	return nil

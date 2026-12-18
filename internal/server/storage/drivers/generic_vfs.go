@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/lxc/incus/v7/internal/instancewriter"
 	"github.com/lxc/incus/v7/internal/linux"
 	"github.com/lxc/incus/v7/internal/migration"
@@ -233,12 +235,30 @@ func genericVFSMigrateVolume(d Driver, s *state.State, vol Volume, conn io.ReadW
 			return fmt.Errorf("Error getting VM block volume disk path: %w", err)
 		}
 
-		from, err := os.Open(path)
+		// A block file inside the volume may have been replaced with a symlink (or a FIFO to block on).
+		flags := os.O_RDONLY
+		inVolume := strings.HasPrefix(path, internalUtil.AddSlash(vol.MountPath()))
+		if inVolume {
+			flags |= unix.O_NOFOLLOW | unix.O_NONBLOCK
+		}
+
+		from, err := os.OpenFile(path, flags, 0)
 		if err != nil {
 			return fmt.Errorf("Error opening file for reading %q: %w", path, err)
 		}
 
 		defer logger.WarnOnErrorExcept(from.Close, []error{os.ErrClosed}, "Failed to close file")
+
+		if inVolume {
+			fi, err := from.Stat()
+			if err != nil {
+				return err
+			}
+
+			if !fi.Mode().IsRegular() {
+				return fmt.Errorf("Block volume file %q isn't a regular file", path)
+			}
+		}
 
 		// Setup progress tracker.
 		fromPipe := io.ReadCloser(from)
@@ -283,14 +303,14 @@ func genericVFSMigrateVolume(d Driver, s *state.State, vol Volume, conn io.ReadW
 
 		// Send snapshot to target (ensure local snapshot volume is mounted if needed).
 		err = snapshot.MountTask(func(mountPath string, op *operations.Operation) error {
-			if vol.contentType != ContentTypeBlock || vol.volType != VolumeTypeCustom {
+			if !IsContentBlock(vol.contentType) || vol.volType != VolumeTypeCustom {
 				err := sendFSVol(snapshot, conn, mountPath)
 				if err != nil {
 					return err
 				}
 			}
 
-			if vol.IsVMBlock() || (vol.contentType == ContentTypeBlock && vol.volType == VolumeTypeCustom) {
+			if vol.IsVMBlock() || (IsContentBlock(vol.contentType) && vol.volType == VolumeTypeCustom) {
 				err = sendBlockVol(snapshot, conn)
 				if err != nil {
 					return err
@@ -450,7 +470,7 @@ func genericVFSCreateVolumeFromMigration(d Driver, initVolume func(vol Volume) (
 
 			snapVol := NewVolume(d, d.Name(), vol.volType, vol.contentType, fullSnapshotName, vol.config, vol.poolConfig)
 
-			if snapVol.contentType != ContentTypeBlock || snapVol.volType != VolumeTypeCustom { // Receive the filesystem snapshot first (as it is sent first).
+			if !IsContentBlock(snapVol.contentType) || snapVol.volType != VolumeTypeCustom { // Receive the filesystem snapshot first (as it is sent first).
 				err = recvFSVol(snapVol.name, conn, path)
 				if err != nil {
 					return err
@@ -458,7 +478,7 @@ func genericVFSCreateVolumeFromMigration(d Driver, initVolume func(vol Volume) (
 			}
 
 			// Receive the block snapshot next (if needed).
-			if vol.IsVMBlock() || (vol.contentType == ContentTypeBlock && vol.volType == VolumeTypeCustom) {
+			if vol.IsVMBlock() || (IsContentBlock(vol.contentType) && vol.volType == VolumeTypeCustom) {
 				err = recvBlockVol(snapVol.name, conn, pathBlock)
 				if err != nil {
 					return err

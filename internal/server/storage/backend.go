@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/sync/errgroup"
 
@@ -643,7 +644,7 @@ func (b *backend) applyInstanceRootDiskInitialValues(inst instance.Instance, vol
 
 	// Check project restrictions against the resulting volume config.
 	return b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowVolumeConfig(tx, inst.Project().Name, b.name, volConfig)
+		return project.AllowVolumeConfig(tx, inst.Project().Name, b.name, volConfig, nil)
 	})
 }
 
@@ -740,72 +741,74 @@ func (b *backend) CreateInstance(inst instance.Instance, op *operations.Operatio
 // that isn't a directory, a regular file or an allowed self-symlink, and returns the removed paths.
 // Removing rather than just reporting neutralizes entries that reach the volume via a path
 // (e.g. snapshot restore) that cannot be cleanly reverted.
+// An entry that can't be handled is reported but doesn't stop the others from being stripped.
 func stripMetadata(instPath string) ([]string, error) {
-	rootfsPath := filepath.Join(instPath, "rootfs")
-
-	var removed []string
-
-	err := filepath.WalkDir(instPath, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		// Don't descend into the guest's own root filesystem.
-		if path == rootfsPath && d.IsDir() {
-			return filepath.SkipDir
-		}
-
-		// Remove a top-level "config" or "partial" regular file, which liblxc would load as the
-		// container's configuration. VMs legitimately keep a "config" directory, which is kept below.
-		if d.Type().IsRegular() && (path == filepath.Join(instPath, "config") || path == filepath.Join(instPath, "partial")) {
-			err = os.Remove(path)
-			if err != nil {
-				return err
-			}
-
-			removed = append(removed, path)
-			return nil
-		}
-
-		// Keep directories and regular files.
-		if d.IsDir() || d.Type().IsRegular() {
-			return nil
-		}
-
-		// Keep the self-symlinks Incus itself maintains.
-		if d.Type()&fs.ModeSymlink != 0 {
-			relPath, err := filepath.Rel(instPath, path)
-			if err != nil {
-				return err
-			}
-
-			if relPath == "qemu.nvram" || relPath == "config/lxd-agent" {
-				target, err := os.Readlink(path)
-				if err != nil {
-					return err
-				}
-
-				if !strings.Contains(target, "/") && target != "." && target != ".." {
-					return nil
-				}
-			}
-		}
-
-		// Remove everything else (disallowed symlinks, device nodes, pipes, sockets).
-		err = os.Remove(path)
-		if err != nil {
-			return err
-		}
-
-		removed = append(removed, path)
-
-		return nil
-	})
+	// Access everything relative to the volume so that over-long absolute paths can't get in the way.
+	root, err := os.OpenRoot(instPath)
 	if err != nil {
 		return nil, err
 	}
 
-	return removed, nil
+	defer func() { _ = root.Close() }()
+
+	var removed []string
+	var errs []error
+
+	var strip func(dir string)
+	strip = func(dir string) {
+		f, err := root.Open(dir)
+		if err != nil {
+			errs = append(errs, err)
+			return
+		}
+
+		// Go through whatever could be listed, even on error.
+		entries, err := f.ReadDir(-1)
+		_ = f.Close()
+		if err != nil {
+			errs = append(errs, err)
+		}
+
+		for _, d := range entries {
+			path := filepath.Join(dir, d.Name())
+
+			// Keep directories, but don't descend into the guest's own root filesystem.
+			if d.IsDir() {
+				if path != "rootfs" {
+					strip(path)
+				}
+
+				continue
+			}
+
+			// Keep regular files, except a top-level "config" or "partial" which liblxc would load as
+			// the container's configuration (VMs keep a "config" directory).
+			if d.Type().IsRegular() && path != "config" && path != "partial" {
+				continue
+			}
+
+			// Keep the self-symlinks Incus itself maintains.
+			if d.Type()&fs.ModeSymlink != 0 && (path == "qemu.nvram" || path == "config/lxd-agent") {
+				target, err := root.Readlink(path)
+				if err == nil && !strings.Contains(target, "/") && target != "." && target != ".." {
+					continue
+				}
+			}
+
+			// Remove everything else (disallowed symlinks, device nodes, pipes, sockets).
+			err = root.Remove(path)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+
+			removed = append(removed, filepath.Join(instPath, path))
+		}
+	}
+
+	strip(".")
+
+	return removed, errors.Join(errs...)
 }
 
 // stripInstanceMetadata mounts the instance, strips disallowed metadata entries and errors if any were found.
@@ -885,7 +888,7 @@ func (b *backend) CreateInstanceFromBackup(srcBackup backup.Info, srcData io.Rea
 
 	// Check project restrictions against the volume config from the backup.
 	err = b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowVolumeConfig(tx, srcBackup.Project, b.name, volumeConfig)
+		return project.AllowVolumeConfig(tx, srcBackup.Project, b.name, volumeConfig, nil)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -929,6 +932,13 @@ func (b *backend) CreateInstanceFromBackup(srcBackup backup.Info, srcData io.Rea
 
 	if len(removed) > 0 {
 		return nil, nil, fmt.Errorf("Backup metadata contained disallowed entries: %v", removed)
+	}
+
+	// Don't take over the path of an instance living on another pool (a dangling symlink is a leftover).
+	symlinkPath := InstancePath(instanceType, srcBackup.Project, srcBackup.Name, false)
+	symlinkTarget, err := os.Readlink(symlinkPath)
+	if err == nil && symlinkTarget != vol.MountPath() && util.PathExists(symlinkTarget) {
+		return nil, nil, errors.New("Cannot restore instance, already exists on another storage pool")
 	}
 
 	err = b.ensureInstanceSymlink(instanceType, srcBackup.Project, srcBackup.Name, vol.MountPath())
@@ -1432,15 +1442,17 @@ func (b *backend) CreateInstanceFromCopy(inst instance.Instance, src instance.In
 
 		g.Go(func() error {
 			return b.CreateInstanceFromMigration(inst, bEnd, localMigration.VolumeTargetArgs{
-				IndexHeaderVersion: localMigration.IndexHeaderVersion,
-				Name:               inst.Name(),
-				Snapshots:          migrationSnapshots,
-				MigrationType:      migrationTypes[0],
-				VolumeSize:         srcVolumeSize, // Block size setting override.
-				TrackProgress:      false,         // Do not use a progress tracker on receiver.
-				VolumeOnly:         !snapshots,
-				StoragePool:        srcPool.Name(),
-				DependentVolumes:   dstDependentVolumes,
+				IndexHeaderVersion:    localMigration.IndexHeaderVersion,
+				Name:                  inst.Name(),
+				Snapshots:             migrationSnapshots,
+				MigrationType:         migrationTypes[0],
+				VolumeSize:            srcVolumeSize, // Block size setting override.
+				TrackProgress:         false,         // Do not use a progress tracker on receiver.
+				VolumeOnly:            !snapshots,
+				StoragePool:           srcPool.Name(),
+				DependentVolumes:      dstDependentVolumes,
+				AllowDependentVolumes: true, // Access was checked by the API handler.
+				AllowBaseImage:        true, // The sender is the local source pool.
 			}, op)
 		})
 
@@ -1448,6 +1460,12 @@ func (b *backend) CreateInstanceFromCopy(inst instance.Instance, src instance.In
 		if err != nil {
 			return fmt.Errorf("Create instance volume from copy failed: %w", err)
 		}
+	}
+
+	// Strip unsafe symlinks, including any hidden in a copied-from snapshot, before the instance path exists.
+	err = b.stripInstanceMetadata(inst, op)
+	if err != nil {
+		return err
 	}
 
 	// Setup the symlinks.
@@ -1461,12 +1479,6 @@ func (b *backend) CreateInstanceFromCopy(inst instance.Instance, src instance.In
 		if err != nil {
 			return err
 		}
-	}
-
-	// Strip unsafe symlinks, including any hidden in a copied-from snapshot.
-	err = b.stripInstanceMetadata(inst, op)
-	if err != nil {
-		return err
 	}
 
 	reverter.Success()
@@ -1515,7 +1527,7 @@ func (b *backend) RefreshCustomVolume(projectName string, srcProjectName string,
 
 	// Check project restrictions against the effective config.
 	err = b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowVolumeConfig(tx, projectName, b.name, config)
+		return project.AllowVolumeConfig(tx, projectName, b.name, config, nil)
 	})
 	if err != nil {
 		return err
@@ -1916,6 +1928,9 @@ func (b *backend) RefreshInstance(inst instance.Instance, src instance.Instance,
 			return err
 		}
 
+		// A failed refresh can't be reverted, so strip what it left behind.
+		reverter.Add(func() { _ = b.stripInstanceMetadata(inst, op) })
+
 		err = b.driver.RefreshVolume(vol, srcVol, srcSnapVols, allowInconsistent, op)
 		if err != nil {
 			return err
@@ -2045,16 +2060,17 @@ func (b *backend) RefreshInstance(inst instance.Instance, src instance.Instance,
 
 		g.Go(func() error {
 			return b.CreateInstanceFromMigration(inst, bEnd, localMigration.VolumeTargetArgs{
-				IndexHeaderVersion: localMigration.IndexHeaderVersion,
-				Name:               inst.Name(),
-				Snapshots:          migrationSnapshots,
-				MigrationType:      migrationTypes[0],
-				Refresh:            true, // Indicate to receiver volume should exist.
-				VolumeSize:         srcVolumeSize,
-				TrackProgress:      false, // Do not use a progress tracker on receiver.
-				VolumeOnly:         !snapshots,
-				StoragePool:        srcPool.Name(),
-				DependentVolumes:   dstDependentVolumes,
+				IndexHeaderVersion:    localMigration.IndexHeaderVersion,
+				Name:                  inst.Name(),
+				Snapshots:             migrationSnapshots,
+				MigrationType:         migrationTypes[0],
+				Refresh:               true, // Indicate to receiver volume should exist.
+				VolumeSize:            srcVolumeSize,
+				TrackProgress:         false, // Do not use a progress tracker on receiver.
+				VolumeOnly:            !snapshots,
+				StoragePool:           srcPool.Name(),
+				DependentVolumes:      dstDependentVolumes,
+				AllowDependentVolumes: true, // Access was checked by the API handler.
 			}, op)
 		})
 
@@ -2208,7 +2224,7 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 		// If the driver supports optimized images then ensure the optimized image volume has been created
 		// for the images's fingerprint and that it matches the pool's current volume settings, and if not
 		// recreating using the pool's current volume settings.
-		err = b.ensureImageVolume(fingerprint, &vol, op)
+		err = b.ensureImageVolume(inst.Project().Name, fingerprint, &vol, op)
 		if err != nil {
 			return err
 		}
@@ -2261,13 +2277,6 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 
 	reverter.Add(func() { _ = b.driver.DeleteVolume(vol, op) })
 
-	err = b.ensureInstanceSymlink(inst.Type(), inst.Project().Name, inst.Name(), vol.MountPath())
-	if err != nil {
-		return err
-	}
-
-	reverter.Add(func() { _ = b.removeInstanceSymlink(inst.Type(), inst.Project().Name, inst.Name()) })
-
 	// Keep the volume mounted for the rest of the setup so remote pools only attach it once.
 	_, err = b.MountInstance(inst, op)
 	if err != nil {
@@ -2276,8 +2285,21 @@ func (b *backend) CreateInstanceFromImage(inst instance.Instance, fingerprint st
 
 	defer func() { _ = b.UnmountInstance(inst, op) }()
 
-	// Strip unsafe symlinks introduced by the image.
+	// Strip unsafe symlinks introduced by the image before the instance path exists.
 	err = b.stripInstanceMetadata(inst, op)
+	if err != nil {
+		return err
+	}
+
+	err = b.ensureInstanceSymlink(inst.Type(), inst.Project().Name, inst.Name(), vol.MountPath())
+	if err != nil {
+		return err
+	}
+
+	reverter.Add(func() { _ = b.removeInstanceSymlink(inst.Type(), inst.Project().Name, inst.Name()) })
+
+	// Images can't carry saved runtime state.
+	err = os.RemoveAll(inst.StatePath())
 	if err != nil {
 		return err
 	}
@@ -2364,13 +2386,22 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 	defer reverter.Fail()
 
 	// Create dependent volumes if any were negotiated (the source may be a snapshot).
-	if !inst.IsSnapshot() && srcInfo.Config != nil && len(args.DependentVolumes) > 0 {
+	if !inst.IsSnapshot() && len(args.DependentVolumes) > 0 {
+		// The volumes are described by the index header.
+		if srcInfo.Config == nil {
+			return errors.New("Missing migration index header for dependent volumes")
+		}
+
 		cleanupDependentVols, err := b.createDependentVolumesFromMigration(inst, conn, args, srcInfo, op)
 		if err != nil {
 			return err
 		}
 
 		reverter.Add(func() { cleanupDependentVols() })
+
+		if args.DependentVolumesHook != nil {
+			args.DependentVolumesHook(cleanupDependentVols)
+		}
 	}
 
 	isRemoteClusterMove := args.ClusterMoveSourceName != "" && b.driver.Info().Remote
@@ -2433,7 +2464,7 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 
 		// Check project restrictions against the volume config from the source.
 		err = b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
-			return project.AllowVolumeConfig(tx, inst.Project().Name, b.name, volumeConfig)
+			return project.AllowVolumeConfig(tx, inst.Project().Name, b.name, volumeConfig, nil)
 		})
 		if err != nil {
 			return err
@@ -2630,7 +2661,7 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		// already on the host then setup a pre-filler that will unpack the local image
 		// to try and speed up the rsync of the incoming volume by avoiding the need to
 		// transfer the base image files too.
-		if args.MigrationType.FSType == migration.MigrationFSType_RSYNC {
+		if args.AllowBaseImage && args.MigrationType.FSType == migration.MigrationFSType_RSYNC {
 			fingerprint := inst.ExpandedConfig()["volatile.base_image"]
 			imageExists := false
 
@@ -2662,12 +2693,17 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 
 				// Ensure if the image doesn't yet exist on a driver which supports
 				// optimized storage, then it gets created first.
-				err = b.ensureImageVolume(preFiller.Fingerprint, &vol, op)
+				err = b.ensureImageVolume(projectName, preFiller.Fingerprint, &vol, op)
 				if err != nil {
 					return err
 				}
 			}
 		}
+	}
+
+	// A failed refresh can't be reverted, so strip what it left behind.
+	if args.Refresh && !isRemoteClusterMove {
+		reverter.Add(func() { _ = b.stripInstanceMetadata(inst, op) })
 	}
 
 	if b.driver.Info().TargetFormat == drivers.BlockVolumeTypeQcow2 && inst.Type() == instancetype.VM && (!b.driver.Info().Remote || args.ClusterMoveSourceName == "" || args.StoragePool != "") {
@@ -2686,6 +2722,14 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		reverter.Add(func() { _ = b.DeleteInstance(inst, op) })
 	}
 
+	// Strip unsafe symlinks from migrated data, skipping intra-cluster moves (no new data, may not be locally mountable).
+	if !isRemoteClusterMove {
+		err = b.stripInstanceMetadata(inst, op)
+		if err != nil {
+			return err
+		}
+	}
+
 	err = b.ensureInstanceSymlink(inst.Type(), inst.Project().Name, inst.Name(), vol.MountPath())
 	if err != nil {
 		return err
@@ -2698,14 +2742,8 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		}
 	}
 
-	// Strip unsafe symlinks from migrated data, skipping intra-cluster moves (no new data, may not be locally mountable).
+	// The source's backup file isn't transferred, write our own.
 	if !isRemoteClusterMove {
-		err = b.stripInstanceMetadata(inst, op)
-		if err != nil {
-			return err
-		}
-
-		// The source's backup file isn't transferred, write our own.
 		err = b.UpdateInstanceBackupFile(inst, true, op)
 		if err != nil {
 			return err
@@ -3900,7 +3938,7 @@ func (b *backend) CreateInstanceSnapshot(inst instance.Instance, src instance.In
 
 	// Lock this operation to ensure that the only one snapshot is made at the time.
 	// Other operations will wait for this one to finish.
-	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateInstanceSnapshot", b.name, volType, contentType, src.Name()))
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateInstanceSnapshot", b.name, volType, contentType, project.Instance(src.Project().Name, src.Name())))
 	if err != nil {
 		return err
 	}
@@ -4361,7 +4399,7 @@ func (b *backend) DeleteInstanceSnapshot(inst instance.Instance, cleanupDependen
 
 	// Lock this operation to ensure only one snapshot is deleted at a time.
 	// Other operations will wait until this one completes.
-	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("DeleteInstanceSnapshot", b.name, vol.Type(), vol.ContentType(), parentName))
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("DeleteInstanceSnapshot", b.name, vol.Type(), vol.ContentType(), parentStorageName))
 	if err != nil {
 		return err
 	}
@@ -4534,13 +4572,6 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 	reverter := revert.New()
 	defer reverter.Fail()
 
-	// Strip unsafe symlinks from restored content on all success paths (a snapshot may hide them and restore can't be reverted).
-	defer func() {
-		if err == nil {
-			err = b.stripInstanceMetadata(inst, op)
-		}
-	}()
-
 	if inst.Type() != src.Type() {
 		return errors.New("Instance types must match")
 	}
@@ -4674,6 +4705,14 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 
 		return nil
 	}
+
+	// Strip unsafe symlinks from restored content, even on failure (a snapshot may hide them and restore can't be reverted).
+	defer func() {
+		stripErr := b.stripInstanceMetadata(inst, op)
+		if err == nil {
+			err = stripErr
+		}
+	}()
 
 	if dbVol.Config["block.type"] == drivers.BlockVolumeTypeQcow2 {
 		snapVol := b.GetVolume(volType, contentType, project.Instance(inst.Project().Name, src.Name()), srcDBVol.Config)
@@ -4901,13 +4940,14 @@ func (b *backend) waitImageCloneSourceReady(imgVol drivers.Volume) error {
 // doesn't already exist. If the volume already exists then it is checked to ensure it matches the pools current
 // volume settings ("volume.size" and "block.filesystem" if applicable). If not the optimized volume is removed
 // and regenerated to apply the pool's current volume settings.
-func (b *backend) EnsureImage(fingerprint string, op *operations.Operation) error {
-	return b.ensureImageVolume(fingerprint, nil, op)
+// The image properties are taken from the image record of the project using the image.
+func (b *backend) EnsureImage(projectName string, fingerprint string, op *operations.Operation) error {
+	return b.ensureImageVolume(projectName, fingerprint, nil, op)
 }
 
 // ensureImageVolume is EnsureImage, bounding the unpack of a new image volume by instVol's size if supplied.
-func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume, op *operations.Operation) error {
-	l := b.logger.AddContext(logger.Ctx{"fingerprint": fingerprint})
+func (b *backend) ensureImageVolume(projectName string, fingerprint string, instVol *drivers.Volume, op *operations.Operation) error {
+	l := b.logger.AddContext(logger.Ctx{"project": projectName, "fingerprint": fingerprint})
 	l.Debug("EnsureImage started")
 	defer l.Debug("EnsureImage finished")
 
@@ -4932,7 +4972,7 @@ func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume,
 
 	// Retry when a concurrent creation on another cluster member was detected and waited out.
 	for range 5 {
-		retry, err := b.ensureImage(l, fingerprint, instVol, op)
+		retry, err := b.ensureImage(l, projectName, fingerprint, instVol, op)
 		if err != nil {
 			return err
 		}
@@ -4948,14 +4988,14 @@ func (b *backend) ensureImageVolume(fingerprint string, instVol *drivers.Volume,
 // ensureImage performs a single EnsureImage attempt. It returns true when a concurrent image
 // volume creation by another cluster member was detected and waited out, meaning the attempt
 // should be retried.
-func (b *backend) ensureImage(l logger.Logger, fingerprint string, instVol *drivers.Volume, op *operations.Operation) (bool, error) {
+func (b *backend) ensureImage(l logger.Logger, projectName string, fingerprint string, instVol *drivers.Volume, op *operations.Operation) (bool, error) {
 	var image *api.Image
 
 	err := b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		var err error
 
-		// Load image info from database.
-		_, image, err = tx.GetImageFromAnyProject(ctx, fingerprint)
+		// Load image info from database (image properties are per-project).
+		image, err = imageGetForProject(ctx, tx, projectName, fingerprint)
 
 		return err
 	})
@@ -5186,6 +5226,28 @@ func (b *backend) ensureImage(l logger.Logger, fingerprint string, instVol *driv
 
 	reverter.Success()
 	return false, nil
+}
+
+// imageGetForProject returns the project's record of the image, falling back to another project's without its properties.
+func imageGetForProject(ctx context.Context, tx *db.ClusterTx, projectName string, fingerprint string) (*api.Image, error) {
+	_, image, err := tx.GetImage(ctx, fingerprint, cluster.ImageFilter{Project: &projectName})
+	if err == nil {
+		return image, nil
+	}
+
+	if !response.IsNotFoundError(err) {
+		return nil, err
+	}
+
+	_, image, err = tx.GetImageFromAnyProject(ctx, fingerprint)
+	if err != nil {
+		return nil, err
+	}
+
+	// Don't apply another project's image properties.
+	image.Properties = nil
+
+	return image, nil
 }
 
 // applyImageSizeHint applies the image's size hint to an image volume.
@@ -6068,13 +6130,27 @@ func (b *backend) GetBucketURL(bucketName string) *url.URL {
 }
 
 // bucketServerCert returns the certificate to pin for the local storage buckets
-// endpoint. It returns nil for remote drivers whose certificate isn't known.
-func (b *backend) bucketServerCert() (*x509.Certificate, error) {
+// endpoint or, for remote drivers, the CAs to verify their endpoint against.
+func (b *backend) bucketServerCert() (*x509.Certificate, *x509.CertPool, error) {
 	if b.Driver().Info().Remote {
-		return nil, nil
+		certs := b.driver.Config()["cephobject.radosgw.endpoint_cert"]
+		if certs == "" {
+			return nil, nil, nil
+		}
+
+		rootCAs := x509.NewCertPool()
+
+		ok := rootCAs.AppendCertsFromPEM([]byte(certs))
+		if !ok {
+			return nil, nil, errors.New("Failed adding S3 endpoint certificates")
+		}
+
+		return nil, rootCAs, nil
 	}
 
-	return b.state.Endpoints.NetworkCert().PublicKeyX509()
+	serverCert, err := b.state.Endpoints.NetworkCert().PublicKeyX509()
+
+	return serverCert, nil, err
 }
 
 // lockCustomVolume takes the operation lock held while a custom volume's content is put in place,
@@ -6191,7 +6267,7 @@ func (b *backend) CreateCustomVolumeFromCopy(projectName string, srcProjectName 
 
 	// Check project restrictions against the effective config.
 	err = b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowVolumeConfig(tx, projectName, b.name, config)
+		return project.AllowVolumeConfig(tx, projectName, b.name, config, nil)
 	})
 	if err != nil {
 		return err
@@ -6442,7 +6518,7 @@ func (b *backend) migrationIndexHeaderSend(l logger.Logger, indexHeaderVersion u
 
 		l.Debug("Sent migration index header, waiting for response", logger.Ctx{"version": indexHeaderVersion})
 
-		respBuf, err := io.ReadAll(conn)
+		respBuf, err := migration.ReadMessage(conn)
 		if err != nil {
 			return nil, fmt.Errorf("Failed reading migration index header: %w", err)
 		}
@@ -6471,7 +6547,7 @@ func (b *backend) migrationIndexHeaderReceive(l logger.Logger, indexHeaderVersio
 	if indexHeaderVersion > 0 {
 		l.Debug("Waiting for migration index header", logger.Ctx{"version": indexHeaderVersion})
 
-		buf, err := io.ReadAll(conn)
+		buf, err := migration.ReadMessage(conn)
 		if err != nil {
 			return nil, fmt.Errorf("Failed reading migration index header: %w", err)
 		}
@@ -6479,6 +6555,11 @@ func (b *backend) migrationIndexHeaderReceive(l logger.Logger, indexHeaderVersio
 		err = json.Unmarshal(buf, &info)
 		if err != nil {
 			return nil, fmt.Errorf("Failed decoding migration index header: %w", err)
+		}
+
+		// The index header comes from the source, don't trust its entries.
+		if info.Config != nil && slices.Contains(info.Config.VolumeSnapshots, nil) {
+			return nil, errors.New("Bad volume snapshot definition found in index header")
 		}
 
 		l.Debug("Received migration index header, sending response", logger.Ctx{"version": indexHeaderVersion})
@@ -6605,6 +6686,12 @@ func (b *backend) CreateCustomVolumeFromMigration(projectName string, conn io.Re
 
 	defer volOpUnlock()
 
+	// Don't let the source send snapshots for content types that don't support them.
+	contentType := drivers.ContentType(args.ContentType)
+	if len(args.Snapshots) > 0 && contentType != drivers.ContentTypeFS && contentType != drivers.ContentTypeBlock {
+		return fmt.Errorf("Volume of content type %q does not support snapshots", contentType)
+	}
+
 	var volumeConfig map[string]string
 
 	// Check if the volume exists in database.
@@ -6627,7 +6714,7 @@ func (b *backend) CreateCustomVolumeFromMigration(projectName string, conn io.Re
 
 	// Check if the volume exists on storage.
 	volStorageName := project.StorageVolume(projectName, args.Name)
-	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(args.ContentType), volStorageName, volumeConfig)
+	vol := b.GetVolume(drivers.VolumeTypeCustom, contentType, volStorageName, volumeConfig)
 	volExists, err := b.driver.HasVolume(vol)
 	if err != nil {
 		return err
@@ -6854,6 +6941,28 @@ func (b *backend) RenameCustomVolume(projectName string, volName string, newVolN
 
 	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(volume.ContentType), volStorageName, volume.Config)
 
+	// Stop forkfile for the volume and its snapshots during the rename, it's found by name.
+	forkfileVols := []drivers.Volume{vol}
+	for _, srcSnapshot := range snapshots {
+		forkfileVols = append(forkfileVols, b.GetVolume(drivers.VolumeTypeCustom, vol.ContentType(), project.StorageVolume(projectName, srcSnapshot.Name), nil))
+	}
+
+	forkfileUnlocks := make([]locking.UnlockFunc, 0, len(forkfileVols))
+	defer func() {
+		for _, forkfileUnlock := range forkfileUnlocks {
+			forkfileUnlock()
+		}
+	}()
+
+	for _, forkfileVol := range forkfileVols {
+		forkfileUnlock, err := forkfileVol.LockForkfile()
+		if err != nil {
+			return err
+		}
+
+		forkfileUnlocks = append(forkfileUnlocks, forkfileUnlock)
+	}
+
 	err = b.driver.RenameVolume(vol, newVolStorageName, op)
 	if err != nil {
 		return err
@@ -6918,6 +7027,14 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 
 	// Get the volume name on storage.
 	volStorageName := project.StorageVolume(projectName, volName)
+
+	// Serialize updates so that one can't record a config the other has since changed on storage.
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("UpdateCustomVolume", b.name, drivers.VolumeTypeCustom, "", volStorageName))
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
 
 	// Get current config to compare what has changed.
 	curVol, err := VolumeDBGet(b, projectName, volName, drivers.VolumeTypeCustom)
@@ -7052,6 +7169,16 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 		delete(newConfig, "volatile.idmap.next")
 	}
 
+	// Update the database before notifying the instances, as the storage has already been changed.
+	if len(changedConfig) != 0 || newDesc != curVol.Description {
+		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			return tx.UpdateStoragePoolVolume(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, newConfig)
+		})
+		if err != nil {
+			return err
+		}
+	}
+
 	// Notify instances of disk size changes as needed.
 	newSize, ok := changedConfig["size"]
 	if ok && newSize != "" && contentType == drivers.ContentTypeBlock {
@@ -7143,16 +7270,6 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 			if err != nil {
 				return err
 			}
-		}
-	}
-
-	// Update the database if something changed.
-	if len(changedConfig) != 0 || newDesc != curVol.Description {
-		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return tx.UpdateStoragePoolVolume(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, newConfig)
-		})
-		if err != nil {
-			return err
 		}
 	}
 
@@ -7700,7 +7817,26 @@ func (b *backend) createCustomVolumeSnapshot(projectName, volName string, newSna
 		return errors.New("Snapshot name is not a valid snapshot name")
 	}
 
+	// The name ends up in paths and can come from a pattern.
+	err := validate.IsAPIName(newSnapshotName, false)
+	if err != nil {
+		return fmt.Errorf("Invalid snapshot name: %w", err)
+	}
+
 	fullSnapshotName := drivers.GetSnapshotVolumeName(volName, newSnapshotName)
+
+	// Only one snapshot is made at a time, lock before loading the volume as it may change while waiting.
+	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateCustomVolumeSnapshot", b.name, drivers.VolumeTypeCustom, "", project.StorageVolume(projectName, volName)))
+	if err != nil {
+		return err
+	}
+
+	// A batched volume isn't switched until the batch is committed, keep it locked until then.
+	if batch != nil {
+		batch.unlocks = append(batch.unlocks, unlock)
+	} else {
+		defer unlock()
+	}
 
 	// Check snapshot volume doesn't exist already.
 	volume, err := VolumeDBGet(b, projectName, fullSnapshotName, drivers.VolumeTypeCustom)
@@ -7749,20 +7885,6 @@ func (b *backend) createCustomVolumeSnapshot(projectName, volName string, newSna
 	// Get the volume name on storage.
 	volStorageName := project.StorageVolume(projectName, fullSnapshotName)
 	vol := b.GetVolume(drivers.VolumeTypeCustom, contentType, volStorageName, parentVol.Config)
-
-	// Lock this operation to ensure that the only one snapshot is made at the time.
-	// Other operations will wait for this one to finish.
-	unlock, err := locking.Lock(context.TODO(), drivers.OperationLockName("CreateCustomVolumeSnapshot", b.name, vol.Type(), contentType, volName))
-	if err != nil {
-		return err
-	}
-
-	// A batched volume isn't switched until the batch is committed, keep it locked until then.
-	if batch != nil {
-		batch.unlocks = append(batch.unlocks, unlock)
-	} else {
-		defer unlock()
-	}
 
 	// Create the snapshot on the storage device.
 	err = b.driver.CreateVolumeSnapshot(vol, op)
@@ -7835,6 +7957,14 @@ func (b *backend) RenameCustomVolumeSnapshot(projectName, volName string, newSna
 
 	vol := b.GetVolume(drivers.VolumeTypeCustom, drivers.ContentType(volume.ContentType), volStorageName, volume.Config)
 	newVolName := drivers.GetSnapshotVolumeName(parentName, newSnapshotName)
+
+	// Stop forkfile during the rename, it's found by name.
+	forkfileUnlock, err := vol.LockForkfile()
+	if err != nil {
+		return err
+	}
+
+	defer forkfileUnlock()
 
 	reverter := revert.New()
 	defer reverter.Fail()
@@ -8005,6 +8135,12 @@ func (b *backend) RestoreCustomVolume(projectName, volName string, snapshotName 
 
 	// Get current volume.
 	curVol, err := VolumeDBGet(b, projectName, volName, drivers.VolumeTypeCustom)
+	if err != nil {
+		return err
+	}
+
+	// Check that the snapshot exists.
+	_, err = VolumeDBGet(b, projectName, drivers.GetSnapshotVolumeName(volName, snapshotName), drivers.VolumeTypeCustom)
 	if err != nil {
 		return err
 	}
@@ -9383,12 +9519,12 @@ func (b *backend) BackupBucket(projectName string, bucketName string, tarWriter 
 		return errors.New("The server is lacking a storage buckets listener address")
 	}
 
-	serverCert, err := b.bucketServerCert()
+	serverCert, rootCAs, err := b.bucketServerCert()
 	if err != nil {
 		return err
 	}
 
-	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert)
+	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert, rootCAs)
 
 	err = transferManager.DownloadAllFiles(bucket.Name, tarWriter)
 	if err != nil {
@@ -9461,12 +9597,12 @@ func (b *backend) CreateBucketFromBackup(srcBackup backup.Info, srcData io.ReadS
 		return errors.New("The server is lacking a storage buckets listener address")
 	}
 
-	serverCert, err := b.bucketServerCert()
+	serverCert, rootCAs, err := b.bucketServerCert()
 	if err != nil {
 		return err
 	}
 
-	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert)
+	transferManager := s3.NewTransferManager(bucketURL, backupKey.AccessKey, backupKey.SecretKey, serverCert, rootCAs)
 	err = transferManager.UploadAllFiles(srcBackup.Name, srcData)
 	if err != nil {
 		return err
@@ -11195,6 +11331,12 @@ func (b *backend) createDependentVolumesFromBackup(srcBackup backup.Info, srcDat
 			continue
 		}
 
+		// Validate the device name to avoid path traversal when used as a path segment.
+		err = validate.IsDeviceName(devName)
+		if err != nil {
+			return fmt.Errorf("Invalid dependent volume device name: %w", err)
+		}
+
 		volName, _ := internalInstance.SplitVolumeSource(dev["source"])
 		devKey := fmt.Sprintf("%s/%s", dev["pool"], volName)
 		devicesMap[devKey] = devName
@@ -11352,15 +11494,52 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 		return nil, err
 	}
 
+	// Refuse if the requestor isn't allowed to create volumes in that project.
+	if !args.AllowDependentVolumes {
+		return nil, api.StatusErrorf(http.StatusForbidden, "Not allowed to create dependent volumes in project %q", storageProjectName)
+	}
+
 	reverter := revert.New()
 	defer reverter.Fail()
 
 	createdVolumes := []localMigration.DependentVolumeArgs{}
+	refreshedVolumes := []localMigration.DependentVolumeArgs{}
 	cleanup := func() {
 		DeleteDependentVolumes(b.state, storageProjectName, createdVolumes)
+
+		// Refreshed volumes existed before the migration, only remove the snapshots they just received.
+		for _, vol := range refreshedVolumes {
+			diskPool, err := LoadByName(b.state, vol.Pool)
+			if err != nil {
+				continue
+			}
+
+			for _, snap := range vol.Snapshots {
+				_ = diskPool.DeleteCustomVolumeSnapshot(storageProjectName, drivers.GetSnapshotVolumeName(vol.Name, snap.GetName()), nil)
+			}
+		}
 	}
 
 	reverter.Add(func() { cleanup() })
+
+	// The source and the request pick the volume names, so only trust the devices recorded in the database.
+	ownVolumes := []string{}
+	if args.Refresh {
+		dbInst, err := instance.LoadByProjectAndName(b.state, inst.Project().Name, inst.Name())
+		if err != nil {
+			return nil, err
+		}
+
+		err = dbInst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
+			volName, _ := internalInstance.SplitVolumeSource(dev.Config["source"])
+			ownVolumes = append(ownVolumes, fmt.Sprintf("%s/%s", dev.Config["pool"], volName))
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	for idx, dependentVol := range args.DependentVolumes {
 		diskPool, err := LoadByName(b.state, dependentVol.Pool)
@@ -11381,9 +11560,50 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 			return nil, fmt.Errorf("Storage pool %q not allowed for project %q", dependentVol.Pool, inst.Project().Name)
 		}
 
+		// Only refresh an existing volume if it's a dependent volume of this instance alone.
+		refresh := false
+		if args.Refresh {
+			dbVol, err := VolumeDBGet(diskPool, storageProjectName, dependentVol.Name, drivers.VolumeTypeCustom)
+			if err != nil && !response.IsNotFoundError(err) {
+				return nil, err
+			}
+
+			if err == nil {
+				errNotOwned := fmt.Errorf("Volume %q on pool %q already exists and isn't a dependent volume of the instance", dependentVol.Name, dependentVol.Pool)
+
+				if !slices.Contains(ownVolumes, fmt.Sprintf("%s/%s", dependentVol.Pool, dependentVol.Name)) {
+					return nil, errNotOwned
+				}
+
+				err = VolumeUsedByInstanceDevices(b.state, dependentVol.Pool, storageProjectName, &dbVol.StorageVolume, true, func(dbInst db.InstanceArgs, _ api.Project, _ []string) error {
+					parentName, _, _ := api.GetParentAndSnapshotName(dbInst.Name)
+					if dbInst.Project != inst.Project().Name || parentName != inst.Name() {
+						return errNotOwned
+					}
+
+					return nil
+				})
+				if err != nil {
+					return nil, err
+				}
+
+				refresh = true
+			}
+		}
+
 		// The offer and index headers both come from the source, don't assume they match.
 		if info == nil || info.Config == nil || len(info.Config.DependentVolumes) <= idx || info.Config.DependentVolumes[idx] == nil || info.Config.DependentVolumes[idx].Volume == nil {
 			return nil, errors.New("Bad dependent volume definition found in index header")
+		}
+
+		// Check project restrictions against the volume config from the source.
+		volumeConfig := info.Config.DependentVolumes[idx].Volume.Config
+
+		err = b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
+			return project.AllowVolumeConfig(tx, inst.Project().Name, dependentVol.Pool, volumeConfig, nil)
+		})
+		if err != nil {
+			return nil, err
 		}
 
 		// During a refresh only the new snapshots should be received. The root volume's
@@ -11412,8 +11632,8 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 			TrackProgress:      true,
 			ContentType:        dependentVol.ContentType,
 			VolumeOnly:         args.VolumeOnly,
-			Refresh:            args.Refresh,
-			Config:             info.Config.DependentVolumes[idx].Volume.Config,
+			Refresh:            refresh,
+			Config:             volumeConfig,
 			Snapshots:          snapshots,
 			VolumeSize:         dependentVol.VolumeSize,
 		}
@@ -11423,7 +11643,17 @@ func (b *backend) createDependentVolumesFromMigration(inst instance.Instance, co
 			return nil, err
 		}
 
-		createdVolumes = append(createdVolumes, dependentVol)
+		// A refreshed volume must never be deleted on failure.
+		if refresh {
+			dependentVol.Snapshots = snapshots
+			refreshedVolumes = append(refreshedVolumes, dependentVol)
+		} else {
+			createdVolumes = append(createdVolumes, dependentVol)
+
+			if args.DependentVolumeCreated != nil {
+				args.DependentVolumeCreated(dependentVol.DeviceName)
+			}
+		}
 	}
 
 	reverter.Success()
@@ -11612,7 +11842,8 @@ func (b *backend) GetCustomVolumeNBD(projectName string, volName string, writabl
 
 // connectOfflineNBD spawns qemu-nbd for the given volume.
 func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn, func(), error) {
-	socketPath := filepath.Join(internalUtil.RunPath(fmt.Sprintf("%s-nbd.sock", vol.Name())))
+	// Use a socket per request, the volume name isn't unique across pools and volume types.
+	socketPath := internalUtil.RunPath(fmt.Sprintf("nbd-%s.sock", uuid.New().String()))
 
 	cmd := exec.Command("qemu-nbd", fmt.Sprintf("--socket=%s", socketPath))
 	if !writable {
@@ -11636,6 +11867,9 @@ func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn
 	errCh := make(chan string, 1)
 
 	go func() {
+		// Nothing reuses the socket, don't leave it behind.
+		defer func() { _ = os.Remove(socketPath) }()
+
 		err := b.Driver().ActivateTask(vol, func(devPath string, op *operations.Operation) error {
 			volDiskPath, err := b.Driver().GetVolumeDiskPath(vol)
 			if err != nil {

@@ -240,3 +240,20 @@ func TestDevIncusNSCache(t *testing.T) {
 		t.Fatalf("Unexpected cache content: %q %q %v", projectName, name, ok)
 	}
 }
+
+func TestStatusInOwnPIDNamespace(t *testing.T) {
+	// The LXC monitor, running in our own PID namespace.
+	if !statusInOwnPIDNamespace("Name:\tincusd\nPid:\t1234\nNStgid:\t1234\nNSpid:\t1234\nNSpgid:\t1234\n", 1234) {
+		t.Error("Process in our PID namespace not detected")
+	}
+
+	// A process in a container.
+	if statusInOwnPIDNamespace("Name:\tsh\nPid:\t1234\nNStgid:\t1234\t7\nNSpid:\t1234\t7\nNSpgid:\t1234\t7\n", 1234) {
+		t.Error("Container process detected as being in our PID namespace")
+	}
+
+	// A process in a container named after the expected NSpid line.
+	if statusInOwnPIDNamespace("Name:\tNSpid:\t1234\nPid:\t1234\nNStgid:\t1234\t7\nNSpid:\t1234\t7\nNSpgid:\t1234\t7\n", 1234) {
+		t.Error("Process name detected as the NSpid line")
+	}
+}

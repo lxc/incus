@@ -11,6 +11,7 @@ import (
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
+	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
@@ -216,7 +217,7 @@ func instanceDebugRepairPost(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Validate the repair action.
-	if !slices.Contains([]string{"rebuild-config-volume", "rebuild-nvram"}, req.Action) {
+	if !slices.Contains([]string{"discard-bitmaps", "rebuild-config-volume", "rebuild-nvram"}, req.Action) {
 		return response.BadRequest(fmt.Errorf("Invalid repair action %q", req.Action))
 	}
 
@@ -228,6 +229,12 @@ func instanceDebugRepairPost(d *Daemon, r *http.Request) response.Response {
 
 	// Running the action.
 	switch req.Action {
+	case "discard-bitmaps":
+		err := instanceDebugRepairDiscardBitmaps(inst)
+		if err != nil {
+			return response.SmartError(err)
+		}
+
 	case "rebuild-config-volume":
 		err := instanceDebugRepairRebuildConfigVolume(s, inst)
 		if err != nil {
@@ -239,6 +246,36 @@ func instanceDebugRepairPost(d *Daemon, r *http.Request) response.Response {
 	}
 
 	return response.EmptySyncResponse
+}
+
+// instanceDebugRepairDiscardBitmaps drops the dirty bitmaps of a stopped VM, its next backup is a full one.
+func instanceDebugRepairDiscardBitmaps(inst instance.Instance) error {
+	if inst.Type() != instancetype.VM {
+		return api.StatusErrorf(http.StatusBadRequest, "Dirty bitmaps can only be discarded on virtual machines")
+	}
+
+	v, ok := inst.(instance.VM)
+	if !ok {
+		return errors.New("Failed to cast inst to VM")
+	}
+
+	// Keep the instance from starting in the meantime.
+	op, err := operationlock.Create(inst.Project().Name, inst.Name(), nil, operationlock.ActionUpdate, false, false)
+	if err != nil {
+		return api.StatusErrorf(http.StatusConflict, "Instance is busy: %v", err)
+	}
+
+	if inst.IsRunning() {
+		err = api.StatusErrorf(http.StatusBadRequest, "Dirty bitmaps can only be discarded on stopped virtual machines")
+		op.Done(err)
+
+		return err
+	}
+
+	err = v.DiscardBitmaps()
+	op.Done(err)
+
+	return err
 }
 
 func instanceDebugRepairRebuildNVRAM(s *state.State, inst instance.Instance) response.Response {

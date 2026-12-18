@@ -20,8 +20,16 @@ import (
 
 var (
 	monitors     = map[string]*Monitor{}
+	connecting   = map[string]*connectAttempt{}
 	monitorsLock sync.Mutex
 )
+
+// connectAttempt is a connection being established, shared by the callers waiting for it.
+type connectAttempt struct {
+	done    chan struct{}
+	monitor *Monitor
+	err     error
+}
 
 // RingbufSize is the size of the agent serial ringbuffer in bytes.
 var RingbufSize = 1024 * 16
@@ -395,15 +403,61 @@ func (m *Monitor) RunTransaction(actions []TransactionAction) error {
 // Connect creates or retrieves an existing QMP monitor for the path.
 func Connect(path string, serialCharDev string, eventHandler func(name string, data map[string]any), logFile string, detachDisk func(name string) error) (*Monitor, error) {
 	monitorsLock.Lock()
-	defer monitorsLock.Unlock()
 
 	// Look for an existing monitor.
 	monitor, ok := monitors[path]
 	if ok {
+		monitorsLock.Unlock()
 		monitor.setEventHandler(eventHandler)
 		return monitor, nil
 	}
 
+	// Share a connection already in progress rather than queue another one.
+	attempt, ok := connecting[path]
+	if ok {
+		monitorsLock.Unlock()
+
+		<-attempt.done
+		if attempt.err != nil {
+			return nil, attempt.err
+		}
+
+		attempt.monitor.setEventHandler(eventHandler)
+		return attempt.monitor, nil
+	}
+
+	attempt = &connectAttempt{done: make(chan struct{})}
+	connecting[path] = attempt
+	monitorsLock.Unlock()
+
+	// Connect without the lock so an unresponsive QEMU can't block the others.
+	attempt.monitor, attempt.err = connect(path, serialCharDev, eventHandler, logFile, detachDisk)
+
+	monitorsLock.Lock()
+	defer monitorsLock.Unlock()
+
+	// Release the callers waiting for this attempt.
+	delete(connecting, path)
+	defer close(attempt.done)
+
+	if attempt.err != nil {
+		return nil, attempt.err
+	}
+
+	// Spawn goroutines.
+	attempt.err = attempt.monitor.start()
+	if attempt.err != nil {
+		return nil, attempt.err
+	}
+
+	// Register in global map.
+	monitors[path] = attempt.monitor
+
+	return attempt.monitor, nil
+}
+
+// connect establishes a new QMP connection and returns its monitor (not yet started nor registered).
+func connect(path string, serialCharDev string, eventHandler func(name string, data map[string]any), logFile string, detachDisk func(name string) error) (*Monitor, error) {
 	// Setup the connection.
 	uc, err := linux.DialUnix(path)
 	if err != nil {
@@ -438,7 +492,7 @@ func Connect(path string, serialCharDev string, eventHandler func(name string, d
 	}
 
 	// Setup the monitor struct.
-	monitor = &Monitor{}
+	monitor := &Monitor{}
 	monitor.path = path
 	monitor.qmp = qmpConn
 	monitor.chDisconnect = make(chan struct{}, 1)
@@ -450,15 +504,6 @@ func Connect(path string, serialCharDev string, eventHandler func(name string, d
 	// cleaned up. This will be disabled after a shutdown event is received from QEMU itself to avoid
 	// causing multiple events.
 	monitor.initialized = true
-
-	// Spawn goroutines.
-	err = monitor.start()
-	if err != nil {
-		return nil, err
-	}
-
-	// Register in global map.
-	monitors[path] = monitor
 
 	return monitor, nil
 }

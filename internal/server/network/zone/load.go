@@ -125,6 +125,12 @@ func Create(s *state.State, projectName string, zoneInfo *api.NetworkZonesPost) 
 	}
 
 	err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Check that the TSIG key names don't conflict with another zone.
+		err := validatePeerKeyNames(ctx, tx, zoneInfo.Name, zoneInfo.Config)
+		if err != nil {
+			return err
+		}
+
 		dbZone := cluster.NetworkZone{
 			Project:     projectName,
 			Name:        zoneInfo.Name,
@@ -132,6 +138,11 @@ func Create(s *state.State, projectName string, zoneInfo *api.NetworkZonesPost) 
 		}
 
 		id, err := cluster.CreateNetworkZone(ctx, tx.Tx(), dbZone)
+		if err != nil {
+			return err
+		}
+
+		err = cluster.CheckLimits(ctx, tx.Tx(), "networks_zones", "network_zone", -1, zoneInfo.Config, nil)
 		if err != nil {
 			return err
 		}

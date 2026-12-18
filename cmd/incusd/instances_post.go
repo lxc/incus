@@ -28,6 +28,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
@@ -35,6 +36,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/scriptlet"
 	"github.com/lxc/incus/v7/internal/server/state"
 	storagePools "github.com/lxc/incus/v7/internal/server/storage"
+	storageDrivers "github.com/lxc/incus/v7/internal/server/storage/drivers"
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
@@ -211,8 +213,121 @@ func createFromNone(s *state.State, r *http.Request, projectName string, profile
 	return operations.OperationResponse(op)
 }
 
-func createFromMigration(ctx context.Context, s *state.State, r *http.Request, projectName string, profiles []api.Profile, req *api.InstancesPost) response.Response {
-	if s.ServerClustered && r != nil && r.Context().Value(request.CtxProtocol) != "cluster" && s.DB.Cluster.LocalNodeIsEvacuated() {
+// migrationClusterMoveSource returns the source instance name if the request is an internal cluster move.
+func migrationClusterMoveSource(r *http.Request, req *api.InstancesPost) string {
+	if r == nil || !isClusterNotification(r) {
+		return ""
+	}
+
+	// Requests forwarded for a client also come as notifications, but carry the client's protocol.
+	forwardedProtocol, ok := r.Context().Value(request.CtxForwardedProtocol).(string)
+	if !ok || forwardedProtocol != "" {
+		return ""
+	}
+
+	return req.Source.Source
+}
+
+// checkDependentVolumesAccess checks that the requestor may create custom volumes for an instance in the project.
+func checkDependentVolumesAccess(s *state.State, r *http.Request, projectName string) error {
+	volProjectName, err := project.StorageVolumeProject(s.DB.Cluster, projectName, db.StoragePoolVolumeTypeCustom)
+	if err != nil {
+		return err
+	}
+
+	// Access to the instance's own project was checked already.
+	if volProjectName == projectName {
+		return nil
+	}
+
+	// Authorize against the project the volumes are actually created in.
+	return s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(volProjectName), auth.EntitlementCanCreateStorageVolumes)
+}
+
+// refreshRepointedVolume returns the pool and volume a refresh request moves a dependent disk to, if any.
+func refreshRepointedVolume(device map[string]string, reqDevice map[string]string) (string, string, bool) {
+	newDevice := maps.Clone(device)
+	maps.Copy(newDevice, reqDevice)
+
+	// The device no longer refers to a volume.
+	if newDevice["pool"] == "" || newDevice["source"] == "" {
+		return "", "", false
+	}
+
+	volName, _ := internalInstance.SplitVolumeSource(device["source"])
+	newVolName, _ := internalInstance.SplitVolumeSource(newDevice["source"])
+
+	return newDevice["pool"], newVolName, newDevice["pool"] != device["pool"] || newVolName != volName
+}
+
+// checkRefreshVolumeMissing checks that the custom volume a refresh is to create doesn't exist yet.
+func checkRefreshVolumeMissing(s *state.State, projectName string, poolName string, volName string) error {
+	volProjectName, err := project.StorageVolumeProject(s.DB.Cluster, projectName, db.StoragePoolVolumeTypeCustom)
+	if err != nil {
+		return err
+	}
+
+	pool, err := storagePools.LoadByName(s, poolName)
+	if err != nil {
+		return fmt.Errorf("Failed loading storage pool %q: %w", poolName, err)
+	}
+
+	_, err = storagePools.VolumeDBGet(pool, volProjectName, volName, storageDrivers.VolumeTypeCustom)
+	if err == nil {
+		return api.StatusErrorf(http.StatusConflict, "Refresh can't move a dependent disk to existing volume %q on pool %q", volName, poolName)
+	}
+
+	if !response.IsNotFoundError(err) {
+		return err
+	}
+
+	return nil
+}
+
+// migrationBaseImageAllowed returns whether the requestor may view the base image of a migrated instance.
+func migrationBaseImageAllowed(ctx context.Context, s *state.State, r *http.Request, inst instance.Instance) (bool, error) {
+	fingerprint := inst.ExpandedConfig()["volatile.base_image"]
+	if fingerprint == "" {
+		return false, nil
+	}
+
+	projectName := inst.Project().Name
+
+	var img *api.Image
+
+	err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		_, img, err = tx.GetImage(ctx, fingerprint, dbCluster.ImageFilter{Project: &projectName})
+
+		return err
+	})
+	if err != nil {
+		if response.IsNotFoundError(err) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	if img.Public {
+		return true, nil
+	}
+
+	err = s.Authorizer.CheckPermission(ctx, r, auth.ObjectImage(projectName, img.Fingerprint), auth.EntitlementCanView)
+	if err != nil {
+		if auth.IsDenied(err) {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	return true, nil
+}
+
+func createFromMigration(ctx context.Context, s *state.State, r *http.Request, projectName string, profiles []api.Profile, req *api.InstancesPost, internal bool) response.Response {
+	if s.ServerClustered && !internal && r.Context().Value(request.CtxProtocol) != "cluster" && s.DB.Cluster.LocalNodeIsEvacuated() {
 		return response.Forbidden(errors.New("Cluster member is evacuated"))
 	}
 
@@ -292,9 +407,9 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 	var cleanup revert.Hook
 
 	// Decide if this is an internal cluster move request.
-	var clusterMoveSourceName string
-	if r != nil && isClusterNotification(r) && req.Source.Source != "" {
-		clusterMoveSourceName = req.Source.Source
+	clusterMoveSourceName := ""
+	if !internal {
+		clusterMoveSourceName = migrationClusterMoveSource(r, req)
 	}
 
 	// Early check for refresh and cluster same name move to check instance exists.
@@ -366,6 +481,11 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		}
 	}
 
+	// A refresh may only point a dependent disk at a volume it creates, cluster moves keep their volumes.
+	checkRepointed := req.Source.Refresh && clusterMoveSourceName == ""
+	repointedDisks := []string{}
+	createdDisks := []string{}
+
 	// Override existing devices with values provided in the request.
 	devs := inst.LocalDevices().CloneNative()
 	if req.Devices != nil {
@@ -375,12 +495,28 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 				return nil
 			}
 
-			maps.Copy(devs[dev.Name], reqDevice)
+			// Skip devices that aren't local to the instance.
+			localDevice, ok := devs[dev.Name]
+			if !ok {
+				return nil
+			}
+
+			poolName, volName, repointed := refreshRepointedVolume(localDevice, reqDevice)
+			if checkRepointed && repointed {
+				err := checkRefreshVolumeMissing(s, projectName, poolName, volName)
+				if err != nil {
+					return fmt.Errorf("Invalid device %q: %w", dev.Name, err)
+				}
+
+				repointedDisks = append(repointedDisks, dev.Name)
+			}
+
+			maps.Copy(localDevice, reqDevice)
 
 			return nil
 		})
 		if err != nil {
-			return response.InternalError(err)
+			return response.SmartError(err)
 		}
 	}
 
@@ -389,6 +525,27 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 	err = inst.UpdateDevices(deviceConfig.NewDevices(devs))
 	if err != nil {
 		return response.InternalError(fmt.Errorf("Failed to update instance %q: %w", inst.Name(), err))
+	}
+
+	// The source picks the dependent volumes, so record whether the requestor may create any.
+	// An internal request is a cluster copy, which createFromCopy has checked already.
+	allowDependentVolumes := true
+	if !internal {
+		err = checkDependentVolumesAccess(s, r, projectName)
+		if err != nil && !auth.IsDenied(err) {
+			return response.SmartError(err)
+		}
+
+		allowDependentVolumes = err == nil
+	}
+
+	// The base image is unpacked ahead of an rsync transfer, so record whether the requestor may view it.
+	allowBaseImage := true
+	if !internal {
+		allowBaseImage, err = migrationBaseImageAllowed(ctx, s, r, inst)
+		if err != nil {
+			return response.SmartError(err)
+		}
 	}
 
 	migrationArgs := migrationSinkArgs{
@@ -402,11 +559,16 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 		ClusterMoveSourceName: clusterMoveSourceName,
 		Refresh:               req.Source.Refresh,
 		RefreshExcludeOlder:   req.Source.RefreshExcludeOlder,
+		AllowDependentVolumes: allowDependentVolumes,
+		AllowBaseImage:        allowBaseImage,
 		StoragePool:           storagePool,
+		DependentVolumeCreated: func(deviceName string) {
+			createdDisks = append(createdDisks, deviceName)
+		},
 	}
 
 	// Check if the pool is changing at all.
-	if r != nil && isClusterNotification(r) && inst != nil {
+	if !internal && isClusterNotification(r) && inst != nil {
 		_, currentPool, _ := internalInstance.GetRootDiskDevice(inst.ExpandedDevices().CloneNative())
 		if currentPool["pool"] == storagePool {
 			migrationArgs.StoragePool = ""
@@ -437,7 +599,20 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 
 		instOp.Done(nil) // Complete operation that was created earlier, to release lock.
 
+		// The source picks what it sends, don't record a new volume this migration didn't create.
+		for _, devName := range repointedDisks {
+			if !slices.Contains(createdDisks, devName) {
+				return fmt.Errorf("Dependent volume of device %q wasn't created by the refresh", devName)
+			}
+		}
+
 		if migrationArgs.StoragePool != "" || req.Devices != nil {
+			// Reload the instance as its devices may have changed during the transfer.
+			inst, err = instance.LoadByProjectAndName(s, projectName, req.Name)
+			if err != nil {
+				return fmt.Errorf("Failed loading instance: %w", err)
+			}
+
 			// Update root device for the instance if needed.
 			updateNeeded := false
 
@@ -463,8 +638,8 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 					devs[rootDevKey] = inst.ExpandedDevices().CloneNative()[rootDevKey]
 				}
 
-				// Apply the override.
-				if devs[rootDevKey]["pool"] != storagePool {
+				// Apply the override, a refresh leaves the volume on its current pool.
+				if !migrationArgs.Refresh && devs[rootDevKey]["pool"] != storagePool {
 					devs[rootDevKey]["pool"] = storagePool
 					updateNeeded = true
 				}
@@ -472,13 +647,24 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 
 			if req.Devices != nil {
 				err = inst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
-					updateNeeded = true
 					reqDevice, ok := req.Devices[dev.Name]
 					if !ok {
 						return nil
 					}
 
-					maps.Copy(devs[dev.Name], reqDevice)
+					// Skip devices that aren't local to the instance.
+					localDevice, ok := devs[dev.Name]
+					if !ok {
+						return nil
+					}
+
+					// Only update the device if the request changes it.
+					for k, v := range reqDevice {
+						if localDevice[k] != v {
+							localDevice[k] = v
+							updateNeeded = true
+						}
+					}
 
 					return nil
 				})
@@ -520,6 +706,21 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 						return fmt.Errorf("Failed to get ID of moved instance: %w", err)
 					}
 
+					// Check the project restrictions and limits.
+					profileNames := make([]string, 0, len(inst.Profiles()))
+					for _, profile := range inst.Profiles() {
+						profileNames = append(profileNames, profile.Name)
+					}
+
+					err = project.AllowInstanceUpdate(tx, inst.Project().Name, inst.Name(), inst.ID(), api.InstancePut{
+						Config:   inst.LocalConfig(),
+						Devices:  devs,
+						Profiles: profileNames,
+					})
+					if err != nil {
+						return err
+					}
+
 					err = dbCluster.UpdateInstanceDevices(ctx, tx.Tx(), int64(id), devices)
 					if err != nil {
 						return err
@@ -548,7 +749,7 @@ func createFromMigration(ctx context.Context, s *state.State, r *http.Request, p
 			return response.InternalError(err)
 		}
 	} else {
-		op, err = operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.InstanceCreate, resources, nil, run, nil, nil, r)
+		op, err = operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.InstanceCreate, resources, nil, run, sink.Cancel, nil, r)
 		if err != nil {
 			return response.InternalError(err)
 		}
@@ -739,6 +940,14 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 	err = validateDependentVolumes(s, source, targetProject, req)
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	// The source's dependent volumes get copied along with the instance.
+	if source.HasDependentDisk() {
+		err = checkDependentVolumesAccess(s, r, targetProject)
+		if err != nil {
+			return response.SmartError(err)
+		}
 	}
 
 	// When clustered, use the node name, otherwise use the hostname.
@@ -937,7 +1146,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 	var budget int64
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		budget, err = project.GetSpaceBudget(tx, projectName)
+		budget, err = project.GetSpaceBudget(tx, projectName, pool)
 		if err != nil {
 			return err
 		}
@@ -945,7 +1154,7 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		return nil
 	})
 	if err != nil {
-		return response.InternalError(err)
+		return response.SmartError(err)
 	}
 
 	// Stream uploaded backup data into temporary file.
@@ -1197,6 +1406,20 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			return fmt.Errorf("Optimized backup storage driver %q differs from the target storage pool driver %q", bInfo.Backend, pool.Driver().Info().Name)
 		}
 
+		// Check that the instance name isn't already in use before touching storage.
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			_, err := tx.GetInstanceID(ctx, bInfo.Project, bInfo.Name)
+
+			return err
+		})
+		if err != nil && !response.IsNotFoundError(err) {
+			return err
+		}
+
+		if err == nil {
+			return fmt.Errorf("Instance %q already exists", bInfo.Name)
+		}
+
 		// Dump tarball to storage. Because the backup file is unpacked and restored onto the storage
 		// device before the instance is created in the database it is necessary to return two functions;
 		// a post hook that can be run once the instance has been created in the database to run any
@@ -1220,8 +1443,38 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			return fmt.Errorf("Failed loading instance: %w", err)
 		}
 
+		// Only the dependent volumes created from the backup belong to the import.
+		importedVolumes := []localMigration.DependentVolumeArgs{}
+		for _, vol := range bInfo.Config.DependentVolumes {
+			importedVolumes = append(importedVolumes, localMigration.DependentVolumeArgs{Pool: vol.Pool.Name, Name: vol.Volume.Name})
+		}
+
+		// Access to the other attached volumes needs checking.
+		attachedDevices := func(devices map[string]map[string]string) map[string]map[string]string {
+			attached := map[string]map[string]string{}
+			for name, dev := range devices {
+				volName, _, _ := api.GetParentAndSnapshotName(dev["source"])
+				imported := slices.ContainsFunc(importedVolumes, func(vol localMigration.DependentVolumeArgs) bool {
+					return vol.Pool == dev["pool"] && vol.Name == volName
+				})
+
+				if !imported {
+					attached[name] = dev
+				}
+			}
+
+			return attached
+		}
+
 		// Clean up created instance if the post hook fails below.
-		runReverter.Add(func() { _ = inst.Delete(true, true) })
+		runReverter.Add(func() {
+			_ = inst.Delete(true, false)
+
+			storageProjectName, err := project.StorageVolumeProject(s.DB.Cluster, bInfo.Project, db.StoragePoolVolumeTypeCustom)
+			if err == nil {
+				storagePools.DeleteDependentVolumes(s, storageProjectName, importedVolumes)
+			}
+		})
 
 		// Run a late project restriction check on the instance.
 		instState, _, err := inst.Render()
@@ -1232,6 +1485,12 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 		instStateAPI, ok := instState.(*api.Instance)
 		if !ok {
 			return fmt.Errorf("Unexpected instance state type %T", instStateAPI)
+		}
+
+		// The profiles and devices come from the backup, check access to them.
+		err = checkAttachedAccess(s, op.Request(), projectName, instStateAPI.Profiles, nil, attachedDevices(instStateAPI.Devices), nil)
+		if err != nil {
+			return err
 		}
 
 		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -1277,6 +1536,11 @@ func createFromBackup(s *state.State, r *http.Request, projectName string, data 
 			snapStateAPI, ok := snapState.(*api.InstanceSnapshot)
 			if !ok {
 				return fmt.Errorf("Unexpected snapshot type %T", snapStateAPI)
+			}
+
+			err = checkAttachedAccess(s, op.Request(), projectName, snapStateAPI.Profiles, nil, attachedDevices(snapStateAPI.Devices), nil)
+			if err != nil {
+				return err
 			}
 
 			err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -1413,6 +1677,32 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		instanceTypeDisk = disk
 	}
 
+	// A refresh overwrites an existing instance, which requires edit access to it.
+	if req.Source.Refresh && req.Name != "" {
+		var exists bool
+
+		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+			id, err := tx.GetInstanceID(ctx, targetProjectName, req.Name)
+			if err != nil && !response.IsNotFoundError(err) {
+				return err
+			}
+
+			exists = err == nil && id > 0
+
+			return nil
+		})
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		if exists {
+			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(targetProjectName, req.Name), auth.EntitlementCanEdit)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
+	}
+
 	// Special handling for instance refresh.
 	// For all other situations, we're headed towards the scheduler, but for this case, we can short circuit it.
 	localRefresh := false
@@ -1446,7 +1736,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 
 		if err == nil && req.Source.Type == "migration" {
 			// The instance is valid and the request wasn't forwarded, so the instance is local.
-			return createFromMigration(r.Context(), s, r, targetProjectName, nil, &req)
+			return createFromMigration(r.Context(), s, r, targetProjectName, nil, &req, false)
 		}
 
 		// A copy goes through the regular path but must stay on this member.
@@ -1483,32 +1773,6 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(sourceProject, sourceName), auth.EntitlementCanEdit)
 		if err != nil {
 			return response.SmartError(err)
-		}
-	}
-
-	// A refresh overwrites an existing instance, which requires edit access to it.
-	if req.Source.Refresh && req.Name != "" {
-		var exists bool
-
-		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-			id, err := tx.GetInstanceID(ctx, targetProjectName, req.Name)
-			if err != nil && !response.IsNotFoundError(err) {
-				return err
-			}
-
-			exists = err == nil && id > 0
-
-			return nil
-		})
-		if err != nil {
-			return response.SmartError(err)
-		}
-
-		if exists {
-			err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectInstance(targetProjectName, req.Name), auth.EntitlementCanEdit)
-			if err != nil {
-				return response.SmartError(err)
-			}
 		}
 	}
 
@@ -1597,17 +1861,32 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 
 		// Load profiles.
 		if len(req.Profiles) > 0 {
-			profileFilters := make([]dbCluster.ProfileFilter, 0, len(req.Profiles))
-			for _, profileName := range req.Profiles {
-				profileFilters = append(profileFilters, dbCluster.ProfileFilter{
-					Project: &profileProject,
-					Name:    &profileName,
-				})
-			}
-
-			dbProfiles, err := dbCluster.GetProfiles(ctx, tx.Tx(), profileFilters...)
+			// Load all profiles of the project rather than building a query from the client provided list.
+			dbProjectProfiles, err := dbCluster.GetProfiles(ctx, tx.Tx(), dbCluster.ProfileFilter{Project: &profileProject})
 			if err != nil {
 				return err
+			}
+
+			profilesByName := make(map[string]dbCluster.Profile, len(dbProjectProfiles))
+			for _, dbProfile := range dbProjectProfiles {
+				profilesByName[dbProfile.Name] = dbProfile
+			}
+
+			// Validate the requested profiles.
+			dbProfiles := make([]dbCluster.Profile, 0, len(dbProjectProfiles))
+			checkedProfiles := map[string]bool{}
+			for _, profileName := range req.Profiles {
+				profile, found := profilesByName[profileName]
+				if !found {
+					return fmt.Errorf("Requested profile %q doesn't exist", profileName)
+				}
+
+				if checkedProfiles[profileName] {
+					return api.StatusErrorf(http.StatusBadRequest, "Duplicate profile found in request")
+				}
+
+				checkedProfiles[profileName] = true
+				dbProfiles = append(dbProfiles, profile)
 			}
 
 			dbProfileConfigs, err := dbCluster.GetReferencedProfileConfigs(ctx, tx.Tx(), dbProfiles)
@@ -1620,17 +1899,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 				return err
 			}
 
-			profilesByName := make(map[string]dbCluster.Profile, len(dbProfiles))
-			for _, dbProfile := range dbProfiles {
-				profilesByName[dbProfile.Name] = dbProfile
-			}
-
-			for _, profileName := range req.Profiles {
-				profile, found := profilesByName[profileName]
-				if !found {
-					return fmt.Errorf("Requested profile %q doesn't exist", profileName)
-				}
-
+			for _, profile := range dbProfiles {
 				apiProfile, err := profile.ToAPI(ctx, tx.Tx(), dbProfileConfigs, dbProfileDevices)
 				if err != nil {
 					return err
@@ -1837,7 +2106,7 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 	case "none":
 		return createFromNone(s, r, targetProjectName, profiles, &req)
 	case "migration":
-		return createFromMigration(r.Context(), s, r, targetProjectName, profiles, &req)
+		return createFromMigration(r.Context(), s, r, targetProjectName, profiles, &req, false)
 	case "copy":
 		return createFromCopy(r.Context(), s, r, targetProjectName, profiles, &req)
 	default:
@@ -2038,8 +2307,8 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 	req.Source.Source = ""
 	req.Source.Project = ""
 
-	// Run the migration
-	return createFromMigration(ctx, s, nil, projectName, profiles, req)
+	// Run the migration (internally, keeping the request for the requestor).
+	return createFromMigration(ctx, s, r, projectName, profiles, req, true)
 }
 
 // loadRefreshTarget loads the instance a refresh is for, removing a record left behind by an interrupted copy.

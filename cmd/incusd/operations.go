@@ -20,9 +20,11 @@ import (
 	"github.com/lxc/incus/v7/internal/server/db/operationtype"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
 	"github.com/lxc/incus/v7/internal/server/operations"
+	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
 	"github.com/lxc/incus/v7/internal/server/state"
+	storagePools "github.com/lxc/incus/v7/internal/server/storage"
 	"github.com/lxc/incus/v7/internal/server/task"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	internalUtil "github.com/lxc/incus/v7/internal/util"
@@ -148,12 +150,28 @@ func operationCheckTokenAccess(s *state.State, r *http.Request, op *operations.O
 	return nil
 }
 
+// operationHasResources checks whether the operation lists any resource.
+func operationHasResources(op *operations.Operation) bool {
+	for _, v := range op.Resources() {
+		if len(v) > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
 // operationCheckPermission checks the caller against the permission the
 // operation requires on each of its resources.
 func operationCheckPermission(s *state.State, r *http.Request, op *operations.Operation) error {
 	objectType, entitlement := op.Permission()
 	if objectType == "" {
 		return api.StatusErrorf(http.StatusForbidden, "Operation has no associated permission")
+	}
+
+	// Without resources, there is nothing to check the permission against.
+	if !operationHasResources(op) {
+		return api.StatusErrorf(http.StatusForbidden, "Operation has no associated resource")
 	}
 
 	projectName := op.Project()
@@ -169,14 +187,52 @@ func operationCheckPermission(s *state.State, r *http.Request, op *operations.Op
 			if objectType != auth.ObjectTypeProject {
 				var err error
 
-				_, _, _, pathArgs, err = dbCluster.URLToEntityType(u.String())
+				rawURL := u.String()
+
+				// Bucket backups have no entity type, check them through their bucket.
+				if objectType == auth.ObjectTypeStorageBucket {
+					rawURL, _, _ = strings.Cut(rawURL, "/backups/")
+				}
+
+				_, _, _, pathArgs, err = dbCluster.URLToEntityType(rawURL)
 				if err != nil {
 					return fmt.Errorf("Unable to parse operation resource URL: %w", err)
 				}
 			}
 
+			objectProject := projectName
+
+			// Check backups and snapshots through the object they belong to.
+			switch objectType {
+			case auth.ObjectTypeInstance:
+				pathArgs = pathArgs[:min(len(pathArgs), 1)]
+			case auth.ObjectTypeStorageVolume:
+				pathArgs = pathArgs[:min(len(pathArgs), 3)]
+
+				// Volumes are known by their effective project and location.
+				if len(pathArgs) == 3 {
+					var err error
+
+					objectProject, pathArgs, err = operationExpandVolume(r.Context(), s, projectName, pathArgs)
+					if err != nil {
+						return err
+					}
+				}
+
+			case auth.ObjectTypeStorageBucket:
+				// Buckets are known by their effective project and location.
+				if len(pathArgs) == 2 {
+					var err error
+
+					objectProject, pathArgs, err = operationExpandBucket(r.Context(), s, projectName, pathArgs)
+					if err != nil {
+						return err
+					}
+				}
+			}
+
 			// Check that the access is allowed.
-			object, err := auth.NewObject(objectType, projectName, pathArgs...)
+			object, err := auth.NewObject(objectType, objectProject, pathArgs...)
 			if err != nil {
 				return fmt.Errorf("Unable to create authorization object for operation: %w", err)
 			}
@@ -189,6 +245,73 @@ func operationCheckPermission(s *state.State, r *http.Request, op *operations.Op
 	}
 
 	return nil
+}
+
+// operationExpandVolume returns the effective project and path arguments (with location) of a volume.
+func operationExpandVolume(ctx context.Context, s *state.State, projectName string, pathArgs []string) (string, []string, error) {
+	volumeType, err := storagePools.VolumeTypeNameToDBType(pathArgs[1])
+	if err != nil {
+		return "", nil, err
+	}
+
+	projectName, err = project.StorageVolumeProject(s.DB.Cluster, projectName, volumeType)
+	if err != nil {
+		return "", nil, err
+	}
+
+	// The location field is only relevant in clusters.
+	if !s.ServerClustered {
+		return projectName, pathArgs, nil
+	}
+
+	var nodes []db.NodeInfo
+
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		poolID, err := tx.GetStoragePoolID(ctx, pathArgs[0])
+		if err != nil {
+			return err
+		}
+
+		nodes, err = tx.GetStorageVolumeNodes(ctx, poolID, projectName, pathArgs[2], volumeType)
+
+		return err
+	})
+	if err != nil || len(nodes) != 1 {
+		return projectName, pathArgs, nil
+	}
+
+	return projectName, append(pathArgs, nodes[0].Name), nil
+}
+
+// operationExpandBucket returns the effective project and path arguments (with location) of a bucket.
+func operationExpandBucket(ctx context.Context, s *state.State, projectName string, pathArgs []string) (string, []string, error) {
+	projectName, err := project.StorageBucketProject(ctx, s.DB.Cluster, projectName)
+	if err != nil {
+		return "", nil, err
+	}
+
+	// The location field is only relevant in clusters.
+	if !s.ServerClustered {
+		return projectName, pathArgs, nil
+	}
+
+	var bucket *db.StorageBucket
+
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		poolID, err := tx.GetStoragePoolID(ctx, pathArgs[0])
+		if err != nil {
+			return err
+		}
+
+		bucket, err = tx.GetStoragePoolBucket(ctx, poolID, projectName, false, pathArgs[1])
+
+		return err
+	})
+	if err != nil || bucket.Location == "" {
+		return projectName, pathArgs, nil
+	}
+
+	return projectName, append(pathArgs, bucket.Location), nil
 }
 
 // operationRequestorTrusted returns false if the operation's TLS requestor is gone from the trust store.
@@ -225,17 +348,18 @@ func operationsRecheckAccessTask(d *Daemon) (task.Func, task.Schedule) {
 
 			objectType, _ := op.Permission()
 			r := op.Request()
-			if r == nil || objectType == "" {
+			if r == nil {
 				continue
 			}
 
 			l := logger.AddContext(logger.Ctx{"operation": op.ID(), "project": op.Project(), "requestor": op.Requestor().Username})
 
+			// The requestor must remain trusted, even for operations without a specific permission.
 			var err error
-			if operationRequestorTrusted(d, op) {
-				err = operationCheckPermission(s, r, op)
-			} else {
+			if !operationRequestorTrusted(d, op) {
 				err = api.StatusErrorf(http.StatusForbidden, "Requestor is no longer trusted")
+			} else if objectType != "" && operationHasResources(op) {
+				err = operationCheckPermission(s, r, op)
 			}
 
 			if err == nil {
@@ -268,11 +392,11 @@ func operationCheckCancelAccess(s *state.State, r *http.Request, op *operations.
 	}
 
 	objectType, _ := op.Permission()
-	if objectType != "" {
+	if objectType != "" && operationHasResources(op) {
 		return operationCheckPermission(s, r, op)
 	}
 
-	// Operations without a specific permission can be cancelled by their requestor.
+	// Operations without a specific permission or resource can be cancelled by their requestor.
 	if op.IsSameRequestor(r) {
 		return nil
 	}
@@ -306,6 +430,15 @@ func operationCheckViewAccess(s *state.State, r *http.Request, op *operations.Op
 	}
 
 	if !api.StatusErrorCheck(err, http.StatusForbidden) {
+		return err
+	}
+
+	// Operations without resources can only be followed by their requestor.
+	if !operationHasResources(op) {
+		if op.IsSameRequestor(r) {
+			return nil
+		}
+
 		return err
 	}
 
@@ -1147,7 +1280,8 @@ func operationWaitGet(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	secret := r.FormValue("secret")
+	// Only consider the URL, a request body doesn't make it to the member running the operation.
+	secret := request.QueryParam(r, "secret")
 
 	trusted, _, _, _, _ := d.Authenticate(nil, r)
 	if !trusted && secret == "" {
@@ -1155,8 +1289,9 @@ func operationWaitGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	timeoutSecs := -1
-	if r.FormValue("timeout") != "" {
-		timeoutSecs, err = strconv.Atoi(r.FormValue("timeout"))
+	timeout := request.QueryParam(r, "timeout")
+	if timeout != "" {
+		timeoutSecs, err = strconv.Atoi(timeout)
 		if err != nil {
 			return response.InternalError(err)
 		}

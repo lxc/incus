@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -120,6 +122,16 @@ func (d *cephobject) CreateBucket(bucket Volume, op *operations.Operation) error
 		return err
 	}
 
+	// Check for an existing user as radosgw-admin may modify it rather than fail on create.
+	_, _, err = d.radosgwadminGetUser(context.TODO(), storageBucketName)
+	if err == nil {
+		return api.StatusErrorf(http.StatusConflict, "A bucket user for that name already exists")
+	}
+
+	if !api.StatusErrorCheck(err, http.StatusNotFound) {
+		return fmt.Errorf("Failed checking for existing bucket user: %w", err)
+	}
+
 	// Create new bucket.
 	_, err = s3Client.CreateBucket(ctx, &s3.CreateBucketInput{
 		Bucket: aws.String(storageBucketName),
@@ -217,6 +229,21 @@ func (d *cephobject) bucketKeyRadosgwAccessRole(roleName string) (string, error)
 	}
 
 	return "", api.StatusErrorf(http.StatusBadRequest, "Invalid bucket key role")
+}
+
+// ValidateBucketKey validates the supplied bucket key config.
+func (d *cephobject) ValidateBucketKey(keyName string, creds S3Credentials, roleName string) error {
+	err := d.common.ValidateBucketKey(keyName, creds, roleName)
+	if err != nil {
+		return err
+	}
+
+	// The credentials are handed to radosgw-admin through CEPH_ARGS which is split on spaces.
+	if strings.ContainsFunc(creds.AccessKey, unicode.IsSpace) || strings.ContainsFunc(creds.SecretKey, unicode.IsSpace) {
+		return api.StatusErrorf(http.StatusBadRequest, "Bucket key credentials cannot contain whitespace")
+	}
+
+	return nil
 }
 
 // CreateBucketKey creates a new bucket key.

@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,7 +180,16 @@ var devIncusEventsGet = devIncusHandler{"/1.0/events", func(d *Daemon, c instanc
 		resp = response.DevIncusResponse(http.StatusOK, "", "raw", c.Type() == instancetype.VM)
 	}
 
-	listener, err := d.State().DevIncusEvents.AddListener(c.ID(), listenerConnection, strings.Split(typeStr, ","))
+	// Only keep the known event types (each of them once).
+	requestedTypes := strings.Split(typeStr, ",")
+	types := []string{}
+	for _, entry := range []string{"config", "device"} {
+		if slices.Contains(requestedTypes, entry) {
+			types = append(types, entry)
+		}
+	}
+
+	listener, err := d.State().DevIncusEvents.AddListener(c.ID(), listenerConnection, types)
 	if err != nil {
 		return response.DevIncusErrorResponse(api.StatusErrorf(http.StatusInternalServerError, "internal server error"), c.Type() == instancetype.VM)
 	}
@@ -498,14 +507,21 @@ func containerNameFromCgroup(content string) (string, bool) {
 
 // readCmdline reads the start of a process command line, which the process itself controls.
 func readCmdline(pid int32) ([]byte, error) {
-	f, err := os.Open(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil {
-		return nil, err
+	return linux.GetProcessCmdline(int(pid))
+}
+
+// statusInOwnPIDNamespace checks whether a /proc/<pid>/status content is that of a process in our own PID namespace.
+func statusInOwnPIDNamespace(status string, pid int32) bool {
+	expected := fmt.Sprintf("NSpid:\t%d", pid)
+
+	// Match the whole line, the process controls its Name line.
+	for line := range strings.SplitSeq(status, "\n") {
+		if line == expected {
+			return true
+		}
 	}
 
-	defer func() { _ = f.Close() }()
-
-	return io.ReadAll(io.LimitReader(f, 16*1024))
+	return false
 }
 
 // devIncusNSCacheTTL is how long a PID namespace is remembered as belonging to a container.
@@ -605,7 +621,7 @@ func monitorNameForPid(pid int32) (string, error) {
 			return "", err
 		}
 
-		if strings.HasPrefix(string(cmdline), "[lxc monitor]") && strings.Contains(string(status), fmt.Sprintf("NSpid:	%d\n", pid)) {
+		if strings.HasPrefix(string(cmdline), "[lxc monitor]") && statusInOwnPIDNamespace(string(status), pid) {
 			// container names can't have spaces
 			parts := strings.Split(string(cmdline), " ")
 			return strings.TrimSuffix(parts[len(parts)-1], "\x00"), nil

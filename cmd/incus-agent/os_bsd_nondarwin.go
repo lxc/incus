@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -13,7 +14,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/osarch"
 	"github.com/lxc/incus/v7/shared/subprocess"
 	"github.com/lxc/incus/v7/shared/util"
@@ -21,6 +24,39 @@ import (
 
 func osLoadModules() error {
 	// No OS drivers to load by default.
+	return nil
+}
+
+// prepareMountTarget creates the mount target and checks that no untrusted symlink leads to it.
+func prepareMountTarget(dst string) error {
+	root, err := os.OpenRoot("/")
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(root.Close, "Failed to close root directory")
+
+	dir, err := internalUtil.OpenTrustedDir(root, dst, 0, 0)
+	if err != nil {
+		return fmt.Errorf("Failed to open mount target %q: %w", dst, err)
+	}
+
+	defer logger.WarnOnError(dir.Close, "Failed to close mount target")
+
+	dirInfo, err := dir.Stat(".")
+	if err != nil {
+		return err
+	}
+
+	dstInfo, err := os.Stat(dst)
+	if err != nil {
+		return err
+	}
+
+	if !os.SameFile(dirInfo, dstInfo) {
+		return fmt.Errorf("Mount target %q changed while being opened", dst)
+	}
+
 	return nil
 }
 

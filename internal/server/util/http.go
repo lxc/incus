@@ -191,6 +191,10 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 					return false, "" // CRL not signed by CA
 				}
 
+				if !crlCurrent(crl) {
+					return false, "" // Revocation status unknown.
+				}
+
 				for _, revoked := range crl.RevokedCertificateEntries {
 					if cert.SerialNumber.Cmp(revoked.SerialNumber) == 0 {
 						return false, "" // Certificate is revoked, so not trusted anymore.
@@ -214,8 +218,22 @@ func CheckTrustState(cert x509.Certificate, trustedCerts map[string]x509.Certifi
 	return false, ""
 }
 
+// crlCurrent checks that the revocation list is within its validity period.
+func crlCurrent(crl *x509.RevocationList) bool {
+	now := time.Now()
+	if now.Before(crl.ThisUpdate) || (!crl.NextUpdate.IsZero() && now.After(crl.NextUpdate)) {
+		logger.Warn("Rejecting CA signed certificate as the revocation list is outside of its validity period")
+		return false
+	}
+
+	return true
+}
+
+// maxIssuerIntermediates is the number of intermediate certificates that CheckTrustStateIssuer accepts from a client.
+const maxIssuerIntermediates = 5
+
 // CheckTrustStateIssuer checks whether the first certificate in the chain was issued by a CA certificate from
-// the trust store and returns the fingerprint of that trust store entry.
+// the trust store and returns the fingerprint of that trust store entry (the closest one in the chain).
 func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x509.Certificate, networkCert *localtls.CertInfo) (bool, string) {
 	if len(chain) == 0 {
 		return false, ""
@@ -226,6 +244,10 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 		ca := networkCert.CA()
 		crl := networkCert.CRL()
 		if ca != nil && crl != nil && chain[0].CheckSignatureFrom(ca) == nil && crl.CheckSignatureFrom(ca) == nil {
+			if !crlCurrent(crl) {
+				return false, ""
+			}
+
 			for _, revoked := range crl.RevokedCertificateEntries {
 				if chain[0].SerialNumber.Cmp(revoked.SerialNumber) == 0 {
 					return false, ""
@@ -234,10 +256,27 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 		}
 	}
 
+	// The chain is not verified yet, so bound the number of signature checks it can cause.
+	if len(chain)-1 > maxIssuerIntermediates {
+		return false, ""
+	}
+
+	// Only keep a single candidate per issuer name.
 	intermediates := x509.NewCertPool()
+	subjects := make(map[string]struct{}, len(chain)-1)
 	for _, cert := range chain[1:] {
+		_, ok := subjects[string(cert.RawSubject)]
+		if ok {
+			continue
+		}
+
+		subjects[string(cert.RawSubject)] = struct{}{}
 		intermediates.AddCert(cert)
 	}
+
+	// Check all the CA entries as the one closest to the client certificate applies.
+	issuer := ""
+	issuerDepth := 0
 
 	for fingerprint, v := range trustedCerts {
 		// Only CA certificates can vouch for other certificates.
@@ -245,19 +284,37 @@ func CheckTrustStateIssuer(chain []*x509.Certificate, trustedCerts map[string]x5
 			continue
 		}
 
+		// Skip path building, with keys picked by the client, unless this CA issued one of the certificates.
+		issued := slices.ContainsFunc(chain, func(cert *x509.Certificate) bool {
+			return bytes.Equal(cert.RawIssuer, v.RawSubject) && cert.CheckSignatureFrom(&v) == nil
+		})
+		if !issued {
+			continue
+		}
+
 		roots := x509.NewCertPool()
 		roots.AddCert(&v)
 
-		_, err := chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+		paths, err := chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 		if err != nil {
 			continue
 		}
 
-		logger.Debug("Matched trusted CA cert", logger.Ctx{"fingerprint": fingerprint, "subject": chain[0].Subject})
-		return true, fingerprint
+		for _, path := range paths {
+			// Settle ties on the fingerprint as the map order is random.
+			if issuer == "" || len(path) < issuerDepth || (len(path) == issuerDepth && fingerprint < issuer) {
+				issuer = fingerprint
+				issuerDepth = len(path)
+			}
+		}
 	}
 
-	return false, ""
+	if issuer == "" {
+		return false, ""
+	}
+
+	logger.Debug("Matched trusted CA cert", logger.Ctx{"fingerprint": issuer, "subject": chain[0].Subject})
+	return true, issuer
 }
 
 // IsRecursionRequest checks whether the given HTTP request is marked with the
@@ -404,9 +461,17 @@ func CheckJwtToken(r *http.Request, trustedCerts map[string]x509.Certificate) (b
 	return true, localtls.CertFingerprint(cert), cert
 }
 
+// maxJwtTokenSize is the longest token that VerifyJwtToken parses, signed tokens are well below it.
+const maxJwtTokenSize = 8192
+
 // VerifyJwtToken checks that the JWT token is currently valid and signed by one of the trusted certificates.
 // Returns the signing certificate and the token expiry, if any.
 func VerifyJwtToken(tokenString string, trustedCerts map[string]x509.Certificate) (*x509.Certificate, *time.Time, error) {
+	// The token isn't authenticated yet and parsing it takes many times its size in memory.
+	if len(tokenString) > maxJwtTokenSize {
+		return nil, nil, errors.New("Token is too long")
+	}
+
 	// Get a new JWT parser.
 	jwtParser := jwt.NewParser()
 

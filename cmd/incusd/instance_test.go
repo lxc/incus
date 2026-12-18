@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/suite"
 
+	"github.com/lxc/incus/v7/internal/server/daemon"
 	"github.com/lxc/incus/v7/internal/server/db"
 	"github.com/lxc/incus/v7/internal/server/db/cluster"
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
@@ -368,8 +371,21 @@ func (s *containerTestSuite) TestContainer_Rename() {
 	op.Done(nil)
 	defer func() { _ = c.Delete(true, true) }()
 
+	// Leave logs behind under the new name, as a deleted instance does.
+	oldLogPath := c.LogPath()
+	newLogPath := internalUtil.LogPath("testFoo2")
+	s.Req.NoError(os.MkdirAll(oldLogPath, 0o700))
+	s.Req.NoError(os.MkdirAll(newLogPath, 0o700))
+	s.Req.NoError(os.WriteFile(filepath.Join(oldLogPath, "console.log"), []byte("own"), 0o600))
+	s.Req.NoError(os.WriteFile(filepath.Join(newLogPath, "console.log"), []byte("leftover"), 0o600))
+
 	s.Req.Nil(c.Rename("testFoo2", true), "Failed to rename the container.")
 	s.Req.Equal(internalUtil.VarPath("containers", "testFoo2"), c.Path())
+
+	content, err := os.ReadFile(c.ConsoleBufferLogPath())
+	s.Req.NoError(err)
+	s.Req.Equal("own", string(content))
+	s.Req.NoDirExists(oldLogPath)
 }
 
 func (s *containerTestSuite) TestContainer_findIdmap_isolated() {
@@ -458,6 +474,39 @@ func (s *containerTestSuite) TestContainer_findIdmap_mixed() {
 	}
 }
 
+func (s *containerTestSuite) TestContainer_findIdmap_profile() {
+	c1, op, _, err := instance.CreateInternal(s.d.State(), db.InstanceArgs{
+		Type: instancetype.Container,
+		Name: "isol-1",
+	}, nil, true, true, false)
+	s.Req.Nil(err)
+	op.Done(nil)
+	defer func() { _ = c1.Delete(true, true) }()
+
+	// Mark as isolated without allocating, as a profile does before its instances are updated.
+	err = s.d.db.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return tx.UpdateInstanceConfig(c1.ID(), map[string]string{"security.idmap.isolated": "true"})
+	})
+	s.Req.Nil(err)
+
+	c2, op, _, err := instance.CreateInternal(s.d.State(), db.InstanceArgs{
+		Type: instancetype.Container,
+		Name: "isol-2",
+		Config: map[string]string{
+			"security.idmap.isolated": "true",
+		},
+	}, nil, true, true, false)
+	s.Req.Nil(err)
+	op.Done(nil)
+	defer func() { _ = c2.Delete(true, true) }()
+
+	map2, err := c2.(instance.Container).NextIdmap()
+	s.Req.Nil(err)
+
+	host := s.d.os.IdmapSet.Entries[0]
+	s.Req.Equal(host.HostID+65536, map2.Entries[0].HostID, "range is outside of the host's one")
+}
+
 func (s *containerTestSuite) TestContainer_findIdmap_raw() {
 	c1, op, _, err := instance.CreateInternal(s.d.State(), db.InstanceArgs{
 		Type: instancetype.Container,
@@ -541,6 +590,34 @@ func (s *containerTestSuite) TestContainer_findIdmap_maxed() {
 			}
 		}
 	}
+}
+
+func (s *containerTestSuite) TestContainer_startNoIdmap() {
+	c, op, _, err := instance.CreateInternal(s.d.State(), db.InstanceArgs{
+		Type: instancetype.Container,
+		Name: "no-idmap",
+	}, nil, true, true, false)
+	s.Req.Nil(err)
+	op.Done(nil)
+	defer func() { _ = c.Delete(true, true) }()
+
+	// Drop the maps as a rebuild of a never-started instance does.
+	err = c.VolatileSet(map[string]string{"volatile.idmap.next": "", "volatile.last_state.idmap": ""})
+	s.Req.Nil(err)
+
+	nextMap, err := c.(instance.Container).NextIdmap()
+	s.Req.Nil(err)
+	s.Req.Nil(nextMap)
+
+	// Have the host lose its range.
+	s.d.os.IdmapSet = nil
+
+	sharedMountsSetup := daemon.SharedMountsSetup
+	daemon.SharedMountsSetup = true
+	defer func() { daemon.SharedMountsSetup = sharedMountsSetup }()
+
+	err = c.Start(false)
+	s.Req.ErrorContains(err, "System doesn't have a functional idmap setup")
 }
 
 func TestContainerTestSuite(t *testing.T) {

@@ -1784,6 +1784,14 @@ func (r *ProtocolIncus) rawConn(method string, apiURL *url.URL, protocol string,
 
 	r.addClientHeaders(req)
 
+	// The proxy function also sets headers (requestor details between cluster members).
+	if httpTransport.Proxy != nil {
+		_, err = httpTransport.Proxy(req)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Add the default port if missing as the raw dialers don't apply it.
 	addr := apiURL.Host
 	if apiURL.Port() == "" {

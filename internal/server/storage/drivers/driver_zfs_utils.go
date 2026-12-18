@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -506,6 +507,47 @@ func (d *zfs) checkReceivedDataset(vol Volume) error {
 	return nil
 }
 
+// checkReceivedVolumeSize makes sure that a received zvol isn't larger than the volume's configured size.
+func (d *zfs) checkReceivedVolumeSize(vol Volume) error {
+	sizeBytes, err := units.ParseByteSizeString(vol.ConfigSize())
+	if err != nil {
+		return err
+	}
+
+	// Read the properties directly, as the cache predates the receive.
+	dataset := d.dataset(vol, false)
+	output, err := subprocess.RunCommand("zfs", "get", "-H", "-p", "-o", "value", "volsize,volblocksize", dataset)
+	if err != nil {
+		return err
+	}
+
+	fields := strings.Fields(output)
+	if len(fields) != 2 {
+		return fmt.Errorf("Failed to get the size of received dataset %q", dataset)
+	}
+
+	volSize, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		return err
+	}
+
+	blockSize, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil {
+		return err
+	}
+
+	if blockSize <= 0 {
+		return fmt.Errorf("Invalid block size for received dataset %q", dataset)
+	}
+
+	// The source rounded the size up to its own block size.
+	if volSize > RoundAbove(blockSize, sizeBytes) {
+		return fmt.Errorf("Received dataset %q is larger than the volume size", dataset)
+	}
+
+	return nil
+}
+
 func (d *zfs) receiveDataset(vol Volume, r io.Reader, tracker *ioprogress.ProgressTracker) error {
 	// Assemble zfs receive command.
 	args := []string{"receive", "-x", "mountpoint", "-F", "-u", d.dataset(vol, false)}
@@ -554,6 +596,19 @@ type ZFSDataset struct {
 // ZFSMetaDataHeader is the meta data header about the datasets being sent/stored.
 type ZFSMetaDataHeader struct {
 	SnapshotDatasets []ZFSDataset `json:"snapshot_datasets" yaml:"snapshot_datasets"`
+}
+
+// validate ensures every snapshot name can only refer to a snapshot of the volume.
+// It must be called on any header decoded from untrusted input (migration wire).
+func (h *ZFSMetaDataHeader) validate() error {
+	for _, dataset := range h.SnapshotDatasets {
+		err := validateSnapshotName(dataset.Name)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (d *zfs) datasetHeader(vol Volume, snapshots []string) (*ZFSMetaDataHeader, error) {

@@ -41,6 +41,10 @@ All file types other than character devices are currently sent to the
 kernel as usual, so enabling this feature doesn't change their behavior
 at all.
 
+Device nodes on file systems which don't support them are only provided
+to processes holding `CAP_MKNOD` in the user namespace owning their mount
+namespace, and only at a path which doesn't exist yet.
+
 This can be enabled by setting `security.syscalls.intercept.mknod` to `true`.
 
 ### `bpf`

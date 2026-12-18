@@ -473,7 +473,7 @@ func networksPost(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, req.Name, true) {
+	if !project.NetworkAllowed(reqProject, req.Name, true) {
 		return response.SmartError(api.StatusErrorf(http.StatusForbidden, "Network not allowed in project"))
 	}
 
@@ -1153,6 +1153,8 @@ func canAccessNetwork(s *state.State, r *http.Request, projectName string, reqPr
 		return false, nil
 	}
 
+	var userHasProjectPermission auth.PermissionChecker
+
 	// Check for basic access.
 	if managed {
 		userHasPermission, err := s.Authorizer.GetPermissionChecker(r.Context(), r, auth.EntitlementCanView, auth.ObjectTypeNetwork)
@@ -1172,6 +1174,11 @@ func canAccessNetwork(s *state.State, r *http.Request, projectName string, reqPr
 		if !userHasResourcesPermission(auth.ObjectServer()) {
 			return false, nil
 		}
+
+		userHasProjectPermission, err = s.Authorizer.GetPermissionChecker(r.Context(), r, auth.EntitlementCanView, auth.ObjectTypeProject)
+		if err != nil {
+			return false, err
+		}
 	}
 
 	// Check if a project using that network allows access to it.
@@ -1180,7 +1187,12 @@ func canAccessNetwork(s *state.State, r *http.Request, projectName string, reqPr
 			continue
 		}
 
-		if project.NetworkAllowed(reqProject.Config, networkName, managed) {
+		// Host interfaces are only shown through a project the user can view.
+		if userHasProjectPermission != nil && !userHasProjectPermission(auth.ObjectProject(reqProject.Name)) {
+			continue
+		}
+
+		if project.NetworkAllowed(reqProject, networkName, managed) {
 			return true, nil
 		}
 	}
@@ -1258,12 +1270,13 @@ func doNetworkGet(s *state.State, r *http.Request, allNodes bool, projectName st
 
 	// Check for a host interface through sysfs rather than a netlink dump.
 	osExists := network.InterfaceExists(networkName)
-	linkType, _ := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/type", networkName))
 
 	// Quick check.
 	if !osExists && netInfo == nil {
 		return api.Network{}, api.StatusErrorf(http.StatusNotFound, "Network not found")
 	}
+
+	linkType, _ := os.ReadFile(fmt.Sprintf("/sys/class/net/%s/type", networkName))
 
 	// Prepare the response.
 	apiNet := api.Network{}
@@ -1390,7 +1403,7 @@ func networkDelete(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -1549,7 +1562,7 @@ func networkPost(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -1702,7 +1715,7 @@ func networkPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -1963,7 +1976,7 @@ func networkLeasesGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 

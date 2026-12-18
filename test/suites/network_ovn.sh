@@ -337,11 +337,29 @@ test_network_ovn_basic() {
 
     # Test using external subnets using physical uplink.
     incus project set testovn restricted.networks.uplinks=dummy
+
+    # Check a restricted project can't use external subnets without restricted.networks.subnets.
+    ! incus network create ovn-virtual-network --type=ovn --project testovn network=dummy \
+        ipv4.address=198.51.100.1/24 \
+        ipv6.address=2001:db8:1:2::1/64 \
+        ipv4.nat=false \
+        ipv6.nat=false || false
+    ! incus network create ovn-virtual-network --type=ovn --project testovn network=dummy ipv4.nat.address=198.51.100.2 || false
+
+    incus project set testovn restricted.networks.subnets=dummy:198.51.100.0/24,dummy:2001:db8:1:2::/64
     incus network create ovn-virtual-network --type=ovn --project testovn network=dummy \
         ipv4.address=198.51.100.1/24 \
         ipv6.address=2001:db8:1:2::1/64 \
         ipv4.nat=false \
         ipv6.nat=false
+
+    # Check the existing external subnets are kept without restricted.networks.subnets but can't be changed.
+    incus project unset testovn restricted.networks.subnets
+    incus network set ovn-virtual-network --project testovn user.foo=bar
+    ! incus network set ovn-virtual-network --project testovn ipv4.address=198.51.100.129/25 || false
+    ! incus network forward create ovn-virtual-network 198.51.100.200 --project testovn || false
+    ! incus network load-balancer create ovn-virtual-network 198.51.100.200 --project testovn || false
+    incus project set testovn restricted.networks.subnets=dummy:198.51.100.0/24,dummy:2001:db8:1:2::/64
 
     # Check network external subnet overlap is prevented.
     ! incus network create ovn-virtual-network2 --type=ovn --project default network=dummy \
@@ -417,9 +435,19 @@ test_network_ovn_basic() {
     incus network unset dummy ipv4.routes.anycast --project default
     incus network unset dummy ipv6.routes.anycast --project default
 
+    # Check the existing NIC external routes are kept without restricted.networks.subnets but can't be changed or added.
+    incus project unset testovn restricted.networks.subnets
+    incus config set u1 user.foo=bar --project testovn
+    ! incus config device set u1 eth0 ipv4.routes.external=198.51.100.64/26 --project testovn || false
+    ! printf 'devices:\n  eth0:\n    type: nic\n    network: ovn-virtual-network\n    ipv4.routes.external: 198.51.100.64/26\n' | incus init "${instanceImage}" u2 --project testovn -s "${poolName}" || false
+    incus init "${instanceImage}" u2 --project testovn -s "${poolName}"
+    ! incus config device add u2 eth0 nic network=ovn-virtual-network name=eth0 ipv4.routes.external=198.51.100.64/26 --project testovn || false
+    incus delete -f u2 --project testovn
+
     # Check ARP proxy entries get added when starting instance port with external routes.
     incus start u1 --project testovn
     ovn-nbctl --bare --format=csv --column=options find logical_switch_port | grep -F "arp_proxy=198.51.100.0/26 2001:db8:1:2::/122"
+    incus project set testovn restricted.networks.subnets=dummy:198.51.100.0/24,dummy:2001:db8:1:2::/64
 
     # Add internal static route to instance NIC.
     incus config device set u1 eth0 ipv4.routes=203.0.113.1/32 ipv6.routes=2001:db8:2:2::1/128 --project testovn
@@ -2189,10 +2217,37 @@ test_network_ovn_acl() {
     ! incus exec c2 -- ping -c1 -w5 -4 c1.incus || false
     ! incus exec c2 -- ping -c1 -w5 -6 c1.incus || false
 
+    # Check a NIC can't change the default actions of a network with ACLs.
+    ! incus config device set c1 eth0 security.acls.default.ingress.action=allow || false
+    ! incus config device set c1 eth0 security.acls.default.egress.action=allow || false
+    incus config device set c1 eth0 security.acls.default.ingress.action=reject
+    incus config device unset c1 eth0 security.acls.default.ingress.action
+
+    # Check a default action set on the NIC before the network got its ACLs is kept but ignored.
+    incus network unset ovn0 security.acls
+    incus config device set c1 eth0 security.acls.default.ingress.action=allow
+    incus network set ovn0 security.acls=incusbr0-ping
+    sleep 2
+    ! incus exec c2 -- ping -c1 -w5 -4 10.10.11.2 || false
+    ! incus exec c2 -- ping -c1 -w5 -6 fd42:4242:4242:1011::2 || false
+    incus config set c1 user.foo=bar
+    incus restart -f c1
+    sleep 5
+    ! incus exec c2 -- ping -c1 -w5 -4 10.10.11.2 || false
+    ! incus exec c2 -- ping -c1 -w5 -6 fd42:4242:4242:1011::2 || false
+    incus config device unset c1 eth0 security.acls.default.ingress.action
+
     # Create new ACL to allow ingress ping, assign to NIC and test pinging static assigned IPs.
     incus network acl create ingress-ping
     incus network acl rule add ingress-ping ingress action=allow protocol=icmp4
     incus network acl rule add ingress-ping ingress action=allow protocol=icmp6
+
+    # Allow egress ping within the network and check c1's default ingress rule still blocks it.
+    incus network acl rule add incusbr0-ping egress action=allow protocol=icmp4 destination=10.10.11.0/24
+    incus network acl rule add incusbr0-ping egress action=allow protocol=icmp6 destination=fd42:4242:4242:1011::/64
+    sleep 2
+    ! incus exec c2 -- ping -c1 -w5 -4 10.10.11.2 || false
+    ! incus exec c2 -- ping -c1 -w5 -6 fd42:4242:4242:1011::2 || false
 
     # Expect 7 Incus related port group to exist as new ACL not assigned to anything yet.
     ovn-nbctl --bare --column=name --format=csv find port_group | grep -c incus | grep 7
@@ -2290,21 +2345,22 @@ test_network_ovn_acl() {
     incus exec c1 -- ping -c1 -w5 -4 10.10.10.1
     ! incus exec c1 -- ping -c1 -w5 -4 c2.incus || false
 
-    # Allow egress internal pings and test works (using deprecated subject).
-    incus network acl rule add icmp egress destination='#internal' action=allow protocol=icmp4
-    incus exec c1 -- ping -c1 -w5 -4 c2.incus
-    incus network acl rule remove icmp egress destination='#internal' action=allow protocol=icmp4
-
-    # Allow egress internal pings and test works (using current subject).
+    # Allow egress internal pings and test still blocked by c2's default ingress rule.
     incus network acl rule add icmp egress destination='@internal' action=allow protocol=icmp4
-    incus exec c1 -- ping -c1 -w5 -4 c2.incus
-
-    incus network acl rule remove icmp egress destination='@internal' action=allow protocol=icmp4
     ! incus exec c1 -- ping -c1 -w5 -4 c2.incus || false
 
-    # Allow ingress internal pings and test works.
+    # Allow ingress internal pings too and test works.
     incus network acl rule add icmp ingress source='@internal' action=allow protocol=icmp4
-    incus exec c1 -- ping -c1 -w5 -4 c2.incus
+    network_ovn_wait_ping c1 -- ping -c1 -w5 -4 c2.incus
+
+    # Test ingress rule alone is blocked by c1's default egress rule.
+    incus network acl rule remove icmp egress destination='@internal' action=allow protocol=icmp4
+    network_ovn_wait_no_ping c1 -- ping -c1 -w5 -4 c2.incus
+
+    # Allow egress internal pings and test works (using deprecated subject).
+    incus network acl rule add icmp egress destination='#internal' action=allow protocol=icmp4
+    network_ovn_wait_ping c1 -- ping -c1 -w5 -4 c2.incus
+    incus network acl rule remove icmp egress destination='#internal' action=allow protocol=icmp4
 
     # Create new network with ingress ACL and check network port grpup and per-ACL-per-network are created.
     incus network create ovn1 --type=ovn \
@@ -2532,8 +2588,8 @@ test_network_ovn_parent() {
     ovn-nbctl lr-route-list "${peerRouter}" | grep -F "fd42:4242:4242:1012::/64"
     ovn-nbctl lr-route-list "${parentRouter}" | grep -F "10.10.14.0/24"
 
-    # The peer drops uplink traffic spoofing any of them.
-    [ "$(ovn-nbctl lr-policy-list "${peerRouter}" | grep -c 'lrp-ext"')" = "6" ]
+    # The peer drops uplink traffic spoofing any of them or its own addresses.
+    [ "$(ovn-nbctl lr-policy-list "${peerRouter}" | grep -c 'lrp-ext"')" = "8" ]
 
     incus launch "${instanceImage}" u3 -s "${poolName}" -n ovn4
     sleep 5

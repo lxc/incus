@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/lxc/incus/v7/internal/server/certificate"
@@ -39,7 +38,7 @@ func (d *Daemon) tlsJWTLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Protect against CSRF when using UI with browser that supports Fetch metadata.
-	if slices.Contains([]string{"cross-site", "same-site"}, r.Header.Get("Sec-Fetch-Site")) {
+	if isCrossSiteRequest(r) {
 		_ = response.ErrorResponse(http.StatusForbidden, "Forbidden Sec-Fetch-Site header value").Render(w)
 		return
 	}

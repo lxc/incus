@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -18,9 +19,13 @@ import (
 	"github.com/lxc/incus/v7/internal/server/response"
 	"github.com/lxc/incus/v7/internal/server/storage"
 	"github.com/lxc/incus/v7/internal/version"
+	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
 )
+
+// instanceDirMaxEntries is the maximum number of entries listed from a directory of an instance volume.
+const instanceDirMaxEntries = 50000
 
 var instanceLogCmd = APIEndpoint{
 	Name: "instanceLog",
@@ -452,18 +457,14 @@ func instanceExecOutputsGet(d *Daemon, r *http.Request) response.Response {
 	defer logger.WarnOnError(root.Close, "Failed to close exec output root")
 
 	// Read exec record-output files
-	dents, err := fs.ReadDir(root.FS(), ".")
+	fNames, err := instanceDirNames(root, ".", func(f fs.DirEntry) bool { return validExecOutputFileName(f.Name()) })
 	if err != nil {
 		return response.SmartError(err)
 	}
 
-	result := []string{}
-	for _, f := range dents {
-		if !validExecOutputFileName(f.Name()) {
-			continue
-		}
-
-		result = append(result, fmt.Sprintf("/%s/instances/%s/logs/exec-output/%s", version.APIVersion, name, f.Name()))
+	result := make([]string, 0, len(fNames))
+	for _, fName := range fNames {
+		result = append(result, fmt.Sprintf("/%s/instances/%s/logs/exec-output/%s", version.APIVersion, name, fName))
 	}
 
 	return response.SyncResponse(true, result)
@@ -582,7 +583,7 @@ func instanceExecOutputGet(d *Daemon, r *http.Request) response.Response {
 
 	reverter.Add(func() { _ = root.Close() })
 
-	f, err := root.Open(file)
+	f, err := instanceOpenRegularFile(root, file, os.O_RDONLY, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return response.NotFound(fmt.Errorf("Exec record-output file %q not found", file))
@@ -750,4 +751,43 @@ func validExecOutputFileName(fName string) bool {
 
 	return (strings.HasSuffix(fName, ".stdout") || strings.HasSuffix(fName, ".stderr")) &&
 		strings.HasPrefix(fName, "exec_")
+}
+
+// instanceDirNames returns the sorted names of the matching entries of a directory, failing past instanceDirMaxEntries.
+func instanceDirNames(root *os.Root, path string, match func(entry fs.DirEntry) bool) ([]string, error) {
+	dir, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	defer logger.WarnOnError(dir.Close, "Failed to close instance directory")
+
+	// Read in batches so that memory use doesn't follow the size of the directory.
+	names := []string{}
+	for {
+		entries, err := dir.ReadDir(1000)
+		for _, entry := range entries {
+			if !match(entry) {
+				continue
+			}
+
+			if len(names) >= instanceDirMaxEntries {
+				return nil, api.StatusErrorf(http.StatusBadRequest, "Too many entries to list (limit is %d)", instanceDirMaxEntries)
+			}
+
+			names = append(names, entry.Name())
+		}
+
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	slices.Sort(names)
+
+	return names, nil
 }

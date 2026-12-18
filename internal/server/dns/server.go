@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,34 @@ import (
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/logger"
 )
+
+// tcpReplyTimeout is how long a TCP query has to be answered before its connection is dropped.
+const tcpReplyTimeout = 10 * time.Second
+
+// tcpReader adds a write deadline to TCP connections as miekg/dns doesn't set one.
+type tcpReader struct {
+	dns.Reader
+}
+
+// newTCPReader wraps the reader of a TCP connection.
+func newTCPReader(r dns.Reader) dns.Reader {
+	return tcpReader{Reader: r}
+}
+
+// ReadTCP reads a query and sets the deadline for writing its reply.
+func (r tcpReader) ReadTCP(conn net.Conn, timeout time.Duration) ([]byte, error) {
+	m, err := r.Reader.ReadTCP(conn, timeout)
+	if err != nil {
+		return nil, err
+	}
+
+	err = conn.SetWriteDeadline(time.Now().Add(tcpReplyTimeout))
+	if err != nil {
+		return nil, err
+	}
+
+	return m, nil
+}
 
 // ZoneRetriever is a function which fetches a DNS zone.
 type ZoneRetriever func(name string, full bool) (*Zone, error)
@@ -34,6 +63,9 @@ type Server struct {
 	cmd chan serverCmdInfo
 
 	mu sync.Mutex
+
+	// Serializes queries (can't use mu as stop waits for the handlers with it held).
+	queryMu sync.Mutex
 
 	// NOTIFY state.
 	notifyZones map[string]*notifyState
@@ -182,7 +214,7 @@ func (s *Server) start(address string) error {
 	handler.server = s
 
 	// Spawn the DNS server.
-	s.tcpDNS = &dns.Server{Addr: address, Net: "tcp", Handler: handler}
+	s.tcpDNS = &dns.Server{Addr: address, Net: "tcp", Handler: handler, DecorateReader: newTCPReader}
 	go func() {
 		err := s.tcpDNS.ListenAndServe()
 		if err != nil {
@@ -253,9 +285,13 @@ func (s *Server) updateTSIG() error {
 		return nil
 	}
 
-	secrets := make(map[string]string)
+	var secrets map[string]string
 
 	err := s.db.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Start from scratch as the transaction may be retried.
+		secrets = make(map[string]string)
+		secretZones := make(map[string]string)
+
 		// Get all the network zones.
 		zones, err := dbCluster.GetNetworkZones(ctx, tx.Tx())
 		if err != nil {
@@ -286,6 +322,17 @@ func (s *Server) updateTSIG() error {
 
 				// Format as a valid TSIG secret (encode domain name, key name and make valid FQDN).
 				secretKey := fmt.Sprintf("%s_%s.", zone.Name, fields[1])
+
+				// Never let one zone's key stand in for another's.
+				secretZone, ok := secretZones[secretKey]
+				if ok {
+					logger.Warn("Ignoring TSIG key name used by multiple network zones", logger.Ctx{"name": secretKey, "zones": []string{secretZone, zone.Name}})
+					delete(secrets, secretKey)
+
+					continue
+				}
+
+				secretZones[secretKey] = zone.Name
 				secrets[secretKey] = value
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/cancel"
@@ -12,6 +13,9 @@ import (
 
 // eventQueueSize is how many events may be pending delivery to a listener before it gets dropped.
 const eventQueueSize = 1000
+
+// eventQueueMaxBytes is how much event data may be pending delivery to a listener before it gets dropped.
+const eventQueueMaxBytes = 64 * 1024 * 1024
 
 // EventHandler called when the connection receives an event from the client.
 type EventHandler func(event api.Event)
@@ -33,6 +37,7 @@ type listenerCommon struct {
 	lock         sync.Mutex
 	recvFunc     EventHandler
 	writeQueue   chan api.Event
+	writeBytes   atomic.Int64
 }
 
 func (e *listenerCommon) start() {
@@ -46,10 +51,23 @@ func (e *listenerCommon) start() {
 
 // enqueue queues an event for delivery, failing if the listener is too far behind.
 func (e *listenerCommon) enqueue(event api.Event) error {
+	size := int64(len(event.Metadata))
+	pending := e.writeBytes.Add(size)
+
+	// The internal listener is read by the daemon itself and doesn't reconnect.
+	_, internal := e.EventListenerConnection.(*simpleListenerConnection)
+
+	// A listener with nothing else pending always gets the event, whatever its size.
+	if !internal && pending > eventQueueMaxBytes && pending > size {
+		e.writeBytes.Add(-size)
+		return errors.New("Event queue is full")
+	}
+
 	select {
 	case e.writeQueue <- event:
 		return nil
 	default:
+		e.writeBytes.Add(-size)
 		return errors.New("Event queue is full")
 	}
 }
@@ -62,6 +80,7 @@ func (e *listenerCommon) writer() {
 			return
 		case event := <-e.writeQueue:
 			err := e.WriteJSON(event)
+			e.writeBytes.Add(-int64(len(event.Metadata)))
 			if err != nil {
 				e.Close()
 				return

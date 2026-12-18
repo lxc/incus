@@ -50,6 +50,18 @@ func NewProcessWithFds(name string, args []string, stdin io.ReadCloser, stdout i
 	return &proc
 }
 
+// NewProcessFromPID is a constructor for a process object tracking a running process started outside of this package.
+func NewProcessFromPID(name string, args []string, pid int) *Process {
+	proc := NewProcessWithFds(name, args, nil, nil, nil)
+	proc.PID = int64(pid)
+
+	// Record the process identity so a reused PID is never signalled.
+	proc.BootID = bootID()
+	proc.StartTime, _ = procStartTime(proc.PID)
+
+	return proc
+}
+
 // ImportProcess imports a saved process into a subprocess object.
 func ImportProcess(path string) (*Process, error) {
 	dat, err := os.ReadFile(path)

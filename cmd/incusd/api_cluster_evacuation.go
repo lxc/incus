@@ -743,12 +743,10 @@ func restoreClusterMember(d *Daemon, r *http.Request, skipInstances bool) respon
 
 		limit := newInstanceLimiter(max(runtime.NumCPU()/16, 1))
 
-		err = instancesPerProject(restoring, func(projectInstances []instance.Instance) error {
+		// Instances that can't be restored get reported at the end, they don't keep the member out of service.
+		restoreErr := instancesPerProject(restoring, func(projectInstances []instance.Instance) error {
 			return restoreProjectInstances(s, r, op, originName, limit, projectInstances, localInstances)
 		})
-		if err != nil {
-			return err
-		}
 
 		// Set node status to CREATED.
 		err = evacuateClusterSetState(s, originName, db.ClusterMemberStateCreated)
@@ -760,7 +758,7 @@ func restoreClusterMember(d *Daemon, r *http.Request, skipInstances bool) respon
 
 		s.Events.SendLifecycle(api.ProjectDefaultName, lifecycle.ClusterMemberRestored.Event(originName, op.Requestor(), nil))
 
-		return nil
+		return restoreErr
 	}
 
 	op, err := operations.OperationCreate(s, "", operations.OperationClassTask, operationtype.ClusterMemberRestore, nil, nil, run, nil, nil, r)

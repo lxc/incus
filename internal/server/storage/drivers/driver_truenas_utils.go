@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 const (
 	tnToolName            = "truenas_incus_ctl"
+	tnToolConfigName      = "incus"
 	tnDefaultVolblockSize = 16 * 1024
 )
 
@@ -62,16 +64,28 @@ func (d *truenas) runTool(args ...string) (string, error) {
 		baseArgs = append(baseArgs, "--allow-insecure")
 	}
 
-	if d.config["truenas.api_key"] != "" {
-		baseArgs = append(baseArgs, "--api-key", d.config["truenas.api_key"])
-	}
+	if d.config["truenas.api_key"] != "" && d.config["truenas.host"] != "" && d.config["truenas.config"] == "" {
+		// Keep the API key off the command line.
+		configFile, err := d.writeToolConfig()
+		if err != nil {
+			return "", err
+		}
 
-	if d.config["truenas.config"] != "" {
-		baseArgs = append(baseArgs, "--config", d.config["truenas.config"])
-	}
+		defer func() { _ = os.Remove(configFile) }()
 
-	if d.config["truenas.host"] != "" {
-		baseArgs = append(baseArgs, "--host", d.config["truenas.host"])
+		baseArgs = append(baseArgs, "--config-file", configFile, "--config", tnToolConfigName)
+	} else {
+		if d.config["truenas.api_key"] != "" {
+			baseArgs = append(baseArgs, "--api-key", d.config["truenas.api_key"])
+		}
+
+		if d.config["truenas.config"] != "" {
+			baseArgs = append(baseArgs, "--config", d.config["truenas.config"])
+		}
+
+		if d.config["truenas.host"] != "" {
+			baseArgs = append(baseArgs, "--host", d.config["truenas.host"])
+		}
 	}
 
 	args = append(baseArgs, args...)
@@ -81,12 +95,60 @@ func (d *truenas) runTool(args ...string) (string, error) {
 	if err != nil && strings.Contains(err.Error(), "Post \"http://unix/tnc-daemon\": EOF)") {
 		// this error indicates that the connection to the server was closed when the command was posted. It should be safe to retry the command
 		// the daemon *should've* re-opened the connection, but as of 0.7.2 it doesn't, re-trying should force the connection to be re-opened.
-		d.logger.Error("TrueNAS Tool POST failed with socket EOF, will retry", logger.Ctx{"err": err})
+		d.logger.Error("TrueNAS Tool POST failed with socket EOF, will retry", logger.Ctx{"err": d.redactError(err)})
 		out, err = subprocess.RunCommand(tnToolName, args...)
 	}
 
 	// will allow us to prepend args
-	return out, err
+	return out, d.redactError(err)
+}
+
+// writeToolConfig writes a private tool configuration file holding the host and API key.
+func (d *truenas) writeToolConfig() (string, error) {
+	content, err := json.Marshal(map[string]any{
+		"hosts": map[string]any{
+			tnToolConfigName: map[string]string{
+				"url":     d.config["truenas.host"],
+				"api_key": d.config["truenas.api_key"],
+			},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+
+	// Created with 0600 permissions.
+	f, err := os.CreateTemp("", "incus-truenas-")
+	if err != nil {
+		return "", fmt.Errorf("Failed to create TrueNAS tool configuration: %w", err)
+	}
+
+	_, err = f.Write(content)
+	if err != nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+
+		return "", fmt.Errorf("Failed to write TrueNAS tool configuration: %w", err)
+	}
+
+	err = f.Close()
+	if err != nil {
+		_ = os.Remove(f.Name())
+
+		return "", fmt.Errorf("Failed to write TrueNAS tool configuration: %w", err)
+	}
+
+	return f.Name(), nil
+}
+
+// redactError removes the API key from a tool error as those include the full command line.
+func (d *truenas) redactError(err error) error {
+	apiKey := d.config["truenas.api_key"]
+	if err == nil || apiKey == "" {
+		return err
+	}
+
+	return errors.New(strings.ReplaceAll(err.Error(), apiKey, "(redacted)"))
 }
 
 // runIscsiCmd runs the supplied args against the tools `share iscsi` command whilst applying the appropriate iscsi global flags.

@@ -95,10 +95,13 @@ To do so, copy the client certificate to the server and register it using [`incu
 Instead of adding every client certificate, you can add a CA certificate to the trust store.
 Any client certificate issued by that CA is then trusted as if the CA entry itself had been presented: the client is identified by the fingerprint of the CA entry and inherits its type, restrictions and projects.
 The client must present any intermediate certificate between its own certificate and the trusted CA, and its certificate must allow the `clientAuth` extended key usage if it specifies any.
+At most five intermediate certificates are accepted and only the first one presented for a given subject is considered.
 
 This makes it possible to use short-lived client certificates issued by an internal PKI without updating the trust store on every renewal.
 Revocation lists aren't consulted for such certificates, so remove the CA entry from the trust store to revoke all the certificates it issued.
 Certificates that are directly present in the trust store always take precedence over a matching CA entry.
+If a client certificate leads to more than one CA entry (for example, an issuing CA and the root CA above it), the entry closest to the client certificate applies.
+For that reason, a restricted client can't replace or remove its own trust store entry when a trusted CA may have issued its certificate, as that certificate would then be trusted through the CA entry.
 
 (authentication-token)=
 #### Adding client certificates using tokens
@@ -149,6 +152,7 @@ In that mode, only client certificates issued by the CA can be added to the trus
 Alternatively, you can set {config:option}`server-core:core.trust_ca_certificates` to `true` to have the server automatically trust any valid client certificate issued by the CA.
 Such certificates don't need to be added to the trust store and get full access to the server, unless they are added to the trust store as restricted certificates.
 Certificates listed in a `ca.crl` file placed in the server's configuration directory are rejected.
+If that revocation list is outside of its validity period, all certificates relying on the CA are rejected until it is replaced.
 
 ```{caution}
 Only enable `core.trust_ca_certificates` with a CA dedicated to Incus, as anyone holding a certificate issued by that CA can then administer the server.

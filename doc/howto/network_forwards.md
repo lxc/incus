@@ -63,7 +63,7 @@ The requirements for valid listen addresses vary depending on which network type
 
 #### OVN network
 
-- Allowed listen addresses must be defined in the uplink network's `ipv{n}.routes` settings or the project's {config:option}`project-restricted:restricted.networks.subnets` setting (if set).
+- Allowed listen addresses must be defined in the uplink network's `ipv{n}.routes` settings and, in a restricted project, in the project's {config:option}`project-restricted:restricted.networks.subnets` setting (without it, a restricted project can't use any listen address).
 - The listen address must not overlap with a subnet that is in use with another network.
 
 (network-forwards-port-specifications)=

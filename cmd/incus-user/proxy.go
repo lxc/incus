@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"slices"
 
 	log "github.com/sirupsen/logrus"
 
@@ -81,19 +80,33 @@ func proxyConnection(conn *net.UnixConn, serverUnixPath string) {
 	logger.Debug("Connected")
 	defer logger.Debug("Disconnected")
 
-	// Check if the user was setup, under a lock as concurrent connections would otherwise race on the setup.
-	setupMu.Lock()
-	if !util.PathExists(internalUtil.VarPath("users", fmt.Sprintf("%d", creds.Uid))) || !slices.Contains(projectNames, fmt.Sprintf("user-%d", creds.Uid)) {
-		log.Infof("Setting up for uid %d", creds.Uid)
-		err := serverSetupUser(creds.Uid)
-		if err != nil {
-			setupMu.Unlock()
-			log.Errorf("Failed to setup new user: %v", err)
-			return
-		}
+	// Limit the concurrent connections per user.
+	mu.Lock()
+	if connectionsPerUID[creds.Uid] >= maxConnectionsPerUID {
+		mu.Unlock()
+		logger.Warn("Rejecting connection, too many concurrent connections for user")
+		return
 	}
 
-	setupMu.Unlock()
+	connectionsPerUID[creds.Uid] += 1
+	mu.Unlock()
+
+	defer func() {
+		mu.Lock()
+		connectionsPerUID[creds.Uid] -= 1
+		if connectionsPerUID[creds.Uid] == 0 {
+			delete(connectionsPerUID, creds.Uid)
+		}
+
+		mu.Unlock()
+	}()
+
+	// Check if the user was setup.
+	err = serverEnsureUser(creds.Uid, serverUnixPath)
+	if err != nil {
+		log.Errorf("Failed to setup new user: %v", err)
+		return
+	}
 
 	// Connect to the daemon.
 	unixAddr, err := net.ResolveUnixAddr("unix", serverUnixPath)

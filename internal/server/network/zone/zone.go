@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +17,6 @@ import (
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	"github.com/lxc/incus/v7/internal/server/network"
-	"github.com/lxc/incus/v7/internal/server/response"
 	"github.com/lxc/incus/v7/internal/server/state"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/internal/version"
@@ -93,26 +93,21 @@ func (d *zone) networkUsesZone(netConfig map[string]string) bool {
 func (d *zone) usedBy(firstOnly bool) ([]string, error) {
 	usedBy := []string{}
 
-	var networkNames []string
-
 	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		var err error
-
-		// Find networks using the zone.
-		networkNames, err = tx.GetCreatedNetworkNamesByProject(ctx, d.projectName)
-		if err != nil && !response.IsNotFoundError(err) {
-			return fmt.Errorf("Failed loading networks for project %q: %w", d.projectName, err)
+		// Find networks using the zone (networks can use zones from other projects).
+		projectNetworks, err := tx.GetCreatedNetworks(ctx)
+		if err != nil {
+			return fmt.Errorf("Failed to load all networks: %w", err)
 		}
 
-		for _, networkName := range networkNames {
-			_, network, _, err := tx.GetNetworkInAnyState(ctx, d.projectName, networkName)
-			if err != nil {
-				return fmt.Errorf("Failed to get network config for %q: %w", networkName, err)
-			}
+		for netProjectName, networks := range projectNetworks {
+			for _, netInfo := range networks {
+				// Check if the network is using this zone.
+				if !d.networkUsesZone(netInfo.Config) {
+					continue
+				}
 
-			// Check if the network is using this zone.
-			if d.networkUsesZone(network.Config) {
-				u := api.NewURL().Path(version.APIVersion, "networks", networkName)
+				u := api.NewURL().Path(version.APIVersion, "networks", netInfo.Name).Project(netProjectName)
 				usedBy = append(usedBy, u.String())
 				if firstOnly {
 					return nil
@@ -125,6 +120,9 @@ func (d *zone) usedBy(firstOnly bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// Keep the order stable.
+	slices.Sort(usedBy)
 
 	return usedBy, nil
 }
@@ -307,6 +305,55 @@ func (d *zone) validateConfigMap(config map[string]string, rules map[string]func
 	return nil
 }
 
+// peerKeyNames returns the TSIG key names of the peers in the supplied zone config.
+func peerKeyNames(zoneName string, config map[string]string) []string {
+	names := []string{}
+
+	for k, v := range config {
+		fields := strings.Split(k, ".")
+		if len(fields) != 3 || fields[0] != "peers" || fields[2] != "key" || v == "" {
+			continue
+		}
+
+		// Same format as the DNS server uses to look up the secrets.
+		names = append(names, fmt.Sprintf("%s_%s.", zoneName, fields[1]))
+	}
+
+	return names
+}
+
+// validatePeerKeyNames checks that none of the zone's TSIG key names is also used by another zone.
+func validatePeerKeyNames(ctx context.Context, tx *db.ClusterTx, zoneName string, config map[string]string) error {
+	keyNames := peerKeyNames(zoneName, config)
+	if len(keyNames) == 0 {
+		return nil
+	}
+
+	zones, err := dbCluster.GetNetworkZones(ctx, tx.Tx())
+	if err != nil {
+		return fmt.Errorf("Failed loading network zones: %w", err)
+	}
+
+	for _, zone := range zones {
+		if zone.Name == zoneName {
+			continue
+		}
+
+		zoneConfig, err := dbCluster.GetNetworkZoneConfig(ctx, tx.Tx(), zone.ID)
+		if err != nil {
+			return fmt.Errorf("Failed loading network zone config: %w", err)
+		}
+
+		for _, keyName := range peerKeyNames(zone.Name, zoneConfig) {
+			if slices.Contains(keyNames, keyName) {
+				return api.StatusErrorf(http.StatusConflict, "TSIG key name %q is already used by another network zone", keyName)
+			}
+		}
+	}
+
+	return nil
+}
+
 // Update applies the supplied config to the zone.
 func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType) error {
 	err := d.validateConfig(config)
@@ -323,6 +370,12 @@ func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType)
 
 		// Update database.
 		err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Check that the TSIG key names don't conflict with another zone.
+			err := validatePeerKeyNames(ctx, tx, d.info.Name, config.Config)
+			if err != nil {
+				return err
+			}
+
 			dbZone := dbCluster.NetworkZone{
 				ID:          int(d.id),
 				Project:     d.projectName,
@@ -330,7 +383,12 @@ func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType)
 				Description: config.Description,
 			}
 
-			err := dbCluster.UpdateNetworkZone(ctx, tx.Tx(), dbZone.Project, dbZone.Name, dbZone)
+			err = dbCluster.UpdateNetworkZone(ctx, tx.Tx(), dbZone.Project, dbZone.Name, dbZone)
+			if err != nil {
+				return err
+			}
+
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_zones", "network_zone", int64(dbZone.ID), config.Config, nil)
 			if err != nil {
 				return err
 			}
@@ -592,6 +650,11 @@ func (d *zone) Content() (*strings.Builder, error) {
 
 						// Convert leases to usable PTR records.
 						for _, lease := range leases {
+							// Skip leases without a hostname (recorded as "*" by dnsmasq).
+							if lease.Hostname == "" || lease.Hostname == "*" {
+								continue
+							}
+
 							ip := net.ParseIP(lease.Address)
 
 							// Get the record.
@@ -614,6 +677,11 @@ func (d *zone) Content() (*strings.Builder, error) {
 
 					// Convert leases to usable records.
 					for _, lease := range leases {
+						// Skip leases without a hostname (recorded as "*" by dnsmasq).
+						if lease.Hostname == "" || lease.Hostname == "*" {
+							continue
+						}
+
 						ip := net.ParseIP(lease.Address)
 
 						// Get the record.

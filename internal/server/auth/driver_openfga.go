@@ -17,6 +17,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/certificate"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 // FGA represents an OpenFGA authorizer.
@@ -289,7 +290,7 @@ func (f *FGA) userForRequest(details *requestDetails) string {
 
 // CheckPermission returns an error if the user does not have the given Entitlement on the given Object.
 func (f *FGA) CheckPermission(ctx context.Context, r *http.Request, object Object, entitlement Entitlement) error {
-	logCtx := logger.Ctx{"object": object, "entitlement": entitlement, "url": r.URL.String(), "method": r.Method}
+	logCtx := logger.Ctx{"object": object, "entitlement": entitlement, "url": util.RedactURL(r.URL.String()), "method": r.Method}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -325,10 +326,52 @@ func (f *FGA) CheckPermission(ctx context.Context, r *http.Request, object Objec
 	}
 
 	if !resp.GetAllowed() {
+		// Shared networks can be viewed, but only through the project they're shared with.
+		if object.Type() == ObjectTypeNetwork && entitlement == EntitlementCanView {
+			viewer, err := f.canViewSharedNetworks(ctx, objectUser.String(), details)
+			if err != nil {
+				return fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+			}
+
+			if viewer {
+				resp, err = f.client.Check(ctx).Body(client.ClientCheckRequest{
+					User:     ObjectProject(details.ProjectName).String(),
+					Relation: relationSharedWith,
+					Object:   object.String(),
+				}).Execute()
+				if err != nil {
+					return fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+				}
+
+				if resp.GetAllowed() {
+					return nil
+				}
+			}
+		}
+
 		return api.StatusErrorf(http.StatusForbidden, "User does not have entitlement %q on object %q", entitlement, object)
 	}
 
 	return nil
+}
+
+// canViewSharedNetworks returns whether the request can use the networks shared with its project.
+func (f *FGA) canViewSharedNetworks(ctx context.Context, user string, details *requestDetails) (bool, error) {
+	// A request across all projects isn't made through the project a network is shared with.
+	if details.IsAllProjectsRequest {
+		return false, nil
+	}
+
+	resp, err := f.client.Check(ctx).Body(client.ClientCheckRequest{
+		User:     user,
+		Relation: string(EntitlementCanView),
+		Object:   ObjectProject(details.ProjectName).String(),
+	}).Execute()
+	if err != nil {
+		return false, err
+	}
+
+	return resp.GetAllowed(), nil
 }
 
 // GetPermissionChecker returns a function that can be used to check whether a user has the required entitlement on an authorization object.
@@ -339,7 +382,7 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 		}
 	}
 
-	logCtx := logger.Ctx{"object_type": objectType, "entitlement": entitlement, "url": r.URL.String(), "method": r.Method}
+	logCtx := logger.Ctx{"object_type": objectType, "entitlement": entitlement, "url": util.RedactURL(r.URL.String()), "method": r.Method}
 	details, err := f.requestDetails(r)
 	if err != nil {
 		return nil, api.StatusErrorf(http.StatusForbidden, "Failed to extract request details: %v", err)
@@ -359,7 +402,9 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 	logCtx["protocol"] = details.Protocol
 
 	f.logger.Debug("Listing related objects for user", logCtx)
-	resp, err := f.client.ListObjects(ctx).Body(client.ClientListObjectsRequest{
+
+	// The ListObjects API silently caps its results (1000 by default), so use the streamed variant instead.
+	resp, err := f.client.StreamedListObjects(ctx).Body(client.ClientStreamedListObjectsRequest{
 		User:     ObjectUser(username).String(),
 		Relation: string(entitlement),
 		Type:     string(objectType),
@@ -368,10 +413,42 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 		return nil, fmt.Errorf("Failed to OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
 	}
 
-	objects := resp.GetObjects()
+	defer resp.Close()
+
+	objects := map[string]struct{}{}
+	for object := range resp.Objects {
+		objects[object.Object] = struct{}{}
+	}
+
+	// A failed stream also ends the list, so don't treat a partial one as complete.
+	err = <-resp.Errors
+	if err != nil {
+		return nil, fmt.Errorf("Failed to list OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
+	}
+
+	// Shared networks can be viewed, but only through the project they're shared with.
+	if objectType == ObjectTypeNetwork && entitlement == EntitlementCanView {
+		viewer, err := f.canViewSharedNetworks(ctx, ObjectUser(username).String(), details)
+		if err != nil {
+			return nil, fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+		}
+
+		if viewer {
+			sharedNetworks, err := f.listObjects(ctx, ObjectProject(details.ProjectName).String(), relationSharedWith, ObjectTypeNetwork, nil)
+			if err != nil {
+				return nil, fmt.Errorf("Failed to list OpenFGA networks shared with project %q: %w", details.ProjectName, err)
+			}
+
+			for _, network := range sharedNetworks {
+				objects[network] = struct{}{}
+			}
+		}
+	}
 
 	return func(object Object) bool {
-		return slices.Contains(objects, object.String())
+		_, ok := objects[object.String()]
+
+		return ok
 	}, nil
 }
 
@@ -1226,16 +1303,13 @@ func isTupleConflict(err error) bool {
 	return apiErr.ResponseCode() == openfga.ERRORCODE_WRITE_FAILED_DUE_TO_INVALID_INPUT
 }
 
-// sendTuples directly sends the write/deletion tuples to OpenFGA.
-func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, deletions []client.ClientTupleKeyWithoutCondition) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
+// writeTuples sends the write/deletion tuples to OpenFGA in requests of up to maxPerChunk tuples.
+func (f *FGA) writeTuples(ctx context.Context, writes []client.ClientTupleKey, deletions []client.ClientTupleKeyWithoutCondition, maxPerChunk int32) (*client.ClientWriteResponse, error) {
 	opts := client.ClientWriteOptions{
 		Transaction: &client.TransactionOptions{
 			Disable:             true,
 			MaxParallelRequests: 5,
-			MaxPerChunk:         50,
+			MaxPerChunk:         maxPerChunk,
 		},
 	}
 
@@ -1255,8 +1329,46 @@ func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, de
 
 	clientWriteResponse, err := f.client.Write(ctx).Options(opts).Body(body).Execute()
 	if err != nil {
-		return fmt.Errorf("Failed to write to OpenFGA store: %w", err)
+		return nil, fmt.Errorf("Failed to write to OpenFGA store: %w", err)
 	}
+
+	return clientWriteResponse, nil
+}
+
+// sendTuples directly sends the write/deletion tuples to OpenFGA.
+func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, deletions []client.ClientTupleKeyWithoutCondition) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	// Send the tuples in batches.
+	clientWriteResponse, err := f.writeTuples(ctx, writes, deletions, 50)
+	if err != nil {
+		return err
+	}
+
+	// A batch is applied as a whole, so re-send the tuples of the failed ones individually.
+	var failedWrites []client.ClientTupleKey
+	for _, write := range clientWriteResponse.Writes {
+		if write.Error != nil {
+			failedWrites = append(failedWrites, write.TupleKey)
+		}
+	}
+
+	var failedDeletions []client.ClientTupleKeyWithoutCondition
+	for _, deletion := range clientWriteResponse.Deletes {
+		if deletion.Error != nil {
+			failedDeletions = append(failedDeletions, deletion.TupleKey)
+		}
+	}
+
+	if len(failedWrites) > 0 || len(failedDeletions) > 0 {
+		clientWriteResponse, err = f.writeTuples(ctx, failedWrites, failedDeletions, 1)
+		if err != nil {
+			return err
+		}
+	}
+
+	var errs []error
 
 	for _, write := range clientWriteResponse.Writes {
 		if write.Error != nil {
@@ -1265,7 +1377,7 @@ func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, de
 				continue
 			}
 
-			return fmt.Errorf("Failed to write tuple to OpenFGA store (user: %q; relation: %q; object: %q): %w", write.TupleKey.User, write.TupleKey.Relation, write.TupleKey.Object, write.Error)
+			errs = append(errs, fmt.Errorf("Failed to write tuple to OpenFGA store (user: %q; relation: %q; object: %q): %w", write.TupleKey.User, write.TupleKey.Relation, write.TupleKey.Object, write.Error))
 		}
 	}
 
@@ -1276,11 +1388,20 @@ func (f *FGA) sendTuples(ctx context.Context, writes []client.ClientTupleKey, de
 				continue
 			}
 
-			return fmt.Errorf("Failed to delete tuple from OpenFGA store (user: %q; relation: %q; object: %q): %w", deletion.TupleKey.User, deletion.TupleKey.Relation, deletion.TupleKey.Object, deletion.Error)
+			errs = append(errs, fmt.Errorf("Failed to delete tuple from OpenFGA store (user: %q; relation: %q; object: %q): %w", deletion.TupleKey.User, deletion.TupleKey.Relation, deletion.TupleKey.Object, deletion.Error))
 		}
 	}
 
-	return nil
+	if len(errs) == 0 {
+		return nil
+	}
+
+	// Only detail the first failure, a broken connection or model fails every tuple.
+	if len(errs) > 1 {
+		return fmt.Errorf("%w (and %d more failed tuples)", errs[0], len(errs)-1)
+	}
+
+	return errs[0]
 }
 
 func (f *FGA) projectObjects(ctx context.Context, projectName string) ([]string, error) {

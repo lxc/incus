@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/internal/filter"
@@ -23,6 +24,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
+	"github.com/lxc/incus/v7/internal/server/state"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
@@ -399,6 +401,14 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(fmt.Errorf("Invalid profile name: %w", err))
 	}
 
+	// Check project restrictions and limits (before validating the values).
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return project.AllowProfileCreation(tx, p.Name, req)
+	})
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	err = instance.ValidConfig(d.os, req.Config, false, instancetype.Any)
 	if err != nil {
 		return response.BadRequest(err)
@@ -415,16 +425,14 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	// Check project restrictions and limits.
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowProfileCreation(tx, p.Name, req)
-	})
-	if err != nil {
-		return response.SmartError(err)
-	}
-
 	// Update DB entry.
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check in the transaction doing the write, as the project may have changed since.
+		err := project.AllowProfileCreation(tx, p.Name, req)
+		if err != nil {
+			return err
+		}
+
 		devices, err := dbCluster.APIToDevices(req.Devices)
 		if err != nil {
 			return err
@@ -439,6 +447,11 @@ func profilesPost(d *Daemon, r *http.Request) response.Response {
 			Project:     p.Name,
 			Name:        req.Name,
 			Description: req.Description,
+		}
+
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "profiles", "profile", -1, req.Config, devices)
+		if err != nil {
+			return err
 		}
 
 		id, err := dbCluster.CreateProfile(ctx, tx.Tx(), profile)
@@ -658,6 +671,13 @@ func profilePut(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Read the request before loading the profile as the client controls how long that takes.
+	req := api.ProfilePut{}
+	err = json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		return response.BadRequest(err)
+	}
+
 	var profile *api.Profile
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -684,38 +704,30 @@ func profilePut(d *Daemon, r *http.Request) response.Response {
 		return response.PreconditionFailed(err)
 	}
 
-	req := api.ProfilePut{}
-	err = json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
-		return response.BadRequest(err)
-	}
-
 	err = checkAttachedAccess(s, r, request.ProjectParam(r), nil, nil, req.Devices, profile.Devices)
 	if err != nil {
 		return response.SmartError(err)
 	}
 
-	err = doProfileUpdate(r.Context(), s, *p, name, profile, req)
+	// Update the profile, this also refreshes profile to what actually got replaced.
+	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req)
 
-	if err == nil && !isClusterNotification(r) {
-		// Notify all other nodes. If a node is down, it will be ignored.
-		notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
-		if err != nil {
-			return response.SmartError(err)
-		}
+	// The profile is saved even when a local instance failed to update.
+	var instancesErr profileInstancesError
+	if updateErr != nil && !errors.As(updateErr, &instancesErr) {
+		return response.SmartError(updateErr)
+	}
 
-		err = notifier(func(client incus.InstanceServer) error {
-			return client.UseProject(p.Name).UpdateProfile(name, profile.ProfilePut, "")
-		})
-		if err != nil {
-			return response.SmartError(err)
-		}
+	// Notify all other nodes. If a node is down, it will be ignored.
+	err = profileUpdateNotify(r.Context(), s, p.Name, name, profile.ProfilePut, req)
+	if err != nil {
+		return response.SmartError(err)
 	}
 
 	requestor := request.CreateRequestor(r)
 	s.Events.SendLifecycle(p.Name, lifecycle.ProfileUpdated.Event(name, p.Name, requestor, nil))
 
-	return response.SmartError(err)
+	return response.SmartError(updateErr)
 }
 
 // swagger:operation PATCH /1.0/profiles/{name} profiles profile_patch
@@ -774,6 +786,12 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Read the request before loading the profile as the client controls how long that takes.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return response.InternalError(err)
+	}
+
 	var profile *api.Profile
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -798,11 +816,6 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 	err = localUtil.EtagCheck(r, etag)
 	if err != nil {
 		return response.PreconditionFailed(err)
-	}
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return response.InternalError(err)
 	}
 
 	rdr1 := io.NopCloser(bytes.NewBuffer(body))
@@ -855,20 +868,17 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	err = doProfileUpdate(r.Context(), s, *p, name, profile, req)
-	if err != nil {
-		return response.SmartError(err)
+	// Update the profile, this also refreshes profile to what actually got replaced.
+	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req)
+
+	// The profile is saved even when a local instance failed to update.
+	var instancesErr profileInstancesError
+	if updateErr != nil && !errors.As(updateErr, &instancesErr) {
+		return response.SmartError(updateErr)
 	}
 
 	// Notify all other nodes. If a node is down, it will be ignored.
-	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
-	if err != nil {
-		return response.SmartError(err)
-	}
-
-	err = notifier(func(client incus.InstanceServer) error {
-		return client.UseProject(p.Name).UpdateProfile(name, profile.ProfilePut, "")
-	})
+	err = profileUpdateNotify(r.Context(), s, p.Name, name, profile.ProfilePut, req)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -876,7 +886,7 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 	requestor := request.CreateRequestor(r)
 	s.Events.SendLifecycle(p.Name, lifecycle.ProfileUpdated.Event(name, p.Name, requestor, nil))
 
-	return response.EmptySyncResponse
+	return response.SmartError(updateErr)
 }
 
 // swagger:operation POST /1.0/profiles/{name} profiles profile_post
@@ -1064,4 +1074,47 @@ func profileDelete(d *Daemon, r *http.Request) response.Response {
 	s.Events.SendLifecycle(p.Name, lifecycle.ProfileDeleted.Event(name, p.Name, requestor, nil))
 
 	return response.EmptySyncResponse
+}
+
+// profileUpdateNotify has the other cluster members apply a saved profile update to their instances.
+// The update is undone everywhere if a member reports limits it couldn't lower (see profileLimitsError).
+func profileUpdateNotify(ctx context.Context, s *state.State, projectName string, name string, old api.ProfilePut, req api.ProfilePut) error {
+	notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
+	if err != nil {
+		return err
+	}
+
+	var limitsErr error
+	var limitsErrMu sync.Mutex
+
+	err = notifier(func(client incus.InstanceServer) error {
+		err := client.UseProject(projectName).UpdateProfile(name, old, "")
+		if err != nil && api.StatusErrorCheck(err, http.StatusConflict) {
+			limitsErrMu.Lock()
+			limitsErr = err
+			limitsErrMu.Unlock()
+
+			return nil
+		}
+
+		return err
+	})
+	if limitsErr == nil {
+		return err
+	}
+
+	err = profileUpdateRevert(ctx, s, projectName, name, old, req)
+	if err != nil {
+		return fmt.Errorf("Failed to restore profile %q: %w (after: %w)", name, err, limitsErr)
+	}
+
+	// Have the other members put their instances back too.
+	err = notifier(func(client incus.InstanceServer) error {
+		return client.UseProject(projectName).UpdateProfile(name, req, "")
+	})
+	if err != nil {
+		logger.Warn("Failed to restore profile on cluster members", logger.Ctx{"project": projectName, "profile": name, "err": err})
+	}
+
+	return limitsErr
 }

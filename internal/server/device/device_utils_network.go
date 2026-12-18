@@ -826,6 +826,35 @@ func nicParseLimits(config deviceConfig.Device) (*nicLimits, error) {
 	return limits, nil
 }
 
+// Most entries the list options of routed and ipvlan NICs can have in restricted projects.
+const (
+	nicRestrictedMaxAddresses  = 256
+	nicRestrictedMaxRoutes     = 256
+	nicRestrictedMaxHostTables = 16
+)
+
+// nicValidateListLimits caps the entries of comma-delimited options for instances of restricted projects.
+func nicValidateListLimits(instConf instance.ConfigReader, config deviceConfig.Device, limit int, keys ...string) error {
+	if !util.IsTrue(instConf.Project().Config["restricted"]) {
+		return nil
+	}
+
+	for _, key := range keys {
+		count := 0
+		for entry := range strings.SplitSeq(config[key], ",") {
+			if strings.TrimSpace(entry) != "" {
+				count++
+			}
+		}
+
+		if count > limit {
+			return fmt.Errorf("Too many entries in %q (%d, restricted projects are limited to %d)", key, count, limit)
+		}
+	}
+
+	return nil
+}
+
 // nicValidateBurstLimits checks that the burst limits of a device are consistent with its sustained limits.
 func nicValidateBurstLimits(config deviceConfig.Device, burstRate bool) error {
 	limits, err := nicParseLimits(config)
@@ -909,7 +938,8 @@ func nicQdiscQueueCount(instConfig map[string]string) (int, error) {
 		return 0, err
 	}
 
-	return max(int(cpus), 2), nil
+	// Match the queue count of the QEMU driver.
+	return int(min(max(cpus, 2), 256)), nil
 }
 
 // networkSetupQdisc puts a qdisc in place, replacing any existing one at the same location.
@@ -1131,6 +1161,12 @@ func networkValidGatewayV6(value string) error {
 func bgpAddPrefix(d *deviceCommon, n network.Network, config map[string]string) error {
 	// BGP is only valid when tied to a managed network.
 	if config["network"] == "" {
+		return nil
+	}
+
+	// Don't export anything for an isolated OVN network, its external routes aren't validated.
+	ovnNetwork, ok := n.(ovnNet)
+	if ok && ovnNetwork.UplinkName() == "none" {
 		return nil
 	}
 

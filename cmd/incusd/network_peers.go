@@ -182,7 +182,7 @@ func networkPeersGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -235,7 +235,8 @@ func networkPeersGet(d *Daemon, r *http.Request) response.Response {
 		}
 
 		for _, peer := range peers {
-			peer.UsedBy, _ = n.PeerUsedBy(peer.Name)
+			usedBy, _ := n.PeerUsedBy(peer.Name)
+			peer.UsedBy = project.FilterUsedBy(s.Authorizer, r, usedBy)
 
 			if clauses != nil && len(clauses.Clauses) > 0 {
 				match, err := filter.Match(*peer, *clauses)
@@ -364,7 +365,7 @@ func networkPeersPost(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -445,7 +446,7 @@ func networkPeerDelete(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -548,7 +549,7 @@ func networkPeerGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 
@@ -581,7 +582,8 @@ func networkPeerGet(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	peer.UsedBy, _ = n.PeerUsedBy(peer.Name)
+	usedBy, _ := n.PeerUsedBy(peer.Name)
+	peer.UsedBy = project.FilterUsedBy(s.Authorizer, r, usedBy)
 
 	return response.SyncResponseETag(true, peer, peer.Etag())
 }
@@ -707,7 +709,7 @@ func networkPeerPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Check if project allows access to network.
-	if !project.NetworkAllowed(reqProject.Config, networkName, n.IsManaged()) {
+	if !project.NetworkAllowed(reqProject, networkName, n.IsManaged()) {
 		return response.SmartError(api.StatusErrorf(http.StatusNotFound, "Network not found"))
 	}
 

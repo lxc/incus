@@ -6,10 +6,7 @@ package main
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <libgen.h>
 #include <limits.h>
-#include <lxc/lxccontainer.h>
-#include <lxc/version.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -28,103 +25,115 @@ package main
 #include "syscall_numbers.h"
 #include "syscall_wrappers.h"
 
-#define VERSION_AT_LEAST(major, minor, micro)							\
-	((LXC_DEVEL == 1) || (!(major > LXC_VERSION_MAJOR ||					\
-	major == LXC_VERSION_MAJOR && minor > LXC_VERSION_MINOR ||				\
-	major == LXC_VERSION_MAJOR && minor == LXC_VERSION_MINOR && micro > LXC_VERSION_MICRO)))
-
-static int mkdir_p(const char *dir, mode_t mode)
+// Open the parent of path without following symlinks and set name to the last component (modifies path).
+static int open_parent_nofollow(char *path, bool create, char **name)
 {
-	const char *tmp = dir;
-	const char *orig = dir;
+	__do_close int dir_fd = -EBADF;
+	char *component, *next, *saveptr = NULL;
 
-	do {
-		__do_free char *makeme = NULL;
+	dir_fd = open("/", O_PATH | O_DIRECTORY | O_CLOEXEC);
+	if (dir_fd < 0)
+		return -1;
 
-		dir = tmp + strspn(tmp, "/");
-		tmp = dir + strcspn(dir, "/");
-		makeme = strndup(orig, dir - orig);
-		if (*makeme) {
-			if (mkdir(makeme, mode) && errno != EEXIST) {
-				fprintf(stderr, "failed to create directory '%s': %s\n", makeme, strerror(errno));
-				return -1;
-			}
+	component = strtok_r(path, "/", &saveptr);
+	if (!component) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	for (;; component = next) {
+		int fd;
+
+		if (strcmp(component, "..") == 0) {
+			errno = EINVAL;
+			return -1;
 		}
-	} while(tmp != dir);
 
-	return 0;
+		next = strtok_r(NULL, "/", &saveptr);
+		if (!next)
+			break;
+
+		if (create && mkdirat(dir_fd, component, 0755) && errno != EEXIST)
+			return -1;
+
+		fd = openat(dir_fd, component, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (fd < 0)
+			return -1;
+
+		close(dir_fd);
+		dir_fd = fd;
+	}
+
+	*name = component;
+	return move_fd(dir_fd);
 }
 
-static void ensure_dir(char *dest) {
-	struct stat sb;
-	if (stat(dest, &sb) == 0) {
-		if ((sb.st_mode & S_IFMT) == S_IFDIR)
-			return;
-		if (unlink(dest) < 0) {
-			fprintf(stderr, "Failed to remove old %s: %s\n", dest, strerror(errno));
-			_exit(1);
-		}
+// Create the mount point if needed and open it without following symlinks.
+static int open_mount_target(const char *dest, bool is_dir)
+{
+	__do_free char *path = NULL;
+	__do_close int parent_fd = -EBADF, dest_fd = -EBADF;
+	char *name;
+	struct stat st;
+	int ret;
+
+	path = strdup(dest);
+	if (!path)
+		return -1;
+
+	parent_fd = open_parent_nofollow(path, true, &name);
+	if (parent_fd < 0)
+		return -1;
+
+	// Replace whatever can't be used as the mount point.
+	ret = fstatat(parent_fd, name, &st, AT_SYMLINK_NOFOLLOW);
+	if (ret == 0 && (S_ISLNK(st.st_mode) || S_ISDIR(st.st_mode) != is_dir)) {
+		ret = unlinkat(parent_fd, name, S_ISDIR(st.st_mode) ? AT_REMOVEDIR : 0);
+		if (ret)
+			return -1;
 	}
-	if (mkdir(dest, 0755) < 0) {
-		fprintf(stderr, "Failed to mkdir %s: %s\n", dest, strerror(errno));
-		_exit(1);
+
+	if (is_dir)
+		ret = mkdirat(parent_fd, name, 0000);
+	else
+		ret = mknodat(parent_fd, name, S_IFREG | 0000, 0);
+	if (ret && errno != EEXIST)
+		return -1;
+
+	dest_fd = openat(parent_fd, name, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+	if (dest_fd < 0)
+		return -1;
+
+	// The instance may have replaced it in the meantime.
+	ret = fstat(dest_fd, &st);
+	if (ret)
+		return -1;
+
+	if (S_ISLNK(st.st_mode) || S_ISDIR(st.st_mode) != is_dir) {
+		errno = ELOOP;
+		return -1;
 	}
+
+	return move_fd(dest_fd);
 }
 
-static void ensure_file(char *dest)
+// Create the mount point, failing with EEXIST if anything (even a dangling symlink) is at that path.
+static int create_mount_target(const char *dest)
 {
-	__do_close int fd = -EBADF;
-	struct stat sb;
+	__do_free char *path = NULL;
+	__do_close int parent_fd = -EBADF;
+	char *name;
 
-	if (stat(dest, &sb) == 0) {
-		if ((sb.st_mode & S_IFMT) != S_IFDIR)
-			return;
-		if (rmdir(dest) < 0) {
-			fprintf(stderr, "Failed to remove old %s: %s\n", dest, strerror(errno));
-			_exit(1);
-		}
-	}
+	path = strdup(dest);
+	if (!path)
+		return -1;
 
-	fd = creat(dest, 0755);
-	if (fd < 0) {
-		fprintf(stderr, "Failed to mkdir %s: %s\n", dest, strerror(errno));
-		_exit(1);
-	}
-}
+	parent_fd = open_parent_nofollow(path, false, &name);
+	if (parent_fd < 0)
+		return -1;
 
-static void create(int fd_src, char *src, char *dest)
-{
-	__do_free char *dirdup = NULL;
-	char *destdirname;
-	struct stat sb;
-
-	if (src) {
-		if (stat(src, &sb) < 0)
-			die("source %s does not exist", src);
-	} else {
-		if (fstat(fd_src, &sb) < 0)
-			die("source %s does not exist", src);
-	}
-
-	dirdup = strdup(dest);
-	if (!dirdup)
-		_exit(1);
-
-	destdirname = dirname(dirdup);
-
-	if (mkdir_p(destdirname, 0755) < 0) {
-		fprintf(stderr, "failed to create path: %s\n", destdirname);
-		_exit(1);
-	}
-
-	switch (sb.st_mode & S_IFMT) {
-	case S_IFDIR:
-		ensure_dir(dest);
-		return;
-	default:
-		ensure_file(dest);
-		return;
-	}
+	// The descriptor refers to the file created here, whatever happens to its name afterwards.
+	return openat(parent_fd, name, O_RDONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0000);
 }
 
 static int lxc_safe_ulong(const char *numstr, unsigned long *converted)
@@ -152,15 +161,18 @@ static int lxc_safe_ulong(const char *numstr, unsigned long *converted)
 
 static void do_incus_forkmount(int pidfd, int ns_fd)
 {
+	__do_close int src_fd = -EBADF, dest_fd = -EBADF;
 	unsigned long mntflags = 0;
 	int fd_tree = -EBADF;
 	int ret;
-	char *src, *dest, *idmapType, *flags;
+	char *src, *dest, *idmapType, *flags, *exclusive;
+	struct stat sb;
 
 	src = advance_arg(true);
 	dest = advance_arg(true);
 	idmapType = advance_arg(true);
 	flags = advance_arg(true);
+	exclusive = advance_arg(true);
 
 	if (strcmp(idmapType, "idmapped") == 0) {
 		int fd_mntns, fd_userns;
@@ -205,20 +217,33 @@ static void do_incus_forkmount(int pidfd, int ns_fd)
 		_exit(1);
 	}
 
-	create(-EBADF, src, dest);
-
-	if (access(src, F_OK) < 0) {
+	if (stat(src, &sb) < 0) {
 		fprintf(stderr, "Mount source doesn't exist: %s\n", strerror(errno));
 		_exit(1);
 	}
 
-	if (access(dest, F_OK) < 0) {
-		fprintf(stderr, "Mount destination doesn't exist: %s\n", strerror(errno));
+	if (strcmp(exclusive, "1") == 0) {
+		if (S_ISDIR(sb.st_mode)) {
+			fprintf(stderr, "Exclusive mounts are only supported for files\n");
+			_exit(1);
+		}
+
+		dest_fd = create_mount_target(dest);
+		if (dest_fd < 0 && errno == EEXIST) {
+			fprintf(stderr, "Mount destination %s already exists\n", dest);
+			_exit(EEXIST);
+		}
+	} else {
+		dest_fd = open_mount_target(dest, S_ISDIR(sb.st_mode));
+	}
+
+	if (dest_fd < 0) {
+		fprintf(stderr, "Failed to create mount destination %s: %s\n", dest, strerror(errno));
 		_exit(1);
 	}
 
 	if (fd_tree >= 0) {
-		ret = incus_move_mount(fd_tree, "", -EBADF, dest, MOVE_MOUNT_F_EMPTY_PATH);
+		ret = incus_move_mount(fd_tree, "", dest_fd, "", MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH);
 		if (ret) {
 			fprintf(stderr, "Failed to move detached mount to target from %d to %s: %s\n", fd_tree, dest, strerror(errno));
 			_exit(1);
@@ -232,10 +257,15 @@ static void do_incus_forkmount(int pidfd, int ns_fd)
 	if (ret < 0)
 		_exit(1);
 
-	// Here, we always move recursively, because we sometimes allow
-	// recursive mounts. If the mount has no kids then it doesn't matter,
-	// but if it does, we want to move those too.
-	if (mount(src, dest, "none", MS_MOVE | MS_REC, NULL) < 0) {
+	src_fd = open(src, O_PATH | O_CLOEXEC);
+	if (src_fd < 0) {
+		fprintf(stderr, "Failed to open mount source %s: %s\n", src, strerror(errno));
+		_exit(1);
+	}
+
+	// This moves the mount along with any submounts (recursive mounts).
+	ret = incus_move_mount(src_fd, "", dest_fd, "", MOVE_MOUNT_F_EMPTY_PATH | MOVE_MOUNT_T_EMPTY_PATH);
+	if (ret) {
 		fprintf(stderr, "Failed mounting %s onto %s: %s\n", src, dest, strerror(errno));
 		_exit(1);
 	}
@@ -317,57 +347,6 @@ static int mnt_attributes_new(unsigned int old_flags, unsigned int *new_flags)
 	return old_flags;
 }
 
-static int make_final_open(struct stat *st_src, const char *dest)
-{
-	int ret;
-	int flags = O_CLOEXEC | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC;
-	struct stat st_dest;
-
-	ret = stat(dest, &st_dest);
-	if (ret == 0) {
-		if ((st_dest.st_mode & S_IFMT) == (st_src->st_mode & S_IFMT))
-			goto out_open;
-
-		ret = remove(dest);
-		if (ret)
-			return -1;
-	}
-
-	if ((st_src->st_mode & S_IFMT) == S_IFDIR)
-		ret = mkdir(dest, 0000);
-	else
-		ret = mknod(dest, S_IFREG | 0000, 0);
-	if (ret)
-		return -1;
-
-out_open:
-	return open(dest, flags | O_PATH);
-}
-
-static int make_dest_open(int fd_src, const char *dest)
-{
-	__do_free char *dirdup = NULL;
-	int ret;
-	char *destdirname;
-	struct stat st_src;
-
-	ret = fstat(fd_src, &st_src);
-	if (ret)
-		return -1;
-
-	dirdup = strdup(dest);
-	if (!dirdup)
-		return -1;
-
-	destdirname = dirname(dirdup);
-
-	ret = mkdir_p(destdirname, 0755);
-	if (ret)
-		return -1;
-
-	return make_final_open(&st_src, dest);
-}
-
 // enter_locked_mntns joins a copy of the host mount table made under the container's user namespace,
 // where every mount's read-only flag is locked, so a clone taken here stays locked in the container.
 static int enter_locked_mntns(int ns_fd)
@@ -414,6 +393,7 @@ static void do_move_forkmount(int pidfd, int ns_fd)
 	unsigned int old_mntflags = 0, new_mntflags = 0;
 	unsigned int open_tree_flags = OPEN_TREE_CLOEXEC | OPEN_TREE_CLONE;
 	unsigned int setattr_flags = AT_EMPTY_PATH;
+	struct stat st_src;
 
 	fstype = advance_arg(true);
 	src = advance_arg(true);
@@ -480,7 +460,11 @@ static void do_move_forkmount(int pidfd, int ns_fd)
 	if (!change_namespaces(pidfd, ns_fd, CLONE_NEWNS))
 		die("Failed setns to container mount namespace");
 
-	dest_fd = make_dest_open(mnt_fd, dest);
+	ret = fstat(mnt_fd, &st_src);
+	if (ret)
+		die("Failed to stat mount source");
+
+	dest_fd = open_mount_target(dest, S_ISDIR(st_src.st_mode));
 	if (dest_fd < 0)
 		die("Failed to create destination mount point");
 
@@ -494,8 +478,11 @@ static void do_move_forkmount(int pidfd, int ns_fd)
 
 static void do_incus_forkumount(int pidfd, int ns_fd)
 {
+	__do_close int parent_fd = -EBADF;
 	int ret;
-	char *path = NULL;
+	char *name = NULL, *path = NULL;
+
+	attach_userns_fd(ns_fd);
 
 	if (!change_namespaces(pidfd, ns_fd, CLONE_NEWNS)) {
 		fprintf(stderr, "Failed to setns to container mount namespace: %s\n", strerror(errno));
@@ -504,7 +491,24 @@ static void do_incus_forkumount(int pidfd, int ns_fd)
 
 	path = advance_arg(true);
 
-	ret = umount2(path, MNT_DETACH);
+	parent_fd = open_parent_nofollow(path, false, &name);
+	if (parent_fd < 0) {
+		// - ENOENT: The user must have unmounted and removed the path.
+		// - ENOTDIR: The user must have replaced part of the path.
+		if (errno == ENOENT || errno == ENOTDIR)
+			_exit(0);
+
+		fprintf(stderr, "Error opening the parent directory of the mount: %s\n", strerror(errno));
+		_exit(1);
+	}
+
+	ret = fchdir(parent_fd);
+	if (ret < 0) {
+		fprintf(stderr, "Error entering the parent directory of the mount: %s\n", strerror(errno));
+		_exit(1);
+	}
+
+	ret = umount2(name, MNT_DETACH | UMOUNT_NOFOLLOW);
 	if (ret < 0) {
 		// - ENOENT: The user must have unmounted and removed the path.
 		// - EINVAL: The user must have unmounted. Other explanations
@@ -512,93 +516,11 @@ static void do_incus_forkumount(int pidfd, int ns_fd)
 		if (errno == ENOENT || errno == EINVAL)
 			_exit(0);
 
-		fprintf(stderr, "Error unmounting %s: %s\n", path, strerror(errno));
+		fprintf(stderr, "Error unmounting %s: %s\n", name, strerror(errno));
 		_exit(1);
 	}
 
 	_exit(0);
-}
-
-static void do_lxc_forkmount(void)
-{
-#if VERSION_AT_LEAST(3, 1, 0)
-	int ret;
-	char *config, *flags, *fstype, *lxcpath, *name, *source, *target;
-	struct lxc_container *c;
-	struct lxc_mount mnt = {0};
-	unsigned long mntflags = 0;
-
-	name = advance_arg(true);
-	lxcpath = advance_arg(true);
-	config = advance_arg(true);
-	source = advance_arg(true);
-	target = advance_arg(true);
-	fstype = advance_arg(true);
-	flags = advance_arg(true);
-
-	c = lxc_container_new(name, lxcpath);
-	if (!c)
-		_exit(1);
-
-	c->clear_config(c);
-
-	if (!c->load_config(c, config)) {
-		lxc_container_put(c);
-		_exit(1);
-	}
-
-	ret = lxc_safe_ulong(flags, &mntflags);
-	if (ret < 0) {
-		lxc_container_put(c);
-		_exit(1);
-	}
-
-	ret = c->mount(c, source, target, fstype, mntflags, NULL, &mnt);
-	lxc_container_put(c);
-	if (ret < 0)
-		_exit(1);
-
-	_exit(0);
-#else
-	fprintf(stderr, "error: Called lxc_forkmount when missing LXC support\n");
-	_exit(1);
-#endif
-}
-
-static void do_lxc_forkumount(void)
-{
-#if VERSION_AT_LEAST(3, 1, 0)
-	int ret;
-	char *config, *lxcpath, *name, *target;
-	struct lxc_container *c;
-	struct lxc_mount mnt = {0};
-
-	name = advance_arg(true);
-	lxcpath = advance_arg(true);
-	config = advance_arg(true);
-	target = advance_arg(true);
-
-	c = lxc_container_new(name, lxcpath);
-	if (!c)
-		_exit(1);
-
-	c->clear_config(c);
-
-	if (!c->load_config(c, config)) {
-		lxc_container_put(c);
-		_exit(1);
-	}
-
-	ret = c->umount(c, target, MNT_DETACH, &mnt);
-	lxc_container_put(c);
-	if (ret < 0)
-		_exit(1);
-
-	_exit(0);
-#else
-	fprintf(stderr, "error: Called lxc_forkumount when missing LXC support\n");
-	_exit(1);
-#endif
 }
 
 void forkmount(void)
@@ -638,8 +560,6 @@ void forkmount(void)
 			_exit(EXIT_FAILURE);
 
 		do_incus_forkmount(pidfd, ns_fd);
-	} else if (strcmp(command, "lxc-mount") == 0) {
-		do_lxc_forkmount();
 	} else if (strcmp(command, "move-mount") == 0) {
 		// Get the pid
 		cur = advance_arg(false);
@@ -672,8 +592,6 @@ void forkmount(void)
 			_exit(EXIT_FAILURE);
 
 		do_incus_forkumount(pidfd, ns_fd);
-	} else if (strcmp(command, "lxc-umount") == 0) {
-		do_lxc_forkumount();
 	}
 }
 */
@@ -706,25 +624,13 @@ func (c *cmdForkmount) command() *cobra.Command {
 	cmd.Hidden = true
 
 	// mount
-	cmdLXCMount := &cobra.Command{}
-	cmdLXCMount.Use = "lxc-mount <name> <lxcpath> <configpath> <source> <destination> <fstype> <flags>"
-	cmdLXCMount.Args = cobra.ExactArgs(7)
-	cmdLXCMount.RunE = c.run
-	cmd.AddCommand(cmdLXCMount)
-
 	cmdGoMount := &cobra.Command{}
-	cmdGoMount.Use = "go-mount <PID> <PidFd> <source> <destination> <idmapType> <flags>"
-	cmdGoMount.Args = cobra.ExactArgs(6)
+	cmdGoMount.Use = "go-mount <PID> <PidFd> <source> <destination> <idmapType> <flags> <exclusive>"
+	cmdGoMount.Args = cobra.ExactArgs(7)
 	cmdGoMount.RunE = c.run
 	cmd.AddCommand(cmdGoMount)
 
 	// umount
-	cmdLXCUmount := &cobra.Command{}
-	cmdLXCUmount.Use = "lxc-umount <name> <lxcpath> <configpath> <path>"
-	cmdLXCUmount.Args = cobra.ExactArgs(4)
-	cmdLXCUmount.RunE = c.run
-	cmd.AddCommand(cmdLXCUmount)
-
 	cmdGoUmount := &cobra.Command{}
 	cmdGoUmount.Use = "go-umount <PID> <PidFd> <path>"
 	cmdGoUmount.Args = cobra.ExactArgs(3)

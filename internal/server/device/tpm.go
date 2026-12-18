@@ -36,10 +36,25 @@ import (
 	"github.com/lxc/incus/v7/shared/validate"
 )
 
+// tpmStateMaxEntries is the most files a TPM state directory may hold for its state to be reported.
+const tpmStateMaxEntries = 64
+
+// tpmStateMaxKeys is the most endorsement keys reported for a TPM device.
+const tpmStateMaxKeys = 8
+
+// tpmStateMaxKeySize is the largest endorsement key reported, in bits.
+const tpmStateMaxKeySize = 4096
+
 // tpmStateFile accepts swtpm state files, skipping its lock and temporary files.
 func tpmStateFile(name string) bool {
 	return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "TMP")
 }
+
+// Limits on the state loaded into the run path (usually a tmpfs), well above what swtpm writes.
+const (
+	tpmStateMaxFiles = 64
+	tpmStateMaxSize  = 4 * 1024 * 1024
+)
 
 type tpm struct {
 	deviceCommon
@@ -117,16 +132,25 @@ func TPMState(instPath string, name string) (*api.InstanceStateTPM, error) {
 		return nil, fmt.Errorf("Failed to open TPM state directory %q: %w", stateDir, err)
 	}
 
-	entries, err := dir.ReadDir(-1)
+	// The directory may come from an image or a backup, so bound what gets read from it.
+	entries, err := dir.ReadDir(tpmStateMaxEntries + 1)
 	_ = dir.Close()
-	if err != nil {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("Failed to read TPM state directory %q: %w", stateDir, err)
+	}
+
+	if len(entries) > tpmStateMaxEntries {
+		return nil, fmt.Errorf("Too many files in TPM state directory %q", stateDir)
 	}
 
 	// The endorsement key certificates are written by swtpm_setup during provisioning.
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), "ek-") || !strings.HasSuffix(entry.Name(), ".crt") {
 			continue
+		}
+
+		if len(state.EndorsementKeys) >= tpmStateMaxKeys {
+			return nil, fmt.Errorf("Too many endorsement key certificates in TPM state directory %q", stateDir)
 		}
 
 		// Refuse symlinks and special files, and bound the read to a sane certificate size.
@@ -169,6 +193,10 @@ func TPMState(instPath string, name string) (*api.InstanceStateTPM, error) {
 			continue
 		}
 
+		if key.Size > tpmStateMaxKeySize {
+			return nil, fmt.Errorf("Unexpected %d-bit key in %q", key.Size, entry.Name())
+		}
+
 		pub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 		if err != nil {
 			return nil, fmt.Errorf("Failed to encode public key from %q: %w", entry.Name(), err)
@@ -190,6 +218,11 @@ func TPMState(instPath string, name string) (*api.InstanceStateTPM, error) {
 // runPath returns the local TPM state directory used while a VM runs.
 func (d *tpm) runPath() string {
 	return filepath.Join(d.inst.RunPath(), fmt.Sprintf("tpm.%s", d.name))
+}
+
+// pidPath returns the swtpm PID file, prefixed so it can't share its name with another device's file.
+func (d *tpm) pidPath() string {
+	return filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("swtpm-%s.pid", linux.PathNameEncode(d.name)))
 }
 
 // validateConfig checks the supplied config for correctness.
@@ -214,7 +247,12 @@ func (d *tpm) validateConfig(instConf instance.ConfigReader, partialValidation b
 				return err
 			}
 
-			return validateInstancePath(value)
+			err = validateInstancePath(value)
+			if err != nil {
+				return err
+			}
+
+			return unixValidDestPath(value)
 		}
 
 		// gendoc:generate(entity=devices, group=tpm, key=pathrm)
@@ -230,7 +268,12 @@ func (d *tpm) validateConfig(instConf instance.ConfigReader, partialValidation b
 				return err
 			}
 
-			return validateInstancePath(value)
+			err = validateInstancePath(value)
+			if err != nil {
+				return err
+			}
+
+			return unixValidDestPath(value)
 		}
 	} else {
 		rules["path"] = validate.Optional(validate.IsNotEmpty)
@@ -390,7 +433,7 @@ func (d *tpm) startContainer() (*deviceConfig.RunConfig, error) {
 	// Stop the TPM emulator if anything goes wrong.
 	reverter.Add(func() { _ = proc.Stop() })
 
-	pidPath := filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("%s.pid", linux.PathNameEncode(d.name)))
+	pidPath := d.pidPath()
 
 	err = proc.Save(pidPath)
 	if err != nil {
@@ -457,12 +500,13 @@ func (d *tpm) startContainer() (*deviceConfig.RunConfig, error) {
 
 	runConf := deviceConfig.RunConfig{}
 
-	err = unixDeviceSetupCharNum(d.state, d.inst.DevicesPath(), "unix", d.name, d.config, major, minor, d.config["path"], false, &runConf)
+	// The paths are inside the instance, so don't take the mode from the same path on the host.
+	err = unixDeviceSetupCharNum(d.state, d.inst.DevicesPath(), "unix", d.name, d.config, major, minor, d.config["path"], true, &runConf)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to setup unix device: %w", err)
 	}
 
-	err = unixDeviceSetupCharNum(d.state, d.inst.DevicesPath(), "unix", d.name, d.config, majorRM, minorRM, d.config["pathrm"], false, &runConf)
+	err = unixDeviceSetupCharNum(d.state, d.inst.DevicesPath(), "unix", d.name, d.config, majorRM, minorRM, d.config["pathrm"], true, &runConf)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to setup unix device: %w", err)
 	}
@@ -529,7 +573,7 @@ func (d *tpm) startVM() (*deviceConfig.RunConfig, error) {
 
 	reverter.Add(func() { _ = os.RemoveAll(runPath) })
 
-	err = mirror.Seed(tpmDevPath, runPath, tpmStateFile)
+	err = mirror.Seed(tpmDevPath, runPath, tpmStateFile, tpmStateMaxFiles, tpmStateMaxSize)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to load TPM state for device %q: %w", d.name, err)
 	}
@@ -576,7 +620,7 @@ func (d *tpm) startVM() (*deviceConfig.RunConfig, error) {
 
 	reverter.Add(func() { _ = proc.Stop() })
 
-	pidPath := filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("%s.pid", linux.PathNameEncode(d.name)))
+	pidPath := d.pidPath()
 
 	err = proc.Save(pidPath)
 	if err != nil {
@@ -649,7 +693,7 @@ func (d *tpm) checkStatePath(create bool) error {
 
 // Stop terminates the TPM emulator.
 func (d *tpm) Stop() (*deviceConfig.RunConfig, error) {
-	pidPath := filepath.Join(d.inst.DevicesPath(), fmt.Sprintf("%s.pid", linux.PathNameEncode(d.name)))
+	pidPath := d.pidPath()
 	runConf := deviceConfig.RunConfig{}
 
 	defer logger.WarnOnError(func() error { return os.Remove(pidPath) }, "Failed to remove PID file")

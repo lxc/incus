@@ -215,6 +215,40 @@ func TestCheckLimits_AboveInstances(t *testing.T) {
 	assert.EqualError(t, err, `Reached maximum number of instances in project "p1"`)
 }
 
+// If an instance got recorded with something the project's restrictions forbid, the post-insert check fails.
+func TestCheckLimits_Restricted(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted": "true"})
+	require.NoError(t, err)
+
+	instanceID, err := cluster.CreateInstance(ctx, tx.Tx(), cluster.Instance{
+		Project:      "p1",
+		Name:         "c1",
+		Type:         instancetype.Container,
+		Architecture: 1,
+		Node:         "none",
+	})
+	require.NoError(t, err)
+
+	err = cluster.CreateInstanceConfig(ctx, tx.Tx(), instanceID, map[string]string{"limits.cpu": "1"})
+	require.NoError(t, err)
+
+	err = project.CheckLimits(tx, "p1")
+	assert.NoError(t, err)
+
+	err = cluster.CreateInstanceConfig(ctx, tx.Tx(), instanceID, map[string]string{"security.privileged": "true"})
+	require.NoError(t, err)
+
+	err = project.CheckLimits(tx, "p1")
+	assert.ErrorContains(t, err, `Privileged containers are forbidden`)
+}
+
 // A profile with a forbidden low-level key can't be created in a restricted project.
 func TestAllowProfileCreation_Restricted(t *testing.T) {
 	tx, cleanup := db.NewTestClusterTx(t)
@@ -238,6 +272,33 @@ func TestAllowProfileCreation_Restricted(t *testing.T) {
 	assert.ErrorContains(t, err, `Use of low-level config "raw.lxc" on profile "evil"`)
 
 	req.Config = map[string]string{"limits.cpu": "1"}
+	err = project.AllowProfileCreation(tx, "p1", req)
+	assert.NoError(t, err)
+}
+
+// The VRF of a routed NIC has to be listed in restricted.networks.access.
+func TestAllowProfileCreation_RestrictedNetworksAccessVRF(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted": "true", "restricted.devices.nic": "allow", "restricted.networks.access": "vrf0"})
+	require.NoError(t, err)
+
+	req := api.ProfilesPost{
+		Name: "routed",
+		ProfilePut: api.ProfilePut{
+			Devices: map[string]map[string]string{"eth0": {"type": "nic", "nictype": "routed", "vrf": "br1"}},
+		},
+	}
+
+	err = project.AllowProfileCreation(tx, "p1", req)
+	assert.ErrorContains(t, err, "VRF not allowed in project")
+
+	req.Devices["eth0"]["vrf"] = "vrf0"
 	err = project.AllowProfileCreation(tx, "p1", req)
 	assert.NoError(t, err)
 }
@@ -403,4 +464,128 @@ func TestCheckClusterTargetRestriction_RestrictedFalse(t *testing.T) {
 
 	err = project.CheckClusterTargetRestriction(authorizer, req, p, "n1")
 	assert.NoError(t, err)
+}
+
+// In a restricted project, unsafe volatile.* keys must match the recorded config of the instance.
+func TestAllowInstanceUpdate_RestrictedVolatile(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted": "true"})
+	require.NoError(t, err)
+
+	id, err = cluster.CreateInstance(ctx, tx.Tx(), cluster.Instance{
+		Project:      "p1",
+		Name:         "c1",
+		Type:         instancetype.Container,
+		Architecture: 1,
+		Node:         "none",
+	})
+	require.NoError(t, err)
+
+	err = cluster.CreateInstanceConfig(ctx, tx.Tx(), id, map[string]string{"volatile.idmap.base": "1131072"})
+	require.NoError(t, err)
+
+	req := api.InstancePut{Config: map[string]string{"volatile.idmap.base": "1131072"}}
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", int(id), req)
+	assert.NoError(t, err)
+
+	req.Config["volatile.idmap.base"] = "1065536"
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", int(id), req)
+	assert.EqualError(t, err, `Changing "volatile.idmap.base" on container "c1" in project "p1" is forbidden`)
+
+	req.Config = map[string]string{"volatile.idmap.next": "[]"}
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", int(id), req)
+	assert.EqualError(t, err, `Setting "volatile.idmap.next" on container "c1" in project "p1" is forbidden`)
+}
+
+// If another instance got the name of the one being updated, the check fails.
+func TestAllowInstanceUpdate_NameReused(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	err = cluster.CreateProjectConfig(ctx, tx.Tx(), id, map[string]string{"restricted": "true"})
+	require.NoError(t, err)
+
+	ids := map[string]int{}
+	for name, instType := range map[string]instancetype.Type{"c1": instancetype.Container, "v1": instancetype.VM} {
+		instID, err := cluster.CreateInstance(ctx, tx.Tx(), cluster.Instance{
+			Project:      "p1",
+			Name:         name,
+			Type:         instType,
+			Architecture: 1,
+			Node:         "none",
+		})
+		require.NoError(t, err)
+		ids[name] = int(instID)
+	}
+
+	req := api.InstancePut{Config: map[string]string{"raw.lxc": "lxc.uts.name = x"}}
+
+	// The container is held to the container rules.
+	err = project.AllowInstanceUpdate(tx, "p1", "c1", ids["c1"], req)
+	assert.ErrorContains(t, err, "forbidden")
+
+	// Its update isn't checked against a virtual machine found under the name.
+	err = project.AllowInstanceUpdate(tx, "p1", "v1", ids["c1"], req)
+	assert.True(t, api.StatusErrorCheck(err, http.StatusConflict))
+}
+
+// The space budget takes both the project-wide and the pool-specific disk limits into account.
+func TestGetSpaceBudget_PoolLimits(t *testing.T) {
+	tx, cleanup := db.NewTestClusterTx(t)
+	defer cleanup()
+
+	remoteDriverNames := db.StorageRemoteDriverNames
+	db.StorageRemoteDriverNames = func() []string { return nil }
+	defer func() { db.StorageRemoteDriverNames = remoteDriverNames }()
+
+	ctx := context.Background()
+	id, err := cluster.CreateProject(ctx, tx.Tx(), cluster.Project{Name: "p1"})
+	require.NoError(t, err)
+
+	poolID, err := tx.CreateStoragePool(ctx, "fast", "", "dir", nil)
+	require.NoError(t, err)
+
+	_, err = tx.CreateStoragePool(ctx, "slow", "", "dir", nil)
+	require.NoError(t, err)
+
+	_, err = tx.CreateStoragePoolVolume(ctx, "p1", "v1", "", db.StoragePoolVolumeTypeCustom, poolID, map[string]string{"size": "5B"}, db.StoragePoolVolumeContentTypeFS, time.Now())
+	require.NoError(t, err)
+
+	// Get the budget without a pool and for each of the two pools.
+	budgets := func(config map[string]string) []int64 {
+		err := cluster.UpdateConfig(ctx, tx.Tx(), "projects", "project", int(id), config)
+		require.NoError(t, err)
+
+		result := []int64{}
+		for _, poolName := range []string{"", "fast", "slow"} {
+			budget, err := project.GetSpaceBudget(tx, "p1", poolName)
+			require.NoError(t, err)
+
+			result = append(result, budget)
+		}
+
+		return result
+	}
+
+	assert.Equal(t, []int64{-1, -1, -1}, budgets(map[string]string{"limits.instances": "5"}))
+	assert.Equal(t, []int64{25, 25, 25}, budgets(map[string]string{"limits.disk": "30B"}))
+	assert.Equal(t, []int64{-1, 15, -1}, budgets(map[string]string{"limits.disk.pool.fast": "20B"}))
+	assert.Equal(t, []int64{50, 15, 50}, budgets(map[string]string{"limits.disk.pool.fast": "20B", "limits.disk.pool.slow": "50B"}))
+	assert.Equal(t, []int64{25, 15, 25}, budgets(map[string]string{"limits.disk": "30B", "limits.disk.pool.fast": "20B", "limits.disk.pool.slow": "50B"}))
+	assert.Equal(t, []int64{15, 15, 0}, budgets(map[string]string{"limits.disk.pool.fast": "20B", "limits.disk.pool.slow": "0"}))
+	assert.Equal(t, []int64{15, 15, 0}, budgets(map[string]string{"limits.disk.pool.fast": "20B", "restricted": "true", "restricted.storage-pools.access": "fast"}))
+
+	// A pool that doesn't exist has no budget.
+	_, err = project.GetSpaceBudget(tx, "p1", "missing")
+	assert.True(t, api.StatusErrorCheck(err, http.StatusNotFound))
 }

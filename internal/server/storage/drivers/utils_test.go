@@ -1,9 +1,14 @@
 package drivers
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 )
 
 // Test GetVolumeMountPath.
@@ -34,4 +39,24 @@ func TestGetVolumeMountPath(t *testing.T) {
 	path = GetVolumeMountPath(poolName, VolumeTypeVM, "testvol")
 	expected = GetPoolMountPath(poolName) + "/virtual-machines/testvol"
 	assert.Equal(t, expected, path)
+}
+
+// Test BlockDiskSizeBytes on a raw file, by path and through a file descriptor that was opened for it.
+func TestBlockDiskSizeBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), genericVolumeDiskFile)
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	require.NoError(t, os.Truncate(path, 1024*1024))
+
+	size, err := BlockDiskSizeBytes(path)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1024*1024), size)
+
+	f, err := os.OpenFile(path, unix.O_PATH|unix.O_CLOEXEC, 0)
+	require.NoError(t, err)
+
+	defer func() { _ = f.Close() }()
+
+	size, err = BlockDiskSizeBytes(fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd()))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1024*1024), size)
 }

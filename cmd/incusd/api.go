@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -167,7 +168,7 @@ func restServer(d *Daemon) *http.Server {
 	}
 
 	notFoundHandler := func(w http.ResponseWriter, r *http.Request) {
-		logger.Info("Sending top level 404", logger.Ctx{"url": r.URL, "method": r.Method, "remote": r.RemoteAddr})
+		logger.Info("Sending top level 404", logger.Ctx{"url": util.RedactURL(r.URL.String()), "method": r.Method, "remote": r.RemoteAddr})
 		w.Header().Set("Content-Type", "application/json")
 		_ = response.NotFound(nil).Render(w)
 	}
@@ -224,7 +225,7 @@ func metricsServer(d *Daemon) *http.Server {
 	d.createCmd(router, "1.0", metricsCmd)
 
 	notFoundHandler := func(w http.ResponseWriter, r *http.Request) {
-		logger.Info("Sending top level 404", logger.Ctx{"url": r.URL, "method": r.Method, "remote": r.RemoteAddr})
+		logger.Info("Sending top level 404", logger.Ctx{"url": util.RedactURL(r.URL.String()), "method": r.Method, "remote": r.RemoteAddr})
 		w.Header().Set("Content-Type", "application/json")
 		_ = response.NotFound(nil).Render(w)
 	}
@@ -473,6 +474,25 @@ func isClusterNotification(r *http.Request) bool {
 
 func isClusterInternal(r *http.Request) bool {
 	return r.Header.Get("User-Agent") == clusterRequest.UserAgentClient
+}
+
+func isClusterJoiner(r *http.Request) bool {
+	return r.Header.Get("User-Agent") == clusterRequest.UserAgentJoiner
+}
+
+// isCrossSiteRequest uses the browser's Fetch metadata to detect requests coming from another site.
+func isCrossSiteRequest(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if slices.Contains([]string{"cross-site", "same-site"}, site) {
+		return true
+	}
+
+	if slices.Contains([]string{http.MethodGet, http.MethodHead, http.MethodOptions}, r.Method) {
+		return false
+	}
+
+	// A browser only gets to change things from the server's own pages.
+	return site != "" && site != "same-origin"
 }
 
 type uiHTTPDir struct {

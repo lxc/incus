@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -269,6 +270,63 @@ func TestStalePID(t *testing.T) {
 	}
 
 	_, err = victim.Wait(context.Background())
+	if err == nil {
+		t.Fatal("Expected process to have been killed")
+	}
+}
+
+func TestNewProcessFromPID(t *testing.T) {
+	if bootID() == "" {
+		t.Skip("Process identity verification requires /proc")
+	}
+
+	// Start a process outside of this package.
+	cmd := exec.Command("sleep", "30")
+	err := cmd.Start()
+	if err != nil {
+		t.Fatal("Failed to start process: ", err)
+	}
+
+	defer func() { _ = cmd.Process.Kill() }()
+
+	pidPath := "testscript/frompid.yaml"
+	defer func() { _ = os.Remove(pidPath) }()
+
+	signal := func(record *Process) error {
+		err := record.Save(pidPath)
+		if err != nil {
+			t.Fatal("Failed to save process: ", err)
+		}
+
+		p, err := ImportProcess(pidPath)
+		if err != nil {
+			t.Fatal("Failed to import process: ", err)
+		}
+
+		return p.Signal(9)
+	}
+
+	// The record must hold the identity of the process and not just its PID.
+	record := NewProcessFromPID(cmd.Path, cmd.Args[1:], cmd.Process.Pid)
+	if record.StartTime == 0 || record.BootID == "" {
+		t.Fatal("Process identity wasn't recorded")
+	}
+
+	// A record of an earlier process with the same PID must not reach the process.
+	record.StartTime--
+	err = signal(record)
+	if err != ErrNotRunning {
+		t.Fatalf("Expected ErrNotRunning for mismatched identity, got %v", err)
+	}
+
+	// The record of the process itself must.
+	record.StartTime++
+	err = signal(record)
+	if err != nil {
+		t.Fatal("Failed to signal process through imported record: ", err)
+	}
+
+	err = cmd.Wait()
 	if err == nil {
 		t.Fatal("Expected process to have been killed")
 	}

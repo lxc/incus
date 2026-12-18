@@ -45,7 +45,10 @@ type ovnNet interface {
 	network.Network
 
 	UplinkName() string
-	InstanceDevicePortValidateExternalRoutes(deviceInstance instance.Instance, deviceName string, externalRoutes []*net.IPNet) error
+	InstanceDevicePortValidateExternalAddress(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalAddress net.IP) error
+	InstanceDevicePortValidateACLDefaults(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, devConfig deviceConfig.Device) error
+	InstanceDevicePortValidateExternalRoutes(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalRoutes []*net.IPNet) error
+	InstanceDevicePortValidateAddresses(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error
 	InstanceDevicePortAdd(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error
 	InstanceDevicePortStart(opts *network.OVNInstanceNICSetupOpts, securityACLsRemove []string) (ovn.OVNSwitchPort, []net.IP, error)
 	InstanceDevicePortStop(ovsExternalOVNPort ovn.OVNSwitchPort, opts *network.OVNInstanceNICStopOpts) error
@@ -234,7 +237,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 		"security.acls",
 
 		// gendoc:generate(entity=devices, group=nic_ovn, key=security.acls.default.ingress.action)
-		//
+		// This can't differ from the network's default action when the network has ACLs of its own.
 		// ---
 		//  type: string
 		//  default: reject
@@ -243,7 +246,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 		"security.acls.default.ingress.action",
 
 		// gendoc:generate(entity=devices, group=nic_ovn, key=security.acls.default.egress.action)
-		//
+		// This can't differ from the network's default action when the network has ACLs of its own.
 		// ---
 		//  type: string
 		//  default: reject
@@ -416,7 +419,7 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 	}
 
 	// The NIC's network may be a non-default project, so lookup project and get network's project name.
-	networkProjectName, _, err := project.NetworkProjectForName(d.state.DB.Cluster, instConf.Project().Name, d.config["network"])
+	networkProjectName, instProject, err := project.NetworkProjectForName(d.state.DB.Cluster, instConf.Project().Name, d.config["network"])
 	if err != nil {
 		return fmt.Errorf("Failed loading network project name: %w", err)
 	}
@@ -550,6 +553,12 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 		if err != nil {
 			return err
 		}
+
+		// Check the addresses aren't held by another NIC's port (its dynamic ones aren't in the NIC config).
+		err = d.network.InstanceDevicePortValidateAddresses(d.inst.LocalConfig()["volatile.uuid"], d.name, nicNormalizedAddressConfig(d.config))
+		if err != nil {
+			return err
+		}
 	}
 
 	rules := nicValidationRules(requiredFields, optionalFields, instConf)
@@ -588,6 +597,12 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 
 	// Validate the external address against the list of network forwards.
 	isNetworkForward := func(value string) error {
+		// Check the project restrictions first so as not to reveal the forwards of another project.
+		err := d.network.InstanceDevicePortValidateExternalAddress(instConf.Project(), d.inst, d.name, net.ParseIP(value))
+		if err != nil {
+			return err
+		}
+
 		return d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 			netID, _, _, err := tx.GetNetworkInAnyState(ctx, networkProjectName, d.config["network"])
 			if err != nil {
@@ -626,15 +641,42 @@ func (d *nicOVN) validateConfig(instConf instance.ConfigReader, partialValidatio
 	}
 
 	if len(externalRoutes) > 0 {
-		err = d.network.InstanceDevicePortValidateExternalRoutes(d.inst, d.name, externalRoutes)
+		err = d.network.InstanceDevicePortValidateExternalRoutes(instConf.Project(), d.inst, d.name, externalRoutes)
 		if err != nil {
 			return err
 		}
 	}
 
-	// Check Security ACLs exist.
+	// Routes not validated against an uplink are reserved to projects owning the network (and its logical router).
+	if util.IsTrue(instProject.Config["restricted"]) && instProject.Name != networkProjectName {
+		routeKeys := []string{"ipv4.routes", "ipv6.routes"}
+		if d.network.UplinkName() == "none" {
+			routeKeys = append(routeKeys, "ipv4.routes.external", "ipv6.routes.external")
+		}
+
+		for _, k := range routeKeys {
+			if d.config[k] != "" {
+				return fmt.Errorf("Cannot use %q in a restricted project on a network from another project", k)
+			}
+		}
+	}
+
+	// Check the default ACL actions don't change those of a network with ACLs.
+	err = d.network.InstanceDevicePortValidateACLDefaults(instConf.Project(), d.inst, d.name, d.config)
+	if err != nil {
+		return err
+	}
+
+	// Check Security ACLs exist and can be applied to the network.
 	if d.config["security.acls"] != "" {
-		err = acl.Exists(d.state, networkProjectName, util.SplitNTrimSpace(d.config["security.acls"], ",", -1, true)...)
+		aclNames := util.SplitNTrimSpace(d.config["security.acls"], ",", -1, true)
+
+		err = acl.Exists(d.state, networkProjectName, aclNames...)
+		if err != nil {
+			return err
+		}
+
+		err = acl.OVNValidateACLPeers(d.state, networkProjectName, d.config["network"], aclNames...)
 		if err != nil {
 			return err
 		}
@@ -729,10 +771,12 @@ func (d *nicOVN) checkAddressConflict() error {
 	ourNICIPs["ipv4.address"] = net.ParseIP(nicAddressIP(d.config["ipv4.address"]))
 	ourNICIPs["ipv6.address"] = net.ParseIP(nicAddressIP(d.config["ipv6.address"]))
 
-	// Shortcut when no IP needs to be assigned.
-	if ourNICIPs["ipv4.address"] == nil && ourNICIPs["ipv6.address"] == nil {
+	// Shortcut when no IP needs to be assigned (unset addresses get allocated dynamically).
+	if d.config["ipv4.address"] == "none" && d.config["ipv6.address"] == "none" {
 		return nil
 	}
+
+	hasStaticIP := ourNICIPs["ipv4.address"] != nil || ourNICIPs["ipv6.address"] != nil
 
 	ourNICMAC, _ := net.ParseMAC(d.configOrVolatile("hwaddr"))
 
@@ -753,9 +797,15 @@ func (d *nicOVN) checkAddressConflict() error {
 			}
 		}
 
+		// Skip NICs without IP allocation, their port has no address or DNS record to conflict with.
+		if nicConfig["ipv4.address"] == "none" && nicConfig["ipv6.address"] == "none" {
+			return nil
+		}
+
 		// Check there isn't another instance with the same DNS name connected to managed network.
-		sameLogicalInstanceNestedNIC := sameLogicalInstance && (d.config["nested"] != "" || nicConfig["nested"] != "")
-		if d.network != nil && !sameLogicalInstanceNestedNIC && nicCheckDNSNameConflict(d.inst.Name(), inst.Name) {
+		// NICs of the same instance can share its name when nested or when using dynamic addresses.
+		sameLogicalInstanceSharedName := sameLogicalInstance && (d.config["nested"] != "" || nicConfig["nested"] != "" || !hasStaticIP)
+		if d.network != nil && d.network.Config()["dns.mode"] != "none" && !sameLogicalInstanceSharedName && nicCheckDNSNameConflict(d.inst.Name(), inst.Name) {
 			if sameLogicalInstance {
 				return api.StatusErrorf(http.StatusConflict, "Instance DNS name %q conflict between %q and %q because both are connected to same network", strings.ToLower(inst.Name), d.name, nicName)
 			}
@@ -817,6 +867,50 @@ func (d *nicOVN) portSharedWithOtherRecord() (bool, error) {
 	}
 
 	return shared, nil
+}
+
+// ipv4AddressUsedByOtherNIC checks if another NIC connected to the same network uses this NIC's static IPv4 address.
+// Unlike checkAddressConflict, this ignores MAC address and DNS name conflicts.
+func (d *nicOVN) ipv4AddressUsedByOtherNIC() (bool, error) {
+	ourNICIP := net.ParseIP(nicAddressIP(d.config["ipv4.address"]))
+	if ourNICIP == nil {
+		return false, nil
+	}
+
+	used := false
+	err := network.UsedByInstanceDevices(d.state, d.network.Project(), d.network.Name(), d.network.Type(), func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
+		// Skip our own device.
+		sameLogicalInstance := instance.IsSameLogicalInstance(d.inst, &inst)
+		if sameLogicalInstance && d.Name() == nicName {
+			return nil
+		}
+
+		// Parse IPs to avoid being tripped up by presentation differences.
+		if !ourNICIP.Equal(net.ParseIP(nicAddressIP(nicConfig["ipv4.address"]))) {
+			return nil
+		}
+
+		// NICs of our instance removed by the same operation are still in the database, so check for their port.
+		if sameLogicalInstance {
+			portIPs, err := d.network.InstanceDevicePortIPs(d.inst.LocalConfig()["volatile.uuid"], nicName)
+			if err != nil && !errors.Is(err, ovn.ErrNotFound) {
+				return err
+			}
+
+			if !network.IPInSlice(ourNICIP, portIPs) {
+				return nil
+			}
+		}
+
+		used = true
+
+		return db.ErrInstanceListStop
+	})
+	if err != nil && !errors.Is(err, db.ErrInstanceListStop) {
+		return false, err
+	}
+
+	return used, nil
 }
 
 // Add is run when a device is added to a non-snapshot instance whether or not the instance is running.
@@ -1387,7 +1481,7 @@ func (d *nicOVN) Update(oldDevices deviceConfig.Devices, isRunning bool) error {
 		}
 
 		if len(removedACLs) > 0 {
-			err := addressset.OVNDeleteAddressSetsViaACLs(d.state, d.logger, d.ovnnb, d.network.Project(), removedACLs)
+			err := addressset.OVNDeleteAddressSetsViaACLs(d.state, d.logger, d.ovnnb, d.network.Project(), removedACLs, d.inst, d.name, newACLs...)
 			if err != nil {
 				return fmt.Errorf("Failed removing unused OVN address sets: %w", err)
 			}
@@ -1445,6 +1539,11 @@ func (d *nicOVN) findRepresentorPort(volatile map[string]string) (string, error)
 
 // Stop is run when the device is removed from the instance.
 func (d *nicOVN) Stop() (*deviceConfig.RunConfig, error) {
+	// Ignore detached NICs.
+	if !util.IsTrueOrEmpty(d.config["attached"]) {
+		return &deviceConfig.RunConfig{}, nil
+	}
+
 	runConf := deviceConfig.RunConfig{
 		PostHooks: []func() error{d.postStop},
 	}
@@ -1657,7 +1756,13 @@ func (d *nicOVN) Remove(cleanupDependencies bool) error {
 		}
 	}
 
-	return d.network.InstanceDevicePortRemove(d.inst.LocalConfig()["volatile.uuid"], d.name, nicNormalizedAddressConfig(d.config), d.checkAddressConflict() != nil)
+	// The DHCPv4 reservation is only to be kept if another NIC uses the same static IPv4 address.
+	hasDuplicate, err := d.ipv4AddressUsedByOtherNIC()
+	if err != nil {
+		return err
+	}
+
+	return d.network.InstanceDevicePortRemove(d.inst.LocalConfig()["volatile.uuid"], d.name, nicNormalizedAddressConfig(d.config), hasDuplicate)
 }
 
 // State gets the state of an OVN NIC by querying the OVN Northbound logical switch port record.
@@ -1789,8 +1894,8 @@ func (d *nicOVN) State() (*api.InstanceStateNetwork, error) {
 
 // Register sets up anything needed on startup.
 func (d *nicOVN) Register() error {
-	// Skip when not using a managed network.
-	if d.config["network"] == "" {
+	// Skip when detached or not using a managed network.
+	if d.config["network"] == "" || !util.IsTrueOrEmpty(d.config["attached"]) {
 		return nil
 	}
 

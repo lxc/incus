@@ -26,6 +26,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
@@ -51,7 +52,10 @@ type consoleWs struct {
 	// map dynamic websocket connections to their associated console file
 	dynamic map[*websocket.Conn]*os.File
 
-	// locks needed to access the "conns" member
+	// set once the session has ended and its connections were closed
+	closed bool
+
+	// locks needed to access the "conns", "dynamic" and "closed" members
 	connsLock sync.Mutex
 
 	// channel to wait until all websockets are properly connected
@@ -78,6 +82,12 @@ type consoleWs struct {
 
 // consoleConnectTimeout is how long to wait for the client to connect its websockets.
 const consoleConnectTimeout = 10 * time.Second
+
+// errConsoleEnded is returned to websockets connecting after their session ended.
+var errConsoleEnded = errors.New("Console session has ended")
+
+// consoleScreenshotTimeout is how long the client gets to retrieve a screenshot.
+const consoleScreenshotTimeout = time.Minute
 
 func (s *consoleWs) metadata() any {
 	fds := jmap.Map{}
@@ -121,7 +131,15 @@ func (s *consoleWs) connectConsole(r *http.Request, w http.ResponseWriter) error
 				return err
 			}
 
+			// Don't let a connection outlive its session.
 			s.connsLock.Lock()
+			if s.closed {
+				s.connsLock.Unlock()
+				_ = conn.Close()
+
+				return errConsoleEnded
+			}
+
 			s.conns[fd] = conn
 			s.connsLock.Unlock()
 
@@ -168,7 +186,15 @@ func (s *consoleWs) connectVGA(r *http.Request, w http.ResponseWriter) error {
 		if fd == -1 {
 			logger.Debug("VGA control websocket connected")
 
+			// Don't let a connection outlive its session.
 			s.connsLock.Lock()
+			if s.closed {
+				s.connsLock.Unlock()
+				_ = conn.Close()
+
+				return errConsoleEnded
+			}
+
 			s.conns[fd] = conn
 			s.connsLock.Unlock()
 
@@ -190,6 +216,20 @@ func (s *consoleWs) connectVGA(r *http.Request, w http.ResponseWriter) error {
 			return err
 		}
 
+		// Record the channel before mirroring so that it can't outlive its session.
+		s.connsLock.Lock()
+		if s.closed {
+			s.connsLock.Unlock()
+			_ = conn.Close()
+			_ = console.Close()
+			close(consoleDisconnectCh)
+
+			return errConsoleEnded
+		}
+
+		s.dynamic[conn] = console
+		s.connsLock.Unlock()
+
 		// Mirror the console and websocket.
 		go func() {
 			l := logger.AddContext(logger.Ctx{"address": conn.RemoteAddr().String()})
@@ -205,10 +245,6 @@ func (s *consoleWs) connectVGA(r *http.Request, w http.ResponseWriter) error {
 			l.Debug("Finished mirroring websocket to console", logger.Ctx{"err": writeErr})
 			close(consoleDisconnectCh)
 		}()
-
-		s.connsLock.Lock()
-		s.dynamic[conn] = console
-		s.connsLock.Unlock()
 
 		return nil
 	}
@@ -410,10 +446,12 @@ func (s *consoleWs) notify(ch chan bool) {
 	}
 }
 
-// closeConns closes every websocket and dynamic console connection.
+// closeConns closes every websocket and dynamic console connection and marks the session as ended.
 func (s *consoleWs) closeConns() {
 	s.connsLock.Lock()
 	defer s.connsLock.Unlock()
+
+	s.closed = true
 
 	for _, conn := range s.conns {
 		if conn != nil {
@@ -757,28 +795,36 @@ func instanceConsoleLogGet(d *Daemon, r *http.Request) response.Response {
 
 		var headers map[string]string
 		if consoleLogType == "vga" {
-			screenShotPath := fmt.Sprintf("/tmp/incus_screenshot_%d", inst.ID())
+			// Only keep one screenshot per instance so that unread ones can't pile up.
+			unlock, _ := locking.TryLock(fmt.Sprintf("ConsoleScreenshot_%d", inst.ID()))
+			if unlock == nil {
+				return response.Conflict(errors.New("A screenshot of this instance is already being retrieved"))
+			}
 
-			// Delete then create the path with O_EXCL to ensure that we are the creator of the path.
-			// Any attempt at racing with us will cause in a (already exists) failure.
-			_ = os.Remove(screenShotPath)
-			screenshotFile, err := os.OpenFile(screenShotPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+			// QEMU opens the file by path, so use a per-request name in a directory only root can write to.
+			screenshotFile, err := os.CreateTemp(internalUtil.RunPath(), fmt.Sprintf("screenshot_%d_*", inst.ID()))
 			if err != nil {
+				unlock()
 				return response.SmartError(fmt.Errorf("Couldn't create screenshot file: %w", err))
 			}
 
 			ent.Cleanup = func() {
 				_ = screenshotFile.Close()
 				_ = os.Remove(screenshotFile.Name())
+				unlock()
 			}
+
+			ent.Timeout = consoleScreenshotTimeout
 
 			err = v.ConsoleScreenshot(screenshotFile)
 			if err != nil {
+				ent.Cleanup()
 				return response.SmartError(err)
 			}
 
 			fileInfo, err := screenshotFile.Stat()
 			if err != nil {
+				ent.Cleanup()
 				return response.SmartError(fmt.Errorf("Couldn't stat screenshot file for filesize: %w", err))
 			}
 

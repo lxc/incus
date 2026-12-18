@@ -89,12 +89,16 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 
 		// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv4.host_table)
 		//
+		// The `local` routing table (255) cannot be used.
+		//
 		// ---
 		//  type: integer
 		//  shortdesc: The custom policy routing table ID to add IPv4 static routes to (in addition to the main routing table)
 		"ipv4.host_table",
 
 		// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv6.host_table)
+		//
+		// The `local` routing table (255) cannot be used.
 		//
 		// ---
 		//  type: integer
@@ -123,6 +127,8 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 	rules["gvrp"] = validate.Optional(validate.IsBool)
 
 	// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv4.address)
+	//
+	// In restricted projects, at most 256 addresses can be set.
 	//
 	// ---
 	//  type: string
@@ -158,6 +164,8 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 	}
 
 	// gendoc:generate(entity=devices, group=nic_ipvlan, key=ipv6.address)
+	//
+	// In restricted projects, at most 256 addresses can be set.
 	//
 	// ---
 	//  type: string
@@ -216,7 +224,13 @@ func (d *nicIPVLAN) validateConfig(instConf instance.ConfigReader, partialValida
 		rules["ipv6.gateway"] = validate.Optional(validate.IsNetworkAddressV6)
 	}
 
-	err := d.config.Validate(rules)
+	// Bound the per-entry work done at validation and start for restricted projects.
+	err := nicValidateListLimits(instConf, d.config, nicRestrictedMaxAddresses, "ipv4.address", "ipv6.address")
+	if err != nil {
+		return err
+	}
+
+	err = d.config.Validate(rules)
 	if err != nil {
 		return err
 	}
@@ -506,6 +520,11 @@ func (d *nicIPVLAN) setupParentSysctls(parentName string) error {
 
 // Stop is run when the device is removed from the instance.
 func (d *nicIPVLAN) Stop() (*deviceConfig.RunConfig, error) {
+	// Ignore detached NICs.
+	if !util.IsTrueOrEmpty(d.config["attached"]) {
+		return &deviceConfig.RunConfig{}, nil
+	}
+
 	v := d.volatileGet()
 	runConf := deviceConfig.RunConfig{
 		PostHooks: []func() error{d.postStop},

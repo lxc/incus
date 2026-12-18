@@ -1375,7 +1375,7 @@ Introduces the `ipv4.routes` and `ipv6.routes` setting on `physical` networks th
 allowed to be used in child OVN networks in their `ipv4.routes.external` and `ipv6.routes.external` settings.
 
 Introduces the `restricted.networks.subnets` project setting that specifies which external subnets are allowed to
-be used by OVN networks inside the project (if not set then all routes defined on the uplink network are allowed).
+be used by OVN networks inside the project (if not set then a restricted project can't use any external subnet).
 
 ## `network_ovn_nat`
 
@@ -3733,3 +3733,9 @@ Adds a new `logging.NAME.target.tenant` server configuration key to set the tena
 ## `amd_sev_snp`
 
 Adds support for AMD SEV-SNP (Secure Nested Paging) for virtual machines through the new `security.sev.policy.snp` configuration key.
+
+## `instances_debug_repair_discard_bitmaps`
+
+Adds `discard-bitmaps` as an instance repair action (`POST /1.0/instances/{name}/debug/repair`).
+It discards the dirty bitmaps saved for the disks of a stopped virtual machine, for use when they keep it from starting.
+The incremental backup state is lost, so the next backup of the instance has to be a full one.

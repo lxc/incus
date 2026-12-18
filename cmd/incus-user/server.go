@@ -18,6 +18,7 @@ import (
 	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/idmap"
+	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
 	"github.com/lxc/incus/v7/shared/subprocess"
 	localtls "github.com/lxc/incus/v7/shared/tls"
@@ -98,14 +99,25 @@ func serverInitialConfiguration(client incus.InstanceServer) error {
 			return fmt.Errorf("Failed to create storage pool: %w", err)
 		}
 
-		// Add to default profile in default project.
-		profile.Devices["root"] = map[string]string{
-			"type": "disk",
-			"pool": "default",
-			"path": "/",
+		// Add to default profile in default project (unless it has a root disk).
+		hasRoot := false
+		for _, device := range profile.Devices {
+			if device["type"] == "disk" && device["path"] == "/" {
+				hasRoot = true
+				break
+			}
 		}
 
-		profileNeedsUpdate = true
+		_, ok := profile.Devices["root"]
+		if !ok && !hasRoot {
+			profile.Devices["root"] = map[string]string{
+				"type": "disk",
+				"pool": "default",
+				"path": "/",
+			}
+
+			profileNeedsUpdate = true
+		}
 	}
 
 	// Look for networks.
@@ -134,14 +146,24 @@ func serverInitialConfiguration(client incus.InstanceServer) error {
 			return fmt.Errorf("Failed to create network: %w", err)
 		}
 
-		// Add to default profile in default project.
-		profile.Devices["eth0"] = map[string]string{
-			"type":    "nic",
-			"network": "incusbr0",
-			"name":    "eth0",
+		// Add to default profile in default project (unless it has a NIC).
+		_, hasNIC := profile.Devices["eth0"]
+		for _, device := range profile.Devices {
+			if device["type"] == "nic" {
+				hasNIC = true
+				break
+			}
 		}
 
-		profileNeedsUpdate = true
+		if !hasNIC {
+			profile.Devices["eth0"] = map[string]string{
+				"type":    "nic",
+				"network": "incusbr0",
+				"name":    "eth0",
+			}
+
+			profileNeedsUpdate = true
+		}
 	}
 
 	// Update the default profile.
@@ -172,7 +194,38 @@ func userHomePath(home string, uid uint32) string {
 	return home
 }
 
-func serverSetupUser(uid uint32) error {
+// serverUserIsSetup returns whether the user has both its directory and its project.
+func serverUserIsSetup(uid uint32) bool {
+	if !util.PathExists(internalUtil.VarPath("users", fmt.Sprintf("%d", uid))) {
+		return false
+	}
+
+	projectNamesMu.RLock()
+	defer projectNamesMu.RUnlock()
+
+	return slices.Contains(projectNames, fmt.Sprintf("user-%d", uid))
+}
+
+// serverEnsureUser sets up the user if needed, sharing one check and setup between concurrent connections of a user.
+func serverEnsureUser(uid uint32, serverUnixPath string) error {
+	_, err, _ := setupGroup.Do(fmt.Sprintf("%d", uid), func() (any, error) {
+		if serverUserIsSetup(uid) {
+			return nil, nil
+		}
+
+		// Only run one setup at a time.
+		setupMu.Lock()
+		defer setupMu.Unlock()
+
+		logger.Infof("Setting up for uid %d", uid)
+
+		return nil, serverSetupUser(uid, serverUnixPath)
+	})
+
+	return err
+}
+
+func serverSetupUser(uid uint32, serverUnixPath string) error {
 	projectName := fmt.Sprintf("user-%d", uid)
 	networkName := fmt.Sprintf("incusbr-%d", uid)
 	if len(networkName) > 15 {
@@ -216,8 +269,8 @@ func serverSetupUser(uid uint32) error {
 		}
 	}
 
-	// Connect to the daemon.
-	client, err := incus.ConnectIncusUnix("", nil)
+	// Connect to the daemon (a new lookup could return our own socket).
+	client, err := incus.ConnectIncusUnix(serverUnixPath, nil)
 	if err != nil {
 		return fmt.Errorf("Unable to connect to the daemon: %w", err)
 	}
@@ -369,9 +422,12 @@ func serverSetupUser(uid uint32) error {
 	reverter.Add(func() { _ = client.DeleteCertificate(localtls.CertFingerprint(x509Cert)) })
 
 	// Add the new project to our list.
+	projectNamesMu.Lock()
 	if !slices.Contains(projectNames, projectName) {
 		projectNames = append(projectNames, projectName)
 	}
+
+	projectNamesMu.Unlock()
 
 	reverter.Success()
 	return nil

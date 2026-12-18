@@ -106,12 +106,12 @@ The scriptlet is only run for clients whose class is routed to it with an
 
 To use scriptlet authorization, you can write a scriptlet in the `authorization.scriptlet` server configuration option implementing a function `authorize`, which takes three arguments:
 
-- `details`, an object with the following attributes:
+- `details`, a read-only object with the following attributes:
    - `Username`: the user name or certificate fingerprint
    - `Protocol`: the authentication protocol
    - `IsAllProjectsRequest`: whether the request is made on all projects
    - `ProjectName`: the project name
-   - `Chain`: the certificate chain as a list of dissected x509 certificates
+   - `Chain`: the client's own certificate as a single-entry list of dissected x509 certificates
    - `Certificate`: the certificate data stored in the database
    - `Claims`: the validated OIDC token claims as a dictionary (empty for non-OIDC clients)
    - `URL`: the raw client request URL (`<path>?<query>`)

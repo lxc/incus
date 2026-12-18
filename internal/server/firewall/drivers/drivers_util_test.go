@@ -138,6 +138,30 @@ func Test_getOptimisedSNATRanges(t *testing.T) {
 				{100, 2}: {100, 2},
 			},
 		},
+		{
+			name: "Target range longer than listen range",
+			forward: &AddressForward{
+				ListenPorts: []uint64{100, 101, 300},
+				TargetPorts: []uint64{100, 101, 102},
+			},
+			expected: map[[2]uint64][2]uint64{
+				{100, 2}: {100, 2},
+				{300, 1}: {102, 1},
+			},
+		},
+		{
+			name: "Repeated target port",
+			forward: &AddressForward{
+				ListenPorts: []uint64{2, 3, 10, 11},
+				TargetPorts: []uint64{2, 7, 2, 3},
+			},
+			expected: map[[2]uint64][2]uint64{
+				{2, 1}:  {2, 1},
+				{3, 1}:  {7, 1},
+				{10, 1}: {2, 1},
+				{11, 1}: {3, 1},
+			},
+		},
 	}
 
 	for _, tt := range tests {

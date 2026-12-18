@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/instance"
@@ -20,7 +22,7 @@ func nicValidationRules(requiredFields []string, optionalFields []string, instCo
 	// Define a set of default validators for each field name.
 	defaultValidators := map[string]func(value string) error{
 		"acceleration":                         validate.Optional(validate.IsOneOf("none", "sriov", "vdpa")),
-		"name":                                 validate.Optional(validate.IsInterfaceName, func(_ string) error { return nicCheckNamesUnique(instConf) }),
+		"name":                                 validate.Optional(validate.IsInterfaceName, func(value string) error { return nicCheckNameUnique(instConf, value) }),
 		"parent":                               validate.IsAny,
 		"network":                              validate.IsAny,
 		"mtu":                                  validate.Optional(validate.IsNetworkMTU),
@@ -54,8 +56,8 @@ func nicValidationRules(requiredFields []string, optionalFields []string, instCo
 		"ipv6.gateway":                         networkValidGateway,
 		"ipv4.host_address":                    validate.Optional(validate.IsNetworkAddressV4),
 		"ipv6.host_address":                    validate.Optional(validate.IsNetworkAddressV6),
-		"ipv4.host_table":                      validate.Optional(validate.IsUint32),
-		"ipv6.host_table":                      validate.Optional(validate.IsUint32),
+		"ipv4.host_table":                      validate.Optional(validate.IsUint32, nicValidHostTable),
+		"ipv6.host_table":                      validate.Optional(validate.IsUint32, nicValidHostTable),
 		"queue.discipline":                     validate.Optional(validate.IsOneOf("codel", "fq", "fq_codel", "pfifo", "pfifo_fast", "sfq")),
 		"queue.discipline.attach":              validate.Optional(validate.IsOneOf("root", "queue")),
 		"queue.tx.length":                      validate.Optional(validate.IsUint32),
@@ -133,6 +135,20 @@ func nicHasAutoGateway(value string) bool {
 	return false
 }
 
+// nicValidHostTable refuses the kernel's local routing table, which holds the host's own addresses.
+func nicValidHostTable(value string) error {
+	tableID, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return fmt.Errorf("Invalid routing table ID %q", value)
+	}
+
+	if tableID == unix.RT_TABLE_LOCAL {
+		return fmt.Errorf("Routing table %d is reserved for the host's own addresses", tableID)
+	}
+
+	return nil
+}
+
 // nicAddressIP returns the IP portion of an address that may be in CIDR form.
 func nicAddressIP(value string) string {
 	addr, _, found := strings.Cut(value, "/")
@@ -207,20 +223,20 @@ func nicNormalizedAddressConfig(config deviceConfig.Device) deviceConfig.Device 
 	return normalized
 }
 
-// nicCheckNamesUnique checks that all the NICs in the instConf's expanded devices have a unique (or unset) name.
-func nicCheckNamesUnique(instConf instance.ConfigReader) error {
-	seenNICNames := []string{}
+// nicCheckNameUnique checks that at most one NIC in the instConf's expanded devices uses the name.
+func nicCheckNameUnique(instConf instance.ConfigReader, name string) error {
+	found := false
 
 	for _, devConfig := range instConf.ExpandedDevices() {
-		if devConfig["type"] != "nic" || devConfig["name"] == "" {
+		if devConfig["name"] != name || devConfig["type"] != "nic" {
 			continue
 		}
 
-		if slices.Contains(seenNICNames, devConfig["name"]) {
-			return fmt.Errorf("Duplicate NIC name detected %q", devConfig["name"])
+		if found {
+			return fmt.Errorf("Duplicate NIC name detected %q", name)
 		}
 
-		seenNICNames = append(seenNICNames, devConfig["name"])
+		found = true
 	}
 
 	return nil

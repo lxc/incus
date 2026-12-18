@@ -119,11 +119,26 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 	}
 
 	srcPath := unixDeviceSourcePath(m)
+	srcDevPath := srcPath
+	srcType := ""
+
+	// When nested, hold on to the source so that what gets checked is what gets bind-mounted.
+	if s.OS.RunningInUserNS {
+		// Has to use unix.O_PATH to not open the device itself.
+		f, err := os.OpenFile(srcPath, unix.O_PATH|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return nil, fmt.Errorf("Failed opening source path %q: %w", srcPath, err)
+		}
+
+		defer func() { _ = f.Close() }()
+
+		srcDevPath = fmt.Sprintf("/proc/self/fd/%d", f.Fd())
+	}
 
 	// Get the major/minor of the device we want to create.
 	if m["major"] == "" && m["minor"] == "" {
 		// If no major and minor are set, use those from the device on the host.
-		_, d.Major, d.Minor, err = unixDeviceAttributes(srcPath)
+		srcType, d.Major, d.Minor, err = unixDeviceAttributes(srcDevPath)
 		if err != nil {
 			return nil, fmt.Errorf("Failed to get device attributes for %s: %w", srcPath, err)
 		}
@@ -153,7 +168,8 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 			return nil, fmt.Errorf("Bad mode %s in device %s", m["mode"], srcPath)
 		}
 
-		d.Mode = os.FileMode(tmp)
+		// Only keep the permission bits, the file type comes from the device type.
+		d.Mode = os.FileMode(tmp) & os.ModePerm
 	} else if !defaultMode {
 		// If not specified mode in device config, and default mode is false, then try and
 		// read the source device's mode and use that inside the instance.
@@ -235,6 +251,11 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 			}
 		}
 	} else {
+		// The source itself is what the instance gets, so it must be a device of the expected type.
+		if srcType != d.Type {
+			return nil, fmt.Errorf("Source path %q isn't a device of the expected type", srcPath)
+		}
+
 		f, err := os.Create(devPath)
 		if err != nil {
 			return nil, err
@@ -242,7 +263,7 @@ func UnixDeviceCreate(s *state.State, idmapSet *idmap.Set, devicesPath string, p
 
 		_ = f.Close()
 
-		err = DiskMount(srcPath, devPath, false, "", nil, "none")
+		err = DiskMount(srcDevPath, devPath, false, "", nil, "none")
 		if err != nil {
 			return nil, err
 		}
@@ -279,18 +300,10 @@ func unixDeviceSetup(s *state.State, devicesPath string, typePrefix string, devi
 	for _, ent := range dents {
 		devName := ent.Name()
 
-		// Remove the device type and name prefix, leaving just the encoded dest path.
-		idx := strings.LastIndex(devName, ".")
-		if idx == -1 {
-			continue
-		}
-
-		encRelDestFile := devName[idx+1:]
-
 		// If the encoded relative path of the device file matches the encoded relative dest
 		// path of our new device then return as we do not want to have
 		// it mounted or cgroup rules created.
-		if encRelDestFile == ourEncRelDestFile {
+		if strings.HasSuffix(devName, "."+ourEncRelDestFile) {
 			dupe = true // There is an existing device using the same mount path.
 			break
 		}
@@ -389,13 +402,11 @@ func unixDeviceRemove(devicesPath string, typePrefix string, deviceName string, 
 		}
 	}
 
-	var ourPrefix string
+	// Device files are named after the device followed by its encoded path, which may contain dots itself.
+	devPrefix := linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName)) + "."
+
 	// If a prefix override has been supplied, use that for filtering the devices to remove.
-	if optPrefix != "" {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName, optPrefix))
-	} else {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName))
-	}
+	ourPrefix := devPrefix + linux.PathNameEncode(optPrefix)
 
 	ourDevs := []string{}
 	otherDevs := []string{}
@@ -414,33 +425,15 @@ func unixDeviceRemove(devicesPath string, typePrefix string, deviceName string, 
 	}
 
 	// It is possible for some devices to share the same device on the same mount point
-	// inside the instance. We extract the relative path of the device that is encoded into its
-	// name on the host so that we can compare the device files for our own device and check
-	// none of them use the same mount point.
-	encRelDevFiles := []string{}
-	for _, otherDev := range otherDevs {
-		// Remove the device type and name prefix, leaving just the encoded dest path.
-		idx := strings.LastIndex(otherDev, ".")
-		if idx == -1 {
-			continue
-		}
-
-		encRelDestFile := otherDev[idx+1:]
-		encRelDevFiles = append(encRelDevFiles, encRelDestFile)
-	}
-
-	// Check that none of our devices are in use by another device.
+	// inside the instance, so check that none of our devices are in use by another device.
 	for _, ourDev := range ourDevs {
 		// Remove the device type and name prefix, leaving just the encoded dest path.
-		idx := strings.LastIndex(ourDev, ".")
-		if idx == -1 {
-			return fmt.Errorf("Invalid device name \"%s\"", ourDev)
-		}
-
-		ourEncRelDestFile := ourDev[idx+1:]
+		ourEncRelDestFile := strings.TrimPrefix(ourDev, devPrefix)
 
 		// Look for devices for other devices that match the same path.
-		dupe := slices.Contains(encRelDevFiles, ourEncRelDestFile)
+		dupe := slices.ContainsFunc(otherDevs, func(otherDev string) bool {
+			return strings.HasSuffix(otherDev, "."+ourEncRelDestFile)
+		})
 
 		// If a device has been found that points to the same device inside the instance
 		// then we cannot request it be umounted inside the instance as it's still in use.
@@ -473,13 +466,8 @@ func unixDeviceRemove(devicesPath string, typePrefix string, deviceName string, 
 // Accepts an optional file prefix that will be used to narrow the selection of files to delete.
 // This should be run after the files have been detached from the instance as a post hook.
 func unixDeviceDeleteFiles(s *state.State, devicesPath string, typePrefix string, deviceName string, optPrefix string) error {
-	var ourPrefix string
 	// If a prefix override has been supplied, use that for filtering the devices to remove.
-	if optPrefix != "" {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName, optPrefix))
-	} else {
-		ourPrefix = linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName))
-	}
+	ourPrefix := linux.PathNameEncode(deviceJoinPath(typePrefix, deviceName)) + "." + linux.PathNameEncode(optPrefix)
 
 	// Load all devices.
 	dents, err := os.ReadDir(devicesPath)
@@ -508,6 +496,15 @@ func unixDeviceDeleteFiles(s *state.State, devicesPath string, typePrefix string
 				return err
 			}
 		}
+	}
+
+	return nil
+}
+
+// unixValidDestPath rejects paths which can't be decoded back from the name of their device file.
+func unixValidDestPath(value string) error {
+	if linux.PathNameDecode(linux.PathNameEncode(value)) != value {
+		return errors.New("Path elements can't be empty or start with a dash")
 	}
 
 	return nil
@@ -547,8 +544,9 @@ func unixValidOctalFileMode(value string) error {
 		return nil
 	}
 
-	_, err := strconv.ParseUint(value, 8, 32)
-	if err != nil {
+	// The file type can't be set through the mode.
+	mode, err := strconv.ParseUint(value, 8, 32)
+	if err != nil || mode > 0o7777 {
 		return errors.New("Invalid value for an octal file mode")
 	}
 

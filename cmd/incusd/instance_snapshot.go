@@ -824,7 +824,7 @@ func snapshotPost(s *state.State, r *http.Request, snapInst instance.Instance) r
 
 		if req.Target != nil {
 			// Push mode.
-			op, err := operations.OperationCreate(s, snapInst.Project().Name, operations.OperationClassTask, operationtype.SnapshotTransfer, resources, nil, run, nil, nil, r)
+			op, err := operations.OperationCreate(s, snapInst.Project().Name, operations.OperationClassTask, operationtype.SnapshotTransfer, resources, nil, run, ws.Cancel, nil, r)
 			if err != nil {
 				return response.InternalError(err)
 			}

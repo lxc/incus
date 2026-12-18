@@ -695,7 +695,13 @@ func (c *cmdFilePull) pull(handler pullHandler, parsedFiles []*u.Parsed, target 
 				}
 			} else {
 				// New files get the source permissions (masked by the umask), existing ones keep theirs.
-				f, err = handler.open(targetPath, srcInfo, normalizedPath)
+				if targetIsDir && handler.isLocal() {
+					// The file name comes from the instance, don't let it lead out of the target directory.
+					f, err = createLocalFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, srcInfo.Mode().Perm())
+				} else {
+					f, err = handler.open(targetPath, srcInfo, normalizedPath)
+				}
+
 				if err != nil {
 					return err
 				}

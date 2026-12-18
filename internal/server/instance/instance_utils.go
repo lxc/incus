@@ -932,6 +932,12 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 				ExpiryDate:   sql.NullTime{Time: args.ExpiryDate, Valid: true},
 			}
 
+			// A snapshot may hold as much as its instance does.
+			err = cluster.CheckLimits(ctx, tx.Tx(), "instances", "instance", int64(instance.ID), args.Config, devices)
+			if err != nil {
+				return err
+			}
+
 			id, err := cluster.CreateInstanceSnapshot(ctx, tx.Tx(), snapshot)
 			if err != nil {
 				return fmt.Errorf("Add snapshot info to the database: %w", err)
@@ -984,6 +990,11 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 			ExpiryDate:   sql.NullTime{Time: args.ExpiryDate, Valid: true},
 		}
 
+		err = cluster.CheckLimits(ctx, tx.Tx(), "instances", "instance", -1, args.Config, devices)
+		if err != nil {
+			return err
+		}
+
 		instanceID, err := cluster.CreateInstance(ctx, tx.Tx(), dbInst)
 		if err != nil {
 			return fmt.Errorf("Add instance info to the database: %w", err)
@@ -1009,8 +1020,7 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 			return err
 		}
 
-		// Re-check project limits now that the instance is recorded, so concurrent creations
-		// can't all pass the earlier check.
+		// Re-check project limits and restrictions now that the instance is recorded.
 		if !args.Snapshot {
 			err = project.CheckLimits(tx, args.Project)
 			if err != nil {
@@ -1069,8 +1079,8 @@ func CreateInternal(s *state.State, args db.InstanceArgs, op *operations.Operati
 
 	reverter.Add(cleanup)
 
-	// Wipe any existing log for this instance name.
-	if clearLogDir {
+	// Wipe any existing log for this instance name (snapshot paths are inside of the parent's).
+	if clearLogDir && !inst.IsSnapshot() {
 		_ = os.RemoveAll(inst.LogPath())
 		_ = os.RemoveAll(inst.RunPath())
 	}

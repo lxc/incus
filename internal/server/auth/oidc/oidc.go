@@ -24,6 +24,9 @@ import (
 	"github.com/lxc/incus/v7/shared/util"
 )
 
+// maxTokenSize is the longest access or ID token that the verifier parses.
+const maxTokenSize = 64 * 1024
+
 // Verifier holds all information needed to verify an access token offline.
 type Verifier struct {
 	accessTokenVerifier *op.AccessTokenVerifier
@@ -189,6 +192,15 @@ func (o *Verifier) Logout(w http.ResponseWriter, r *http.Request) {
 
 // Callback handles the redirect back from the OIDC provider and completes the login flow.
 func (o *Verifier) Callback(w http.ResponseWriter, r *http.Request) {
+	// The provider redirects the browser here, so this is always a GET request.
+	if r.Method != http.MethodGet {
+		http.Error(w, "Only GET is supported", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// The parameters are in the query string, keep the body away from form parsing.
+	r.Body = http.NoBody
+
 	// Get the provider.
 	provider, err := o.getProvider(r)
 	if err != nil {
@@ -310,6 +322,11 @@ func isTerminalRefreshError(err error) bool {
 
 // verifyTokens validates the access token, or the ID token issued alongside an opaque one, and returns its claims.
 func (o *Verifier) verifyTokens(ctx context.Context, r *http.Request, accessToken string, idToken string) (*oidc.AccessTokenClaims, error) {
+	// The tokens aren't authenticated yet and parsing them takes many times their size in memory.
+	if len(accessToken) > maxTokenSize || len(idToken) > maxTokenSize {
+		return nil, errors.New("OIDC token is too long")
+	}
+
 	if o.accessTokenVerifier == nil {
 		err := o.discover()
 		if err != nil {

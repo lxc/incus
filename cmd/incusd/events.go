@@ -110,12 +110,19 @@ func eventsSocket(s *state.State, r *http.Request, w http.ResponseWriter) error 
 		}
 	}
 
-	// Validate event types.
+	// Validate event types (keeping each of them once).
+	uniqueTypes := make([]string, 0, len(eventTypes))
 	for _, entry := range types {
 		if !slices.Contains(eventTypes, entry) {
 			return api.StatusErrorf(http.StatusBadRequest, "%q isn't a supported event type", entry)
 		}
+
+		if !slices.Contains(uniqueTypes, entry) {
+			uniqueTypes = append(uniqueTypes, entry)
+		}
 	}
+
+	types = uniqueTypes
 
 	if !canViewPrivilegedEvents {
 		for _, entry := range types {

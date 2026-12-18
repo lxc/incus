@@ -28,10 +28,13 @@ const (
 	nftablesContentTemplate = "nftablesContent"
 )
 
-// nftablesChainSeparator The "." character is specifically chosen here so as to prevent the ability for collisions
-// between project prefix (which is empty if project is default) and device name combinations that both are allowed
-// to contain underscores (where as instance name is not).
+// nftablesChainSeparator The "." character is specifically chosen here as instance names cannot contain it.
+// Collisions between project prefix (which is empty if project is default) and device name combinations, that both
+// are allowed to contain it, are prevented by project.InstanceDevice.
 const nftablesChainSeparator = "."
+
+// nftablesNetACLChains are the network chains used by ACL rules, in the order they can be removed.
+var nftablesNetACLChains = []string{"aclin", "aclout", "aclfwd", "acl"}
 
 // Nftables is an implementation of Incus firewall using nftables.
 type Nftables struct{}
@@ -165,7 +168,20 @@ func (d Nftables) networkSetupForwardingPolicy(networkName string, ip4Allow *boo
 		tplFields["ip6Action"] = ip6Action
 	}
 
-	err := d.applyNftConfig(nftablesNetForwardingPolicy, tplFields)
+	// Replace any existing chain in the same transaction so the network is never left without its policy.
+	existingChains, err := d.findChains([]string{"inet", "ip", "ip6"}, networkName, "fwd")
+	if err != nil {
+		return err
+	}
+
+	preamble := []string{}
+	for _, chain := range existingChains {
+		preamble = append(preamble, fmt.Sprintf("flush chain %s %s %s", chain.Family, nftablesNamespace, chain.Name), fmt.Sprintf("delete chain %s %s %s", chain.Family, nftablesNamespace, chain.Name))
+	}
+
+	tplFields["preamble"] = preamble
+
+	err = d.applyNftConfig(nftablesNetForwardingPolicy, tplFields)
 	if err != nil {
 		return fmt.Errorf("Failed adding forwarding policy rules for network %q (%s): %w", networkName, tplFields["family"], err)
 	}
@@ -264,6 +280,12 @@ func (d Nftables) NetworkSetup(networkName string, opts Opts) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		// Remove the ACL chains that NetworkClear kept in place.
+		err := d.removeChains([]string{"inet"}, networkName, nftablesNetACLChains...)
+		if err != nil {
+			return fmt.Errorf("Failed clearing ACL rules for network %q: %w", networkName, err)
+		}
 	}
 
 	// Add the network to the managed bridges set, traffic between those isn't NAT-ed.
@@ -314,19 +336,30 @@ func (d Nftables) NetworkSetup(networkName string, opts Opts) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		// Remove the forwarding policy chain that NetworkClear kept in place.
+		err := d.removeChains([]string{"inet", "ip", "ip6"}, networkName, "fwd")
+		if err != nil {
+			return fmt.Errorf("Failed clearing forwarding policy rules for network %q: %w", networkName, err)
+		}
 	}
 
 	return nil
 }
 
 // NetworkClear removes the Incus network related chains and address sets.
-// The delete and ipeVersions arguments have no effect for nftables driver.
-func (d Nftables) NetworkClear(networkName string, _ bool, _ []uint) error {
+// The ipVersions argument has no effect for nftables driver.
+func (d Nftables) NetworkClear(networkName string, remove bool, _ []uint) error {
 	removeChains := []string{
-		"fwd", "pstrt", "in", "out", // Chains used for network operation rules.
-		"aclin", "aclout", "aclfwd", "acl", // Chains used by ACL rules.
+		"pstrt", "in", "out", // Chains used for network operation rules.
 		"fwdprert", "fwdout", "fwdpstrt", // Chains used by Address Forward rules.
 		"egress", // Chains added for limits.priority option
+	}
+
+	// Only remove the chains restricting traffic when asked to, NetworkSetup otherwise replaces them in place.
+	if remove {
+		removeChains = append(removeChains, "fwd")
+		removeChains = append(removeChains, nftablesNetACLChains...)
 	}
 
 	// Remove chains created by network rules.
@@ -349,7 +382,7 @@ func (d Nftables) NetworkClear(networkName string, _ bool, _ []uint) error {
 
 // instanceDeviceLabel returns the unique label used for instance device chains.
 func (d Nftables) instanceDeviceLabel(projectName, instanceName, deviceName string) string {
-	return fmt.Sprintf("%s%s%s", project.Instance(projectName, instanceName), nftablesChainSeparator, deviceName)
+	return project.InstanceDevice(projectName, instanceName, deviceName)
 }
 
 // InstanceSetupBridgeFilter sets up the filter rules to apply bridged device IP filtering.
@@ -417,7 +450,9 @@ func (d Nftables) InstanceSetupBridgeFilter(projectName string, instanceName str
 		}
 
 		ipv6NetsList = append(ipv6NetsList, ipv6Net.String())
-		ipv6NetsPrefixList = append(ipv6NetsPrefixList, fmt.Sprintf("@nh,384,%d != 0x%s", ones, prefix))
+
+		// Match the NDP target from the ICMPv6 header as extension headers may precede it.
+		ipv6NetsPrefixList = append(ipv6NetsPrefixList, fmt.Sprintf("@th,64,%d != 0x%s", ones, prefix))
 	}
 
 	tplFields["ipv4NetsList"] = strings.Join(ipv4Nets, ", ")
@@ -1236,23 +1271,22 @@ func (d Nftables) aclRuleCriteriaToRules(networkName string, ipVersion uint, rul
 		if len(ruleFragments) > 0 {
 			// Combine each existing fragment with each destination fragment.
 			var combined [][]string
-			contains := func(fragMap [][]string, item []string) bool {
-				for _, s := range fragMap {
-					if strings.Join(s, " ") == strings.Join(item, " ") {
-						return true
-					}
-				}
-
-				return false
-			}
+			seen := make(map[string]struct{})
 
 			for _, frag := range ruleFragments {
 				for _, df := range matchFragments {
 					newRule := append(slices.Clone(frag), df)
 
-					if !contains(combined, newRule) {
-						combined = append(combined, newRule)
+					// Skip duplicates (same subject listed more than once).
+					key := strings.Join(newRule, " ")
+
+					_, found := seen[key]
+					if found {
+						continue
 					}
+
+					seen[key] = struct{}{}
+					combined = append(combined, newRule)
 				}
 			}
 

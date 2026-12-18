@@ -178,6 +178,7 @@ func (s *migrationSourceWs) do(migrateOp *operations.Operation) error {
 		Devices:              s.devices,
 		SkipDependentVolumes: s.skipDependentVolumes,
 		KeepPaused:           s.keepPaused,
+		InstanceOperation:    s.instOp,
 	})
 	if err != nil {
 		l.Error("Failed migration on source", logger.Ctx{"err": err})
@@ -203,6 +204,10 @@ func newMigrationSink(args *migrationSinkArgs) (*migrationSink, error) {
 		push:                  args.Push,
 		refresh:               args.Refresh,
 		refreshExcludeOlder:   args.RefreshExcludeOlder,
+		allowDependentVolumes: args.AllowDependentVolumes,
+		allowBaseImage:        args.AllowBaseImage,
+
+		dependentVolumeCreated: args.DependentVolumeCreated,
 	}
 
 	secretNames := []string{api.SecretNameControl, api.SecretNameFilesystem}
@@ -343,9 +348,13 @@ func (c *migrationSink) do(instOp *operationlock.InstanceOperation) error {
 			ClusterMoveSourceName: c.clusterMoveSourceName,
 			StoragePool:           c.storagePool,
 		},
-		InstanceOperation:   instOp,
-		Refresh:             c.refresh,
-		RefreshExcludeOlder: c.refreshExcludeOlder,
+		InstanceOperation:     instOp,
+		Refresh:               c.refresh,
+		RefreshExcludeOlder:   c.refreshExcludeOlder,
+		AllowDependentVolumes: c.allowDependentVolumes,
+		AllowBaseImage:        c.allowBaseImage,
+
+		DependentVolumeCreated: c.dependentVolumeCreated,
 	})
 	if err != nil {
 		l.Error("Failed migration on target", logger.Ctx{"err": err})

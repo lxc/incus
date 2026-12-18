@@ -2,6 +2,7 @@ package device
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,6 +93,15 @@ func UnixHotplugRunHandlers(s *state.State, event *UnixHotplugEvent) {
 			}
 		}
 	}
+}
+
+// UnixHotplugPCIAddress returns the PCI address of the USB controller from a kernel device path (DEVPATH).
+func UnixHotplugPCIAddress(devPath string) string {
+	if !strings.HasPrefix(devPath, "/devices/pci") {
+		return ""
+	}
+
+	return filepath.Base(strings.Split(devPath, "/usb")[0])
 }
 
 // UnixHotplugNewEvent instantiates a new UnixHotplugEvent struct.

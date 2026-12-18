@@ -231,6 +231,7 @@ void forknet(void)
 import "C"
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -350,7 +351,7 @@ func (c *cmdForknet) runDHCP(_ *cobra.Command, args []string) error {
 	defer notifyReady()
 
 	// Read the hostname.
-	bb, err := os.ReadFile(filepath.Join(c.instNetworkPath, "hostname"))
+	bb, err := c.readNetworkFile("hostname", 4096)
 	if err != nil {
 		l.WithError(err).Error("Unable to read hostname file")
 	}
@@ -364,7 +365,7 @@ func (c *cmdForknet) runDHCP(_ *cobra.Command, args []string) error {
 	ifaceConfigs := c.loadInterfaces(l)
 
 	// Create PID file.
-	err = os.WriteFile(filepath.Join(c.instNetworkPath, "dhcp.pid"), []byte(fmt.Sprintf("%d", os.Getpid())), 0o644)
+	err = c.writeNetworkFile("dhcp.pid", []byte(fmt.Sprintf("%d", os.Getpid())), 0o644)
 	if err != nil {
 		l.WithError(err).Error("Giving up on DHCP, couldn't write PID file")
 		return err
@@ -738,16 +739,94 @@ func (c *cmdForknet) dhcpRunV4(errorChannel chan error, ready func(), iface stri
 	}
 }
 
+// dhcpv6MaxReplies is the number of replies accepted for each DHCPv6 message sent.
+const dhcpv6MaxReplies = 5
+
+// dhcpv6MinRenewal is the shortest DHCPv6 renewal interval.
+const dhcpv6MinRenewal = 10 * time.Second
+
+// dhcpv6Conn is a DHCPv6 client socket which only returns the replies to the last message sent.
+type dhcpv6Conn struct {
+	net.PacketConn
+
+	mu       sync.Mutex
+	expected [dhcpv6.MessageHeaderSize]byte
+	replies  int
+}
+
+// WriteTo records the header of the expected reply and sends the message.
+func (c *dhcpv6Conn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	if len(b) >= dhcpv6.MessageHeaderSize {
+		c.mu.Lock()
+		copy(c.expected[:], b)
+		c.expected[0] = byte(dhcpv6.MessageTypeReply)
+		if dhcpv6.MessageType(b[0]) == dhcpv6.MessageTypeSolicit {
+			c.expected[0] = byte(dhcpv6.MessageTypeAdvertise)
+		}
+
+		c.replies = dhcpv6MaxReplies
+		c.mu.Unlock()
+	}
+
+	return c.PacketConn.WriteTo(b, addr)
+}
+
+// ReadFrom returns the next expected reply and drops anything else without parsing it.
+func (c *dhcpv6Conn) ReadFrom(b []byte) (int, net.Addr, error) {
+	for {
+		n, addr, err := c.PacketConn.ReadFrom(b)
+		if err != nil {
+			return n, addr, err
+		}
+
+		c.mu.Lock()
+		ok := c.replies > 0 && bytes.HasPrefix(b[:n], c.expected[:])
+		if ok {
+			c.replies--
+		}
+
+		c.mu.Unlock()
+
+		if ok {
+			return n, addr, nil
+		}
+	}
+}
+
+// newDHCPv6Conn returns a DHCPv6 client socket which only accepts the replies to its own messages.
+func newDHCPv6Conn(iface string) (net.PacketConn, net.HardwareAddr, error) {
+	ifc, err := net.InterfaceByName(iface)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	conn, err := nclient6.NewIPv6UDPConn(iface, dhcpv6.DefaultClientPort)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &dhcpv6Conn{PacketConn: conn}, ifc.HardwareAddr, nil
+}
+
 func (c *cmdForknet) dhcpRunV6(errorChannel chan error, ready func(), iface string, hostname string, duid dhcpv6.DUID, l *logrus.Logger) {
 	defer ready()
 
 	// Wait a couple of seconds for IPv6 link-local.
 	time.Sleep(2 * time.Second)
 
-	// Get a new DHCPv6 client.
-	client, err := nclient6.New(iface)
+	// Open a socket which drops unsolicited packets before the client parses them.
+	conn, hwAddr, err := newDHCPv6Conn(iface)
 	if err != nil {
 		l.WithError(err).Error("Giving up on DHCPv6, couldn't set up client")
+		errorChannel <- err
+		return
+	}
+
+	// Get a new DHCPv6 client.
+	client, err := nclient6.NewWithConn(conn, hwAddr)
+	if err != nil {
+		l.WithError(err).Error("Giving up on DHCPv6, couldn't set up client")
+		_ = conn.Close()
 		errorChannel <- err
 		return
 	}
@@ -903,6 +982,9 @@ func (c *cmdForknet) dhcpRunV6(errorChannel chan error, ready func(), iface stri
 			t1 = time.Minute
 		}
 
+		// The server may be the instance itself, don't let it have us renew in a tight loop.
+		t1 = max(t1, dhcpv6MinRenewal)
+
 		j := time.Duration(int64(t1) / 20) // 5%
 		if j > 0 {
 			t1 += time.Duration(rand.Int63n(int64(2*j))) - j
@@ -970,23 +1052,59 @@ func (c *cmdForknet) dhcpRunV6(errorChannel chan error, ready func(), iface stri
 	}
 }
 
-// readFileLimited reads at most limit bytes of a file the instance may have planted.
-func readFileLimited(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path)
+// openNetworkRoot opens the instance directory, the network directory in it can't be trusted.
+func (c *cmdForknet) openNetworkRoot() (*os.Root, string, error) {
+	root, err := os.OpenRoot(filepath.Dir(c.instNetworkPath))
+	if err != nil {
+		return nil, "", err
+	}
+
+	return root, filepath.Base(c.instNetworkPath), nil
+}
+
+// readNetworkFile reads at most limit bytes of a regular file in the instance's network directory.
+func (c *cmdForknet) readNetworkFile(name string, limit int64) ([]byte, error) {
+	root, dir, err := c.openNetworkRoot()
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	f, err := root.OpenFile(filepath.Join(dir, name), os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 
 	defer func() { _ = f.Close() }()
 
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%q isn't a regular file", name)
+	}
+
 	return io.ReadAll(io.LimitReader(f, limit))
+}
+
+// writeNetworkFile writes a file in the instance's network directory.
+func (c *cmdForknet) writeNetworkFile(name string, data []byte, perm os.FileMode) error {
+	root, dir, err := c.openNetworkRoot()
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	return root.WriteFile(filepath.Join(dir, name), data, perm)
 }
 
 // Get a stable DUID, recording it on disk.
 func (c *cmdForknet) loadOrCreateDUID(ifaces []net.Interface) (dhcpv6.DUID, error) {
-	duidPath := filepath.Join(c.instNetworkPath, "dhcp6.duid")
-
-	bb, err := readFileLimited(duidPath, 4096)
+	bb, err := c.readNetworkFile("dhcp6.duid", 4096)
 	if err == nil {
 		duid, err := dhcpv6.DUIDFromBytes(bb)
 		if err == nil {
@@ -1020,7 +1138,7 @@ func (c *cmdForknet) loadOrCreateDUID(ifaces []net.Interface) (dhcpv6.DUID, erro
 		LinkLayerAddr: hwAddr,
 	}
 
-	err = os.WriteFile(duidPath, duid.ToBytes(), 0o600)
+	err = c.writeNetworkFile("dhcp6.duid", duid.ToBytes(), 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -1030,7 +1148,7 @@ func (c *cmdForknet) loadOrCreateDUID(ifaces []net.Interface) (dhcpv6.DUID, erro
 
 // parseInitialResolvConf records any pre-existing resolv.conf values for merging with DHCP ones.
 func (c *cmdForknet) parseInitialResolvConf() {
-	content, err := os.ReadFile(filepath.Join(c.instNetworkPath, "resolv.conf"))
+	content, err := c.readNetworkFile("resolv.conf", 1024*1024)
 	if err != nil {
 		return
 	}
@@ -1056,7 +1174,7 @@ func (c *cmdForknet) parseInitialResolvConf() {
 func (c *cmdForknet) loadInterfaces(l *logrus.Logger) map[string]instanceDrivers.OCINetworkInterface {
 	ifaces := map[string]instanceDrivers.OCINetworkInterface{}
 
-	content, err := os.ReadFile(filepath.Join(c.instNetworkPath, "interfaces.json"))
+	content, err := c.readNetworkFile("interfaces.json", 1024*1024)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			l.WithError(err).Warning("Unable to read interfaces.json file")
@@ -1202,7 +1320,7 @@ func (c *cmdForknet) dhcpApplyDNS(l *logrus.Logger) error {
 	sb.WriteString("options edns0\n")
 
 	// Write in place as the file is bind-mounted into the container.
-	err := os.WriteFile(filepath.Join(c.instNetworkPath, "resolv.conf"), []byte(sb.String()), 0o644)
+	err := c.writeNetworkFile("resolv.conf", []byte(sb.String()), 0o644)
 	if err != nil {
 		l.WithError(err).Error("Giving up on DHCP, couldn't write resolv.conf")
 		return err
@@ -1261,33 +1379,29 @@ func (c *cmdForknet) disableIPv6Gateway(iface string) error {
 }
 
 func (c *cmdForknet) installDefaultRouteV4(iface string, gw net.IP) error {
-	// List all IPv4 routes in the main table; we'll filter default routes (Dst == nil) locally.
-	routes, err := (&ip.Route{
-		Family: ip.FamilyV4,
-		Table:  "main",
-	}).List()
-	if err != nil {
-		return err
-	}
-
 	var currentOwnerIf string
 	var currentOwnerGw net.IP
 
-	for _, r := range routes {
-		// Only consider default routes (no destination)
-		if r.Route != nil {
-			continue
-		}
-
+	// Only go through the IPv4 default routes in the main table, the instance controls how many routes there are.
+	err := (&ip.Route{
+		Family: ip.FamilyV4,
+		Table:  "main",
+		Route:  &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)},
+	}).ListIter(func(r ip.Route) bool {
 		// r.DevName may be empty if not resolvable; skip such entries
 		if r.DevName == "" {
-			continue
+			return true
 		}
 
 		if currentOwnerIf == "" || r.DevName < currentOwnerIf {
 			currentOwnerIf = r.DevName
 			currentOwnerGw = r.Via
 		}
+
+		return true
+	})
+	if err != nil {
+		return err
 	}
 
 	// Decide based on lexical order.

@@ -406,6 +406,7 @@ static int create_detached_idmapped_mount(const char *path, const char *fstype)
 import "C"
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -448,6 +449,19 @@ func GetCaps(path string) ([]byte, error) {
 	}
 
 	return []byte(valueStr), nil
+}
+
+// capsRootUID returns the root uid that the capabilities are restricted to (0 prior to revision 3).
+func capsRootUID(caps []byte) int64 {
+	if len(caps) < C.sizeof_struct_vfs_ns_cap_data {
+		return 0
+	}
+
+	if binary.LittleEndian.Uint32(caps)&C.VFS_CAP_REVISION_MASK != C.VFS_CAP_REVISION_3 {
+		return 0
+	}
+
+	return int64(binary.LittleEndian.Uint32(caps[C.sizeof_struct_vfs_ns_cap_data-4:]))
 }
 
 // SetCaps applies the caps for a particular root uid.
@@ -525,12 +539,16 @@ func shiftACLType(path string, aclType int, shiftIDs func(uid int64, gid int64) 
 			return fmt.Errorf("Failed to get current ACL value for %s", path)
 		}
 
+		// The qualifier is a copy allocated by libacl.
+		id := int64(*idp)
+		C.acl_free(unsafe.Pointer(idp))
+
 		// Shift the value
 		newID := int64(-1)
 		if tag == C.ACL_USER {
-			newID, _ = shiftIDs(int64(*idp), -1)
+			newID, _ = shiftIDs(id, -1)
 		} else {
-			_, newID = shiftIDs(-1, int64(*idp))
+			_, newID = shiftIDs(-1, id)
 		}
 
 		// Skip values that are out of range.
@@ -568,12 +586,15 @@ func SupportsVFS3FSCaps(prefix string) bool {
 	defer logger.WarnOnError(tmpfile.Close, "Failed to close temporary file")
 	defer logger.WarnOnError(func() error { return os.Remove(tmpfile.Name()) }, "Failed to remove temporary file")
 
-	err = os.Chmod(tmpfile.Name(), 0o001)
+	err = tmpfile.Chmod(0o001)
 	if err != nil {
 		return false
 	}
 
-	cpath := C.CString(tmpfile.Name())
+	// Go through the file descriptor as the file may get replaced in a tree that's in use.
+	fdPath := fmt.Sprintf("/proc/self/fd/%d", tmpfile.Fd())
+
+	cpath := C.CString(fdPath)
 	defer C.free(unsafe.Pointer(cpath))
 
 	r := C.spoof_fs_ns_caps(cpath)
@@ -581,7 +602,7 @@ func SupportsVFS3FSCaps(prefix string) bool {
 		return false
 	}
 
-	cmd := exec.Command(tmpfile.Name())
+	cmd := exec.Command(fdPath)
 	err = cmd.Run()
 	if err != nil {
 		isErrno, errno := getErrno(err)

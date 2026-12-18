@@ -245,7 +245,7 @@ func storagePoolVolumeSnapshotsTypePost(d *Daemon, r *http.Request) response.Res
 			return nil
 		})
 
-		req.Name = fmt.Sprintf(renderedPattern, i)
+		req.Name = strings.Replace(renderedPattern, "%d", strconv.Itoa(i), 1)
 	} else if req.Name == "" && renderedPattern != pattern {
 		req.Name = renderedPattern
 	} else if req.Name != "" {
@@ -544,13 +544,6 @@ func storagePoolVolumeSnapshotsTypeGet(d *Daemon, r *http.Request) response.Resp
 			if err != nil {
 				return response.SmartError(err)
 			}
-
-			volumeUsedBy, err := storagePoolVolumeUsedByGet(s, projectName, poolName, vol)
-			if err != nil {
-				return response.SmartError(err)
-			}
-
-			vol.UsedBy = project.FilterUsedBy(s.Authorizer, r, volumeUsedBy)
 
 			tmp := &api.StorageVolumeSnapshot{}
 			tmp.Config = vol.Config

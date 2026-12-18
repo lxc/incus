@@ -583,6 +583,19 @@ func (d *zfs) CreateVolumeFromBackup(vol Volume, srcBackup backup.Info, srcData 
 			}
 		}
 
+		// Hold custom volumes to their size (instances get theirs from the root disk once created).
+		if v.volType == VolumeTypeCustom {
+			if IsContentBlock(v.contentType) || d.isBlockBacked(v) {
+				err = d.checkReceivedVolumeSize(v)
+			} else {
+				err = d.SetVolumeQuota(v, v.ConfigSize(), false, op)
+			}
+
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+
 		// Only mount instance filesystem volumes for backup.yaml access.
 		if v.volType != VolumeTypeCustom && v.contentType != ContentTypeBlock {
 			// The import requires a mounted volume, so mount it and have it unmounted as a post hook.
@@ -1058,7 +1071,7 @@ func (d *zfs) CreateVolumeFromMigration(vol Volume, conn io.ReadWriteCloser, vol
 
 	if slices.Contains(volTargetArgs.MigrationType.Features, migration.ZFSFeatureMigrationHeader) {
 		// The source will send all of its snapshots with their respective GUID.
-		buf, err := io.ReadAll(conn)
+		buf, err := migration.ReadMessage(conn)
 		if err != nil {
 			return fmt.Errorf("Failed reading ZFS migration header: %w", err)
 		}
@@ -1066,6 +1079,11 @@ func (d *zfs) CreateVolumeFromMigration(vol Volume, conn io.ReadWriteCloser, vol
 		err = json.Unmarshal(buf, &migrationHeader)
 		if err != nil {
 			return fmt.Errorf("Failed decoding ZFS migration header: %w", err)
+		}
+
+		err = migrationHeader.validate()
+		if err != nil {
+			return err
 		}
 	}
 
@@ -3037,7 +3055,7 @@ func (d *zfs) MigrateVolume(vol Volume, conn io.ReadWriteCloser, volSrcArgs *loc
 	var migrationHeader ZFSMetaDataHeader
 
 	if volSrcArgs.Refresh && slices.Contains(volSrcArgs.MigrationType.Features, migration.ZFSFeatureMigrationHeader) {
-		buf, err := io.ReadAll(conn)
+		buf, err := migration.ReadMessage(conn)
 		if err != nil {
 			return fmt.Errorf("Failed reading ZFS migration header: %w", err)
 		}
@@ -3045,6 +3063,11 @@ func (d *zfs) MigrateVolume(vol Volume, conn io.ReadWriteCloser, volSrcArgs *loc
 		err = json.Unmarshal(buf, &migrationHeader)
 		if err != nil {
 			return fmt.Errorf("Failed decoding ZFS migration header: %w", err)
+		}
+
+		err = migrationHeader.validate()
+		if err != nil {
+			return err
 		}
 
 		// If the target has no snapshots we cannot use incremental streams and will do a normal copy operation instead.

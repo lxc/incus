@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/cowsql/go-cowsql/cluster/membership"
 	"github.com/kballard/go-shellquote"
 	"go.yaml.in/yaml/v4"
+	"golang.org/x/sync/semaphore"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/internal/filter"
@@ -149,7 +151,93 @@ func (w *errorRecordingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func compressFile(compress string, infile io.Reader, outfile io.Writer) error {
+// compressorLimiter limits running compressors, server-wide and per project.
+type compressorLimiter struct {
+	global     *semaphore.Weighted
+	perProject int64
+
+	mu       sync.Mutex
+	projects map[string]*compressorProject
+}
+
+// compressorProject tracks the slots of one project, refs counts both holders and waiters.
+type compressorProject struct {
+	slots *semaphore.Weighted
+	refs  int
+}
+
+// newCompressorLimiter leaves at least one slot out of reach of any single project.
+func newCompressorLimiter(slots int64) *compressorLimiter {
+	return &compressorLimiter{
+		global:     semaphore.NewWeighted(slots),
+		perProject: max(1, slots-1),
+		projects:   map[string]*compressorProject{},
+	}
+}
+
+// unref drops the project entry once nothing holds or waits on it.
+func (l *compressorLimiter) unref(projectName string, p *compressorProject) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	p.refs--
+	if p.refs == 0 {
+		delete(l.projects, projectName)
+	}
+}
+
+// acquire waits for a slot and returns the function releasing it.
+func (l *compressorLimiter) acquire(ctx context.Context, projectName string) (func(), error) {
+	l.mu.Lock()
+	p, ok := l.projects[projectName]
+	if !ok {
+		p = &compressorProject{slots: semaphore.NewWeighted(l.perProject)}
+		l.projects[projectName] = p
+	}
+
+	p.refs++
+	l.mu.Unlock()
+
+	// The project slot comes first so that a project never queues for more than its share.
+	err := p.slots.Acquire(ctx, 1)
+	if err != nil {
+		l.unref(projectName, p)
+
+		return nil, err
+	}
+
+	err = l.global.Acquire(ctx, 1)
+	if err != nil {
+		p.slots.Release(1)
+		l.unref(projectName, p)
+
+		return nil, err
+	}
+
+	return func() {
+		l.global.Release(1)
+		p.slots.Release(1)
+		l.unref(projectName, p)
+	}, nil
+}
+
+// compressorSlots limits how many compressors run at once, further requests wait for a slot.
+var compressorSlots = newCompressorLimiter(int64(max(4, runtime.NumCPU()/2)))
+
+// compressFile runs the compressor once a slot is available to the project.
+func compressFile(ctx context.Context, projectName string, compress string, infile io.Reader, outfile io.Writer) error {
+	release, err := compressorSlots.acquire(ctx, projectName)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
+	return runCompressor(ctx, compress, infile, outfile)
+}
+
+// runCompressor runs the compressor, the caller is responsible for holding a slot.
+func runCompressor(ctx context.Context, compress string, infile io.Reader, outfile io.Writer) error {
 	// Compressors with reproducible output and the flags needed for it.
 	reproducible := map[string][]string{
 		"gzip": {"-n"},
@@ -182,11 +270,15 @@ func compressFile(compress string, infile io.Reader, outfile io.Writer) error {
 		}
 
 		args = append(args, "--no-skip", "--force", "--compressor", "xz", tempfile.Name())
-		cmd = exec.Command(args[0], args[1:]...)
+		cmd = exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Stdin = infile
 
 		output, err := cmd.CombinedOutput()
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
 			return fmt.Errorf("tar2sqfs: %v (%v)", err, strings.TrimSpace(string(output)))
 		}
 		// Replay the result to outfile
@@ -224,12 +316,16 @@ func compressFile(compress string, infile io.Reader, outfile io.Writer) error {
 		writer := &errorRecordingWriter{w: outfile}
 		stderr := bytes.Buffer{}
 
-		cmd := exec.Command(fields[0], args...)
+		cmd := exec.CommandContext(ctx, fields[0], args...)
 		cmd.Stdin = infile
 		cmd.Stdout = writer
 		cmd.Stderr = &stderr
 		err := cmd.Run()
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
 			if writer.err != nil {
 				return writer.err
 			}
@@ -407,6 +503,15 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 		}
 	}
 
+	// Wait for a slot (a publish counts as one even when it runs two compressors).
+	releaseCompressor := func() {}
+	if compress != "none" {
+		releaseCompressor, err = compressorSlots.acquire(ctx, c.Project().Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Setup tar, optional compress and sha256 to happen in one pass.
 	wg := sync.WaitGroup{}
 	var compressErr error
@@ -426,7 +531,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 
 		go func() {
 			defer wg.Done()
-			compressErr = compressFile(compress, tarReader, compressWriter)
+			compressErr = runCompressor(ctx, compress, tarReader, compressWriter)
 
 			// If a compression error occurred, close the writer to end the instance export.
 			if compressErr != nil {
@@ -450,7 +555,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 
 		go func() {
 			defer wg.Done()
-			compressErr = compressFile(compress, tarReader, compressWriter)
+			compressErr = runCompressor(ctx, compress, tarReader, compressWriter)
 			// If a compression error occurred, close the writer to end the instance export.
 			if compressErr != nil {
 				_ = rootfsProgressWriter.Close()
@@ -460,6 +565,13 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 		rootfsProgressWriter.WriteCloser = rootfsFile
 		rootfsWriter = io.MultiWriter(rootfsProgressWriter)
 	}
+
+	// Fail any further export writes once the operation gets cancelled.
+	stop := context.AfterFunc(ctx, func() {
+		_ = metaProgressWriter.Close()
+		_ = rootfsProgressWriter.Close()
+	})
+	defer stop()
 
 	// Tracker instance for the export phase.
 	tracker := &ioprogress.ProgressTracker{
@@ -487,6 +599,7 @@ func imgPostInstanceInfo(ctx context.Context, s *state.State, r *http.Request, r
 	_ = metaProgressWriter.Close()
 	_ = rootfsProgressWriter.Close()
 	wg.Wait() // Wait until compression helper has finished if used.
+	releaseCompressor()
 	_ = metaFile.Close()
 	_ = rootfsFile.Close()
 
@@ -742,6 +855,12 @@ func imgPostURLInfo(ctx context.Context, s *state.State, r *http.Request, req ap
 	hash := raw.Header.Get("Incus-Image-Hash")
 	if hash == "" {
 		return nil, errors.New("Missing Incus-Image-Hash header")
+	}
+
+	// Local images are looked up by prefix, so only accept a full fingerprint.
+	err = validate.IsSHA256(hash)
+	if err != nil {
+		return nil, errors.New("Invalid Incus-Image-Hash header")
 	}
 
 	imageURL := raw.Header.Get("Incus-Image-URL")
@@ -1038,7 +1157,8 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 	if ok {
 		props, ok := properties.(map[string]string)
 		if ok {
-			info.Properties = props
+			// Copy as the map is shared with the token operation.
+			info.Properties = maps.Clone(props)
 		}
 	} else {
 		info.Properties = imageMeta.Properties
@@ -1165,7 +1285,7 @@ func getImgPostInfo(ctx context.Context, s *state.State, r *http.Request, buildd
 // the image. No entry in the images database will be created. This implies that
 // imageCreateinPool() should only be called when an image already exists in the
 // database and hence has already a storage volume in at least one storage pool.
-func imageCreateInPool(s *state.State, info *api.Image, storagePool string) error {
+func imageCreateInPool(s *state.State, projectName string, info *api.Image, storagePool string) error {
 	if storagePool == "" {
 		return errors.New("No storage pool specified")
 	}
@@ -1175,7 +1295,7 @@ func imageCreateInPool(s *state.State, info *api.Image, storagePool string) erro
 		return err
 	}
 
-	err = pool.EnsureImage(info.Fingerprint, nil)
+	err = pool.EnsureImage(projectName, info.Fingerprint, nil)
 	if err != nil {
 		return err
 	}
@@ -1303,6 +1423,11 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 
 	var userCanCreateImages bool
 	err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(imageProjectName), auth.EntitlementCanCreateImages)
+	if err == nil && imageProjectName != projectName {
+		// The image is created with the requested project's restrictions, so also require access to that project.
+		err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(projectName), auth.EntitlementCanView)
+	}
+
 	if err == nil {
 		userCanCreateImages = true
 	} else if !api.StatusErrorCheck(err, http.StatusForbidden) {
@@ -1363,6 +1488,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		return err
 	})
 	if err != nil {
+		cleanup(builddir, post)
 		return response.SmartError(err)
 	}
 
@@ -1376,6 +1502,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 	// Is this a container request?
 	_, err = post.Seek(0, io.SeekStart)
 	if err != nil {
+		cleanup(builddir, post)
 		return response.InternalError(err)
 	}
 
@@ -1392,6 +1519,11 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		}
 
 		imageUpload = true
+	}
+
+	if !imageUpload && req.Source == nil {
+		cleanup(builddir, post)
+		return response.BadRequest(errors.New("Missing image source"))
 	}
 
 	// A token only admits the raw upload it was issued for.
@@ -1441,6 +1573,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 
 			_, err = post.Seek(0, io.SeekStart)
 			if err != nil {
+				cleanup(builddir, post)
 				return response.InternalError(err)
 			}
 
@@ -1458,10 +1591,14 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
+	publishCtx, publishCancel := context.WithCancel(context.Background())
+
 	// Begin background operation
 	run := func(op *operations.Operation) error {
 		var err error
 		var info *api.Image
+
+		defer publishCancel()
 
 		// Setup the cleanup function
 		defer cleanup(builddir, post)
@@ -1479,7 +1616,7 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 				info, err = imgPostURLInfo(context.TODO(), s, r, req, op, projectName, budget)
 			default:
 				/* Processing image creation from container */
-				info, err = imgPostInstanceInfo(context.TODO(), s, r, req, op, builddir, budget)
+				info, err = imgPostInstanceInfo(publishCtx, s, r, req, op, builddir, budget)
 			}
 		}
 
@@ -1525,13 +1662,19 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 			}
 		}
 
-		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			imgID, _, err := tx.GetImageByFingerprintPrefix(ctx, info.Fingerprint, dbCluster.ImageFilter{Project: &projectName})
-			if err != nil {
-				return fmt.Errorf("Fetch image %q: %w", info.Fingerprint, err)
-			}
+		var imgID int
 
-			for _, alias := range req.Aliases {
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			imgID, _, err = tx.GetImageByFingerprintPrefix(ctx, info.Fingerprint, dbCluster.ImageFilter{Project: &projectName})
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("Fetch image %q: %w", info.Fingerprint, err)
+		}
+
+		// Use one transaction per alias so that a long list doesn't hold the database.
+		for _, alias := range req.Aliases {
+			err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 				_, _, err := tx.GetImageAlias(ctx, projectName, alias.Name, true)
 				if !response.IsNotFoundError(err) {
 					if err != nil {
@@ -1546,19 +1689,19 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 					return fmt.Errorf("Add new image alias to the database: %w", err)
 				}
 
-				// Add the image alias to the authorizer.
-				err = s.Authorizer.AddImageAlias(ctx, projectName, alias.Name)
-				if err != nil {
-					logger.Error("Failed to add image alias to authorizer", logger.Ctx{"name": alias.Name, "project": projectName, "error": err})
-				}
-
-				s.Events.SendLifecycle(projectName, lifecycle.ImageAliasCreated.Event(alias.Name, projectName, op.Requestor(), logger.Ctx{"target": info.Fingerprint}))
+				return nil
+			})
+			if err != nil {
+				return err
 			}
 
-			return nil
-		})
-		if err != nil {
-			return err
+			// Add the image alias to the authorizer.
+			err = s.Authorizer.AddImageAlias(s.ShutdownCtx, projectName, alias.Name)
+			if err != nil {
+				logger.Error("Failed to add image alias to authorizer", logger.Ctx{"name": alias.Name, "project": projectName, "error": err})
+			}
+
+			s.Events.SendLifecycle(projectName, lifecycle.ImageAliasCreated.Event(alias.Name, projectName, op.Requestor(), logger.Ctx{"target": info.Fingerprint}))
 		}
 
 		// Sync the images between each node in the cluster on demand
@@ -1589,7 +1732,17 @@ func imagesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
-	op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.ImageDownload, nil, metadata, run, nil, nil, r)
+	// Publishing an instance can take arbitrarily long, so allow cancelling it.
+	var cancel func(op *operations.Operation) error
+	if !imageUpload && req.Source.Type != "image" && req.Source.Type != "url" {
+		cancel = func(op *operations.Operation) error {
+			publishCancel()
+
+			return nil
+		}
+	}
+
+	op, err := operations.OperationCreate(s, projectName, operations.OperationClassTask, operationtype.ImageDownload, nil, metadata, run, cancel, nil, r)
 	if err != nil {
 		cleanup(builddir, post)
 		return response.InternalError(err)
@@ -1672,7 +1825,12 @@ func getImageMetadata(fname string) (*api.ImageMetadata, string, error) {
 		}
 
 		if hdr.Name == "metadata.yaml" || hdr.Name == "./metadata.yaml" {
-			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024))
+			// The size limit is per file and another metadata.yaml would add to the first one.
+			if hasMeta {
+				return nil, "unknown", errors.New("Metadata tarball has more than one metadata.yaml")
+			}
+
+			loader, err := yaml.NewLoader(localUtil.MaxBytesReader(tr, 1024*1024), localUtil.YAMLNoAliases)
 			if err != nil {
 				return nil, "unknown", err
 			}
@@ -3392,6 +3550,49 @@ func doImageGet(ctx context.Context, tx *db.ClusterTx, project, fingerprint stri
 	return imgInfo, nil
 }
 
+// imageGetForRequest gets an image for the public endpoints, leaving private images out of a failed lookup for those who can't view the project.
+func imageGetForRequest(d *Daemon, r *http.Request, projectName string, fingerprint string) (*api.Image, error) {
+	s := d.State()
+
+	var info *api.Image
+
+	getImage := func(public bool) error {
+		return s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+			var err error
+
+			info, err = doImageGet(ctx, tx, projectName, fingerprint, public)
+
+			return err
+		})
+	}
+
+	// Access to the image that gets selected is checked by the caller.
+	err := getImage(false)
+	if err == nil || response.IsNotFoundError(err) {
+		return info, err
+	}
+
+	var userCanViewProject bool
+	authorizationErr := s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(projectName), auth.EntitlementCanView)
+	if authorizationErr == nil {
+		userCanViewProject = true
+	} else if !api.StatusErrorCheck(authorizationErr, http.StatusForbidden) {
+		return nil, authorizationErr
+	}
+
+	if d.checkTrustedClient(r) == nil && userCanViewProject {
+		return nil, err
+	}
+
+	// Everyone else only gets to hear about the public images.
+	err = getImage(true)
+	if err != nil {
+		return nil, err
+	}
+
+	return info, nil
+}
+
 // imageValidSecret searches for a token operation of the given type running on any member in the default project that has an
 // images resource matching the specified fingerprint and the metadata secret field matches the specified secret.
 // If an operation is found it is returned and the operation is cancelled. Otherwise nil is returned if not found.
@@ -3555,15 +3756,7 @@ func imageGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Get the image (expand partial fingerprints).
-	var info *api.Image
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		info, err = doImageGet(ctx, tx, projectName, fingerprint, false)
-		if err != nil {
-			return err
-		}
-
-		return nil
-	})
+	info, err := imageGetForRequest(d, r, projectName, fingerprint)
 	if err != nil {
 		// As this is a publicly available function, override any 404 to a standard reply.
 		// This avoids leaking information about the image or project existence.
@@ -4707,14 +4900,8 @@ func imageExport(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
-	var imgInfo *api.Image
-
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		// Get the image (expand the fingerprint).
-		_, imgInfo, err = tx.GetImage(ctx, fingerprint, dbCluster.ImageFilter{Project: &projectName})
-
-		return err
-	})
+	// Get the image (expand the fingerprint).
+	imgInfo, err := imageGetForRequest(d, r, projectName, fingerprint)
 	if err != nil {
 		// As this is a publicly available function, override any 404 to a standard reply.
 		// This avoids leaking information about the image or project existence.
@@ -4775,6 +4962,10 @@ func imageExport(d *Daemon, r *http.Request) response.Response {
 		if err != nil {
 			return response.SmartError(err)
 		}
+
+		// Forward the selected fingerprint, the other node would expand a partial one among all images.
+		r.URL.Path = api.NewURL().Path(version.APIVersion, "images", imgInfo.Fingerprint, "export").String()
+		r.URL.RawPath = ""
 
 		return response.ForwardedResponse(client, r)
 	}

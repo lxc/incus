@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -244,6 +245,37 @@ func lxcStatusCode(lxcState liblxc.State) api.StatusCode {
 	}[int(lxcState)]
 }
 
+// lxcCheckCommandSocket checks that the name doesn't share its liblxc command socket with another container.
+func lxcCheckCommandSocket(ctx context.Context, tx *db.ClusterTx, lxcPath string, projectName string, instanceName string, instanceID int) error {
+	cname := project.Instance(projectName, instanceName)
+	addr := lxcCommandSocket(lxcPath, cname)
+
+	// Only the hashed form used by liblxc for long names can be shared.
+	if addr == "@"+lxcPath+"/"+cname+"/command" {
+		return nil
+	}
+
+	instType := instancetype.Container
+	dbInstances, err := cluster.GetInstances(ctx, tx.Tx(), cluster.InstanceFilter{Type: &instType})
+	if err != nil {
+		return err
+	}
+
+	for _, dbInst := range dbInstances {
+		if dbInst.ID == instanceID {
+			continue
+		}
+
+		if lxcCommandSocket(lxcPath, project.Instance(dbInst.Project, dbInst.Name)) == addr {
+			logger.Warn("Refusing instance name sharing its LXC command socket", logger.Ctx{"project": projectName, "instance": instanceName, "otherProject": dbInst.Project, "otherInstance": dbInst.Name})
+
+			return fmt.Errorf("Instance name %q conflicts with the LXC command socket of another instance", instanceName)
+		}
+	}
+
+	return nil
+}
+
 // lxcCreate creates the DB storage records and sets up instance devices.
 // Returns a revert fail function that can be used to undo this function if a subsequent step fails.
 func lxcCreate(s *state.State, args db.InstanceArgs, p api.Project, partialDeviceValidation bool, op *operations.Operation) (instance.Instance, revert.Hook, error) {
@@ -303,6 +335,14 @@ func lxcCreate(s *state.State, args db.InstanceArgs, p api.Project, partialDevic
 
 	// When not a snapshot, perform full validation.
 	if !args.Snapshot {
+		// Check the command socket once recorded so that concurrent creations can't all pass.
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			return lxcCheckCommandSocket(ctx, tx, s.OS.LxcPath, d.project.Name, d.name, d.id)
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+
 		// Validate expanded config (allows mixed instance types for profiles).
 		err = instance.ValidConfig(s.OS, d.expandedConfig, true, instancetype.Any)
 		if err != nil {
@@ -692,37 +732,18 @@ func (d *lxc) findIdmap() (*idmap.Set, int64, error) {
 
 	sort.Sort(mapentries)
 
-	for i := range mapentries.Entries {
-		if i == 0 {
-			if mapentries.Entries[0].HostID < offset+size {
-				offset = mapentries.Entries[0].HostID + mapentries.Entries[0].MapRange
-				continue
-			}
-
-			set, err := mkIdmap(offset, size)
-			if err != nil && errors.Is(err, idmap.ErrHostIDIsSubID) {
-				return nil, 0, err
-			}
-
-			return set, offset, nil
-		}
-
-		if mapentries.Entries[i-1].HostID+mapentries.Entries[i-1].MapRange > offset {
-			offset = mapentries.Entries[i-1].HostID + mapentries.Entries[i-1].MapRange
+	// Find the first gap that fits, only ever moving the offset up.
+	for _, entry := range mapentries.Entries {
+		// Skip ranges ending below the offset (non-isolated containers record a base of 0).
+		if entry.HostID+entry.MapRange <= offset {
 			continue
 		}
 
-		offset = mapentries.Entries[i-1].HostID + mapentries.Entries[i-1].MapRange
-		if offset+size <= mapentries.Entries[i].HostID {
-			set, err := mkIdmap(offset, size)
-			if err != nil && errors.Is(err, idmap.ErrHostIDIsSubID) {
-				return nil, 0, err
-			}
-
-			return set, offset, nil
+		if offset+size <= entry.HostID {
+			break
 		}
 
-		offset = mapentries.Entries[i].HostID + mapentries.Entries[i].MapRange
+		offset = entry.HostID + entry.MapRange
 	}
 
 	if offset+size <= d.state.OS.IdmapSet.Entries[0].HostID+d.state.OS.IdmapSet.Entries[0].MapRange {
@@ -1501,6 +1522,11 @@ func (d *lxc) IdmappedStorage(fspath string, fstype string) idmap.StorageType {
 }
 
 func (d *lxc) devIncusEventSend(eventType string, eventMessage map[string]any) error {
+	// Streams opened before the guest API was disabled may still be listening.
+	if util.IsFalse(d.expandedConfig["security.guestapi"]) {
+		return nil
+	}
+
 	event := jmap.Map{}
 	event["type"] = eventType
 	event["timestamp"] = time.Now()
@@ -1803,6 +1829,9 @@ func (d *lxc) deviceDetachNIC(configCopy map[string]string, netIF []deviceConfig
 // If the mount DevPath is empty the mount action is treated as unmount.
 func (d *lxc) deviceHandleMounts(mounts []deviceConfig.MountEntryItem) error {
 	for _, mount := range mounts {
+		// The mount helpers refuse symlinks and "..", so only hand them a clean path.
+		targetPath := filepath.Join("/", mount.TargetPath)
+
 		if mount.DevPath != "" {
 			flags := 0
 
@@ -1827,13 +1856,13 @@ func (d *lxc) deviceHandleMounts(mounts []deviceConfig.MountEntryItem) error {
 			}
 
 			// Mount it into the container.
-			err := d.insertMount(mount.DevPath, mount.TargetPath, mount.FSType, flags, idmapType)
+			err := d.insertMount(mount.DevPath, targetPath, mount.FSType, flags, idmapType)
 			if err != nil {
 				return fmt.Errorf("Failed to add mount for device inside container: %s", err)
 			}
 		} else {
 			err := func() error {
-				relativeTargetPath := strings.TrimPrefix(mount.TargetPath, "/")
+				relativeTargetPath := strings.TrimPrefix(targetPath, "/")
 
 				// Connect to files API.
 				files, err := d.FileSFTP()
@@ -1845,13 +1874,13 @@ func (d *lxc) deviceHandleMounts(mounts []deviceConfig.MountEntryItem) error {
 
 				_, err = files.Lstat(relativeTargetPath)
 				if err == nil {
-					err := d.removeMount(mount.TargetPath)
+					err := d.removeMount(targetPath)
 					if err != nil {
 						return fmt.Errorf("Error unmounting the device path inside container: %s", err)
 					}
 
 					// Only remove mountpoints created in /dev.
-					if strings.HasPrefix(mount.TargetPath, "dev/") {
+					if strings.HasPrefix(relativeTargetPath, "dev/") {
 						err := files.Remove(relativeTargetPath)
 						if err != nil {
 							return err
@@ -2170,7 +2199,8 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 
 		// Allocate a map when missing (e.g. after a rebuild of a never-started
 		// instance) or when the current one is outside the host's allowed range.
-		if d.state.OS.IdmapSet != nil && (nextMap == nil || !d.state.OS.IdmapSet.Includes(nextMap)) {
+		// With no host range, findIdmap fails instead of starting without a map.
+		if nextMap == nil || (d.state.OS.IdmapSet != nil && !d.state.OS.IdmapSet.Includes(nextMap)) {
 			// Update the idmap, keeping the allocation locked until it's persisted.
 			err = func() error {
 				idmapLock.Lock()
@@ -2324,14 +2354,30 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 		return "", nil, err
 	}
 
-	err = os.MkdirAll(d.DevicesPath(), 0o711)
-	if err != nil {
-		return "", nil, err
+	// Only root in the container needs to traverse those (through its group so it can't alter them).
+	rootGID := int64(0)
+	if nextIdmap != nil {
+		_, rootGID = nextIdmap.ShiftIntoNS(0, 0)
+		if rootGID < 0 {
+			rootGID = 0
+		}
 	}
 
-	err = os.MkdirAll(d.ShmountsPath(), 0o711)
-	if err != nil {
-		return "", nil, err
+	for _, dirPath := range []string{d.DevicesPath(), d.ShmountsPath()} {
+		err = os.MkdirAll(dirPath, 0o710)
+		if err != nil {
+			return "", nil, err
+		}
+
+		err = os.Chown(dirPath, 0, int(rootGID))
+		if err != nil {
+			return "", nil, err
+		}
+
+		err = os.Chmod(dirPath, 0o710)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 
 	volatileSet := make(map[string]string)
@@ -2476,6 +2522,10 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			}
 
 			for _, mount := range runConf.Mounts {
+				if mount.TargetPath == "" {
+					return "", nil, fmt.Errorf("Failed to setup device mount %q: %w", dev.Name(), errors.New("Missing mount target path"))
+				}
+
 				if slices.Contains(mount.Opts, "propagation") && !liblxc.RuntimeLiblxcVersionAtLeast(liblxc.Version(), 3, 0, 0) {
 					return "", nil, fmt.Errorf("Failed to setup device mount %q: %w", dev.Name(), errors.New("liblxc 3.0 is required for mount propagation configuration"))
 				}
@@ -2701,7 +2751,7 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 		lxcMounts := []string{"/dev", "/proc", "/sys", "/sys/fs/cgroup"}
 		for _, mount := range cc.ConfigItem("lxc.mount.entry") {
 			fields := strings.Split(mount, " ")
-			if len(fields) < 2 || fields[1][0] == '/' {
+			if len(fields) < 2 || fields[1] == "" || fields[1][0] == '/' {
 				continue
 			}
 
@@ -2759,12 +2809,17 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 		// Mount /run as a tmpfs if it isn't already mounted and the image's /run is empty.
 		if !slices.Contains(lxcMounts, "/run") {
 			runEmpty := true
-			runDir, err := rootfsRoot.Open("run")
+
+			// Only open a directory, anything else (such as a FIFO) could block.
+			runDir, err := rootfsRoot.OpenFile("run", os.O_RDONLY|unix.O_DIRECTORY, 0)
 			if err == nil {
 				names, _ := runDir.Readdirnames(1)
 				runEmpty = len(names) == 0
 
 				_ = runDir.Close()
+			} else if errors.Is(err, unix.ENOTDIR) {
+				// Can't mount over something that isn't a directory.
+				runEmpty = false
 			}
 
 			if runEmpty {
@@ -2789,9 +2844,19 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			return "", nil, err
 		}
 
-		err = os.MkdirAll(filepath.Join(d.RootfsPath(), "etc"), 0o755)
-		if err != nil && !os.IsExist(err) {
+		err = rootfsRoot.Mkdir("etc", 0o755)
+		if err != nil && !errors.Is(err, fs.ErrExist) {
 			return "", nil, err
+		}
+
+		// Refuse an image-planted /etc that isn't a directory.
+		etcInfo, err := rootfsRoot.Lstat("etc")
+		if err != nil {
+			return "", nil, err
+		}
+
+		if !etcInfo.IsDir() {
+			return "", nil, errors.New("Invalid OCI container: /etc isn't a directory")
 		}
 
 		err = instRoot.WriteFile("network/hosts", fmt.Appendf(nil, `127.0.0.1   localhost
@@ -3142,7 +3207,7 @@ func (d *lxc) start(stateful bool, op *operationlock.InstanceOperation) error {
 
 	// Setup a new operation if needed.
 	if op == nil {
-		op, err = operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionStart, []operationlock.Action{operationlock.ActionRestart, operationlock.ActionRestore}, false, false)
+		op, err = operationlock.CreateWaitGetOwn(d.Project().Name, d.Name(), d.op, operationlock.ActionStart, []operationlock.Action{operationlock.ActionRestart, operationlock.ActionRestore}, false, false)
 		if err != nil {
 			if errors.Is(err, operationlock.ErrNonReusuableSucceeded) {
 				// An existing matching operation has now succeeded, return.
@@ -3754,9 +3819,9 @@ func (d *lxc) Rebuild(img *api.Image, op *operations.Operation) error {
 // exit so the container's cgroup can be fully cleaned up.
 func (d *lxc) stopDHCPClient() {
 	networkPath := filepath.Join(d.Path(), "network")
-	pidPath := filepath.Join(networkPath, "dhcp.pid")
 
-	dhcpPIDStr, err := readRegularFileInRoot(networkPath, "dhcp.pid")
+	// The network directory itself can't be trusted either.
+	dhcpPIDStr, err := readRegularFileInRoot(d.Path(), "network/dhcp.pid")
 	if err != nil {
 		return
 	}
@@ -3774,7 +3839,7 @@ func (d *lxc) stopDHCPClient() {
 	defer func() { _ = pidFd.Close() }()
 
 	// Guard against PID reuse and a planted PID file, the helper names the instance's network path.
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", dhcpPID))
+	cmdline, err := linux.GetProcessCmdline(dhcpPID)
 	if err != nil || !strings.Contains(string(cmdline), networkPath) || (!strings.HasPrefix(string(cmdline), "[incus dhcp]") && !strings.Contains(string(cmdline), "forknet\x00dhcp")) {
 		return
 	}
@@ -3788,7 +3853,13 @@ func (d *lxc) stopDHCPClient() {
 	fds := []unix.PollFd{{Fd: int32(pidFd.Fd()), Events: unix.POLLIN}}
 	_, _ = unix.Poll(fds, 5000)
 
-	_ = os.Remove(pidPath)
+	instRoot, err := os.OpenRoot(d.Path())
+	if err != nil {
+		return
+	}
+
+	_ = instRoot.Remove("network/dhcp.pid")
+	_ = instRoot.Close()
 }
 
 // onStopNS is triggered by LXC's stop hook once a container is shutdown but before the container's
@@ -4140,18 +4211,28 @@ func (d *lxc) getLxcState() (liblxc.State, error) {
 		return liblxc.StateMap["STOPPED"], err
 	}
 
-	monitor := make(chan liblxc.State, 1)
+	var lxcState liblxc.State
 
-	go func(c *liblxc.Container) {
-		monitor <- c.State()
-	}(cc)
+	// The container can only be running if its own LXC monitor is the one answering.
+	running, err := d.monitorQuery(func() error {
+		monitor := make(chan liblxc.State, 1)
 
-	select {
-	case lxcState := <-monitor:
-		return lxcState, nil
-	case <-time.After(5 * time.Second):
-		return liblxc.StateMap["FROZEN"], errors.New("Monitor is unresponsive")
+		go func(c *liblxc.Container) {
+			monitor <- c.State()
+		}(cc)
+
+		select {
+		case lxcState = <-monitor:
+			return nil
+		case <-time.After(5 * time.Second):
+			return errors.New("Monitor is unresponsive")
+		}
+	})
+	if err != nil || !running {
+		return liblxc.StateMap["STOPPED"], err
 	}
+
+	return lxcState, nil
 }
 
 // RenderWithUsage renders the API response including disk usage.
@@ -4474,6 +4555,15 @@ func (d *lxc) Restore(sourceContainer instance.Instance, stateful bool, diskOnly
 	if err != nil {
 		op.Done(err)
 		return err
+	}
+
+	// Check the snapshot's root disk before stopping the instance and restoring its volume.
+	if !diskOnly {
+		err = d.validateRestore(sourceContainer)
+		if err != nil {
+			op.Done(err)
+			return err
+		}
 	}
 
 	// Stop the container.
@@ -4915,6 +5005,16 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 		return err
 	}
 
+	if !d.IsSnapshot() {
+		// Check the command socket of the new name before touching storage.
+		err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			return lxcCheckCommandSocket(ctx, tx, d.state.OS.LxcPath, d.project.Name, newName, d.id)
+		})
+		if err != nil {
+			return err
+		}
+	}
+
 	if d.IsRunning() {
 		return errors.New("Renaming of running instance not allowed")
 	}
@@ -4936,8 +5036,10 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 
 	defer op.Done(nil)
 
-	// Clean things up.
-	d.cleanup()
+	// Clean things up (a snapshot's paths are nested in those of its instance).
+	if !d.IsSnapshot() {
+		d.cleanup()
+	}
 
 	pool, err := storagePools.LoadByInstance(d.state, d)
 	if err != nil {
@@ -5005,6 +5107,12 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 			return cluster.RenameInstanceSnapshot(ctx, tx.Tx(), d.project.Name, oldParts[0], oldParts[1], newParts[1])
 		}
 
+		// Check again as the name gets recorded.
+		err := lxcCheckCommandSocket(ctx, tx, d.state.OS.LxcPath, d.project.Name, newName, d.id)
+		if err != nil {
+			return err
+		}
+
 		return cluster.RenameInstance(ctx, tx.Tx(), d.project.Name, oldName, newName)
 	})
 	if err != nil {
@@ -5012,25 +5120,27 @@ func (d *lxc) Rename(newName string, applyTemplateTrigger bool) error {
 		return fmt.Errorf("Failed renaming instance: %w", err)
 	}
 
-	// Rename the logging path.
-	newFullName := project.Instance(d.Project().Name, d.Name())
-	_ = os.RemoveAll(internalUtil.LogPath(newFullName))
-	if util.PathExists(d.LogPath()) {
-		err := os.Rename(d.LogPath(), internalUtil.LogPath(newFullName))
-		if err != nil {
-			d.logger.Error("Failed renaming instance", ctxMap)
-			return fmt.Errorf("Failed renaming instance: %w", err)
+	// Move the host-side paths (a snapshot has none of its own).
+	if !d.IsSnapshot() {
+		// Rename the logging path.
+		newFullName := project.Instance(d.Project().Name, newName)
+		_ = os.RemoveAll(internalUtil.LogPath(newFullName))
+		if util.PathExists(d.LogPath()) {
+			err := os.Rename(d.LogPath(), internalUtil.LogPath(newFullName))
+			if err != nil {
+				d.logger.Error("Failed renaming instance", ctxMap)
+				return fmt.Errorf("Failed renaming instance: %w", err)
+			}
 		}
-	}
 
-	// Rename the runtime path.
-	newFullName = project.Instance(d.Project().Name, d.Name())
-	_ = os.RemoveAll(internalUtil.RunPath(newFullName))
-	if util.PathExists(d.RunPath()) {
-		err := os.Rename(d.RunPath(), internalUtil.RunPath(newFullName))
-		if err != nil {
-			d.logger.Error("Failed renaming instance", ctxMap)
-			return fmt.Errorf("Failed renaming instance: %w", err)
+		// Rename the runtime path.
+		_ = os.RemoveAll(internalUtil.RunPath(newFullName))
+		if util.PathExists(d.RunPath()) {
+			err := os.Rename(d.RunPath(), internalUtil.RunPath(newFullName))
+			if err != nil {
+				d.logger.Error("Failed renaming instance", ctxMap)
+				return fmt.Errorf("Failed renaming instance: %w", err)
+			}
 		}
 	}
 
@@ -5131,7 +5241,7 @@ func (d *lxc) CGroupSet(key string, value string) error {
 // Update applies updated config.
 func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 	// Setup a new operation
-	op, err := operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionUpdate, []operationlock.Action{operationlock.ActionRestart, operationlock.ActionRestore}, false, false)
+	op, err := operationlock.CreateWaitGetOwn(d.Project().Name, d.Name(), d.op, operationlock.ActionUpdate, []operationlock.Action{operationlock.ActionRestart, operationlock.ActionRestore}, false, false)
 	if err != nil {
 		return fmt.Errorf("Failed to create instance update operation: %w", err)
 	}
@@ -5160,8 +5270,14 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 	}
 
 	if userRequested {
+		// Don't let the config or devices grow past the limits.
+		err := cluster.CheckGrowth(d.localConfig, args.Config, d.localDevices.CloneNative(), args.Devices.CloneNative())
+		if err != nil {
+			return err
+		}
+
 		// Validate the new config
-		err := instance.ValidConfig(d.state.OS, args.Config, false, d.dbType)
+		err = instance.ValidConfig(d.state.OS, args.Config, false, d.dbType)
 		if err != nil {
 			return fmt.Errorf("Invalid config: %w", err)
 		}
@@ -5295,17 +5411,19 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 	changedConfig := []string{}
 	for key := range oldExpandedConfig {
 		if oldExpandedConfig[key] != d.expandedConfig[key] {
-			if !slices.Contains(changedConfig, key) {
-				changedConfig = append(changedConfig, key)
-			}
+			changedConfig = append(changedConfig, key)
 		}
 	}
 
 	for key := range d.expandedConfig {
-		if oldExpandedConfig[key] != d.expandedConfig[key] {
-			if !slices.Contains(changedConfig, key) {
-				changedConfig = append(changedConfig, key)
-			}
+		// Keys present in the old config were handled above.
+		_, ok := oldExpandedConfig[key]
+		if ok {
+			continue
+		}
+
+		if d.expandedConfig[key] != "" {
+			changedConfig = append(changedConfig, key)
 		}
 	}
 
@@ -5455,40 +5573,26 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		}
 	}
 
-	if slices.Contains(changedConfig, "security.idmap.isolated") || slices.Contains(changedConfig, "security.idmap.base") || slices.Contains(changedConfig, "security.idmap.size") || slices.Contains(changedConfig, "raw.idmap") || slices.Contains(changedConfig, "security.privileged") {
-		// Keep the allocation locked until the config is written to the database below.
-		idmapLock.Lock()
-		defer idmapLock.Unlock()
-
-		var idmapSet *idmap.Set
-		base := int64(0)
-		if !d.IsPrivileged() {
-			// Update the idmap.
-			idmapSet, base, err = d.findIdmap()
-			if err != nil {
-				return fmt.Errorf("Failed to get ID map: %w", err)
-			}
-		}
-
-		jsonIdmap, err := idmapSet.ToJSON()
+	idmapChanged := slices.Contains(changedConfig, "security.idmap.isolated") || slices.Contains(changedConfig, "security.idmap.base") || slices.Contains(changedConfig, "security.idmap.size") || slices.Contains(changedConfig, "raw.idmap") || slices.Contains(changedConfig, "security.privileged")
+	if idmapChanged && !d.IsPrivileged() {
+		// Fail early if no ID map is available (allocated with the database update below).
+		_, _, err = d.findIdmap()
 		if err != nil {
-			return fmt.Errorf("Failed to encode ID map: %w", err)
+			return fmt.Errorf("Failed to get ID map: %w", err)
 		}
-
-		d.localConfig["volatile.idmap.next"] = jsonIdmap
-		d.localConfig["volatile.idmap.base"] = fmt.Sprintf("%v", base)
-
-		// Invalidate the idmap cache.
-		d.idmapset = nil
 	}
 
 	isRunning := d.IsRunning()
 
 	// Use the device interface to apply update changes.
-	err = d.devicesUpdate(d, removeDevices, addDevices, updateDevices, oldExpandedDevices, isRunning, userRequested)
+	rootDiskUpdate, err := d.devicesUpdate(d, removeDevices, addDevices, updateDevices, oldExpandedDevices, isRunning, userRequested)
 	if err != nil {
 		return err
 	}
+
+	// Restore the live limits if a later step fails.
+	reverter := revert.New()
+	defer reverter.Fail()
 
 	// Apply the live changes
 	if isRunning {
@@ -5575,13 +5679,23 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 					priority = 10
 				}
 
+				oldPriorityInt := 5
+				if oldExpandedConfig[key] != "" {
+					oldPriorityInt, err = strconv.Atoi(oldExpandedConfig[key])
+					if err != nil {
+						return err
+					}
+				}
+
+				reverter.Add(func() { _ = cg.SetBlkioWeight(max(int64(oldPriorityInt*100), 10)) })
+
 				err = cg.SetBlkioWeight(priority)
 				if err != nil {
 					return err
 				}
 			} else if key == "limits.memory.oom_priority" {
 				// Configure the OOM priority.
-				err = d.setOOMPriority(cc.InitPid())
+				err = d.setOOMPriority(d.InitPID())
 				if err != nil {
 					d.logger.Warn("Failed to set OOM priority", logger.Ctx{
 						"err":      err,
@@ -5629,38 +5743,30 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 					oldSoftLimit = -1
 				}
 
+				// A value of -1 was unlimited and is restored as such.
 				revertMemory := func() {
-					if oldSoftLimit != -1 {
-						_ = cg.SetMemorySoftLimit(oldSoftLimit)
-					}
-
-					if oldLimit != -1 {
-						_ = cg.SetMemoryLimit(oldLimit)
-					}
-
-					if oldMemswLimit != -1 {
-						_ = cg.SetMemorySwapLimit(oldMemswLimit)
-					}
+					_ = cg.SetMemorySoftLimit(oldSoftLimit)
+					_ = cg.SetMemoryLimit(oldLimit)
+					_ = cg.SetMemorySwapLimit(oldMemswLimit)
 				}
+
+				reverter.Add(revertMemory)
 
 				// Reset everything
 				if cgroup.Supports(cgroup.MemorySwap) {
 					err = cg.SetMemorySwapLimit(-1)
 					if err != nil {
-						revertMemory()
 						return err
 					}
 				}
 
 				err = cg.SetMemoryLimit(-1)
 				if err != nil {
-					revertMemory()
 					return err
 				}
 
 				err = cg.SetMemorySoftLimit(-1)
 				if err != nil {
-					revertMemory()
 					return err
 				}
 
@@ -5669,13 +5775,11 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 					// Set new limit.
 					err = cg.SetMemorySoftLimit(memoryInt)
 					if err != nil {
-						revertMemory()
 						return err
 					}
 				} else {
 					err = cg.SetMemoryLimit(memoryInt)
 					if err != nil {
-						revertMemory()
 						return err
 					}
 
@@ -5684,7 +5788,6 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 						if err != nil {
 							// Ignore missing swap accounting unless explicitly configured.
 							if memorySwap != "" || !errors.Is(err, cgroup.ErrControllerMissing) {
-								revertMemory()
 								return err
 							}
 						}
@@ -5692,13 +5795,11 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 						// Additional memory as swap.
 						swapInt, err := units.ParseByteSizeString(memorySwap)
 						if err != nil {
-							revertMemory()
 							return err
 						}
 
 						err = cg.SetMemorySwapLimit(swapInt)
 						if err != nil {
-							revertMemory()
 							return err
 						}
 					}
@@ -5749,6 +5850,16 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 					return err
 				}
 
+				oldCPUShares, oldCPUCfsQuota, oldCPUCfsPeriod, err := cgroup.ParseCPU(oldExpandedConfig["limits.cpu.allowance"], oldExpandedConfig["limits.cpu.priority"])
+				if err != nil {
+					return err
+				}
+
+				reverter.Add(func() {
+					_ = cg.SetCPUShare(oldCPUShares)
+					_ = cg.SetCPUCfsLimit(oldCPUCfsPeriod, oldCPUCfsQuota)
+				})
+
 				err = cg.SetCPUShare(cpuShares)
 				if err != nil {
 					return err
@@ -5762,6 +5873,16 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 				if !cgroup.Supports(cgroup.Pids) {
 					continue
 				}
+
+				oldValueInt := int64(-1)
+				if oldExpandedConfig[key] != "" {
+					oldValueInt, err = strconv.ParseInt(oldExpandedConfig[key], 10, 64)
+					if err != nil {
+						return err
+					}
+				}
+
+				reverter.Add(func() { _ = cg.SetMaxProcesses(oldValueInt) })
 
 				if value == "" {
 					err = cg.SetMaxProcesses(-1)
@@ -5805,6 +5926,16 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 					}
 				}
 
+				oldValueInt := int64(-1)
+				if oldExpandedConfig[key] != "" {
+					oldValueInt, err = units.ParseByteSizeString(oldExpandedConfig[key])
+					if err != nil {
+						return err
+					}
+				}
+
+				reverter.Add(func() { _ = cg.SetHugepagesLimit(pageType, oldValueInt) })
+
 				err = cg.SetHugepagesLimit(pageType, valueInt)
 				if err != nil {
 					return err
@@ -5827,6 +5958,40 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		}
 	}
 
+	// Update the root disk last as a resize can't be reverted if something else fails.
+	err = rootDiskUpdate()
+	if err != nil {
+		return err
+	}
+
+	idmapUnlock := func() {}
+	if idmapChanged {
+		// Update the idmap, keeping the allocation locked until it's persisted.
+		idmapLock.Lock()
+		idmapUnlock = sync.OnceFunc(idmapLock.Unlock)
+		defer idmapUnlock()
+
+		var idmapSet *idmap.Set
+		base := int64(0)
+		if !d.IsPrivileged() {
+			idmapSet, base, err = d.findIdmap()
+			if err != nil {
+				return fmt.Errorf("Failed to get ID map: %w", err)
+			}
+		}
+
+		jsonIdmap, err := idmapSet.ToJSON()
+		if err != nil {
+			return fmt.Errorf("Failed to encode ID map: %w", err)
+		}
+
+		d.localConfig["volatile.idmap.next"] = jsonIdmap
+		d.localConfig["volatile.idmap.base"] = fmt.Sprintf("%v", base)
+
+		// Invalidate the idmap cache.
+		d.idmapset = nil
+	}
+
 	// Finally, apply the changes to the database
 	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		// Snapshots should update only their descriptions and expiry date.
@@ -5837,6 +6002,11 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		object, err := cluster.GetInstance(ctx, tx.Tx(), d.project.Name, d.name)
 		if err != nil {
 			return err
+		}
+
+		// Don't write to another instance which took over the name.
+		if object.ID != d.id {
+			return api.StatusErrorf(http.StatusConflict, "Instance %q was replaced by another instance", d.name)
 		}
 
 		object.Description = d.description
@@ -5874,12 +6044,18 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 			return err
 		}
 
-		// Re-check the project limits with the new config recorded, concurrent updates each passed on the old one.
+		// Re-check the project limits and restrictions with the new config recorded.
 		return project.CheckLimits(tx, d.project.Name)
 	})
+
+	idmapUnlock()
+
 	if err != nil {
 		return fmt.Errorf("Failed to update database: %w", err)
 	}
+
+	// The new limits are on record from here.
+	reverter.Success()
 
 	err = d.UpdateBackupFile()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -6091,7 +6267,7 @@ func (d *lxc) Export(metaWriter io.Writer, rootfsWriter io.Writer, properties ma
 			return nil, err
 		}
 
-		err = yaml.Load(content, &meta)
+		err = yaml.Load(content, &meta, localUtil.YAMLNoAliases)
 		if err != nil {
 			_ = metaTarWriter.Close()
 			if rootfsTarWriter != nil {
@@ -6352,19 +6528,24 @@ func (d *lxc) MigrateSend(args instance.MigrateSendArgs) error {
 
 	// Check for an existing operation.
 
-	// Setup a new operation.
-	op := operationlock.Get(d.Project().Name, d.Name())
-	if op != nil && op.ActionMatch(operationlock.ActionMigrate) {
-		return errors.New("The instance is already being migrated")
-	}
+	// Setup a new operation, unless the caller already holds the lock.
+	var op *operationlock.InstanceOperation
+	if args.InstanceOperation == nil {
+		op = operationlock.Get(d.Project().Name, d.Name())
+		if op != nil && op.ActionMatch(operationlock.ActionMigrate) {
+			return errors.New("The instance is already being migrated")
+		}
 
-	op, err := operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionMigrate, nil, false, true)
-	if err != nil {
-		return err
+		var err error
+
+		op, err = operationlock.CreateWaitGet(d.Project().Name, d.Name(), d.op, operationlock.ActionMigrate, nil, false, true)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Let an ongoing snapshot finish first.
-	err = d.migrateSnapshotWait()
+	err := d.migrateSnapshotWait()
 	if err != nil {
 		op.Done(err)
 		return err
@@ -7345,6 +7526,10 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			ClusterMoveSourceName: args.ClusterMoveSourceName,
 			StoragePool:           args.StoragePool,
 			DependentVolumes:      dependentVolumes,
+			AllowDependentVolumes: args.AllowDependentVolumes,
+			AllowBaseImage:        args.AllowBaseImage,
+
+			DependentVolumeCreated: args.DependentVolumeCreated,
 		}
 
 		// At this point we have already figured out the parent container's root
@@ -7414,6 +7599,10 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			}
 		}
 
+		// Get the function undoing the creation of the dependent volumes.
+		var dependentVolumesCleanup func()
+		volTargetArgs.DependentVolumesHook = func(cleanup func()) { dependentVolumesCleanup = cleanup }
+
 		err = pool.CreateInstanceFromMigration(d, filesystemConn, volTargetArgs, d.op)
 		if err != nil {
 			return fmt.Errorf("Failed creating instance on target: %w", err)
@@ -7438,13 +7627,8 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		}
 
 		// Delete the dependent volumes created above on error, a refresh reuses existing ones.
-		if !volTargetArgs.Refresh && len(dependentVolumes) > 0 {
-			storageProjectName, err := project.StorageVolumeProject(d.state.DB.Cluster, d.project.Name, db.StoragePoolVolumeTypeCustom)
-			if err != nil {
-				return err
-			}
-
-			reverter.Add(func() { storagePools.DeleteDependentVolumes(d.state, storageProjectName, dependentVolumes) })
+		if !volTargetArgs.Refresh && dependentVolumesCleanup != nil {
+			reverter.Add(dependentVolumesCleanup)
 		}
 
 		// For containers, the fs map of the source is sent as part of the migration
@@ -7930,8 +8114,6 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 			}
 
 			// Perform some early security checks on the template itself.
-			relPath := strings.TrimLeft(tplPath, "/")
-
 			if filepath.Base(tpl.Template) != tpl.Template {
 				return errors.New("Template path is attempting to read outside of template directory")
 			}
@@ -7954,35 +8136,22 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 				return errors.New("Template file isn't a regular file")
 			}
 
-			// Create the directory hierarchy, this has to be done
-			// somewhat manually as we not only need to create anything that's missing
-			// but also set the correct uid/gid.
-			relDir := path.Dir(relPath)
-
-			parent := ""
-			for part := range strings.SplitSeq(relDir, "/") {
-				if part == "" || part == "." {
-					continue
-				}
-
-				cur := path.Join(parent, part)
-
-				err = rootfs.Mkdir(cur, 0o755)
-				if err == nil {
-					// Fix ownership of any directory we just created.
-					err = rootfs.Chown(cur, int(rootUID), int(rootGID))
-					if err != nil {
-						return fmt.Errorf("Failed to set ownership on template directory: %w", err)
-					}
-				} else if !errors.Is(err, fs.ErrExist) {
-					return fmt.Errorf("Failed to create template directory: %w", err)
-				}
-
-				parent = cur
+			// Open the target directory, creating anything that's missing with the
+			// correct uid/gid and without trusting what unprivileged users control.
+			dir, name, err := internalUtil.OpenTrustedParent(rootfs, tplPath, int(rootUID), int(rootGID))
+			if errors.Is(err, internalUtil.ErrUntrustedPath) {
+				d.logger.Warn("Skipping template", logger.Ctx{"path": tplPath, "err": err})
+				return nil
 			}
 
+			if err != nil {
+				return fmt.Errorf("Failed to open template directory: %w", err)
+			}
+
+			defer logger.WarnOnError(dir.Close, "Failed to close template directory")
+
 			// Check whether the target file already exists.
-			_, err = rootfs.Stat(relPath)
+			_, err = dir.Lstat(name)
 			existing := err == nil
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("Failed to check template file: %w", err)
@@ -7993,10 +8162,22 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 					return nil
 				}
 
-				// Open the existing file
-				w, err = rootfs.OpenFile(relPath, os.O_WRONLY|os.O_TRUNC, 0)
+				// Open the existing file (without blocking on a FIFO).
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_TRUNC|unix.O_NONBLOCK, 0)
 				if err != nil {
 					return fmt.Errorf("Failed to create template file: %w", err)
+				}
+
+				// Only write to regular files.
+				targetInfo, err := w.Stat()
+				if err != nil {
+					_ = w.Close()
+					return fmt.Errorf("Failed to check template file: %w", err)
+				}
+
+				if !targetInfo.Mode().IsRegular() {
+					_ = w.Close()
+					return fmt.Errorf("Template target %q isn't a regular file", tplPath)
 				}
 			} else {
 				// UID and GID
@@ -8041,7 +8222,7 @@ func (d *lxc) templateApplyNow(trigger instance.TemplateTrigger) error {
 				}
 
 				// Create the file itself beneath the rootfs.
-				w, err = rootfs.OpenFile(relPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode.Perm())
+				w, err = dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode.Perm())
 				if err != nil {
 					return err
 				}
@@ -8289,9 +8470,9 @@ func (d *lxc) FileSFTPConn() (net.Conn, error) {
 			return
 		}
 
-		// Write PID file.
-		pidFile := filepath.Join(d.RunPath(), "forkfile.pid")
-		err = os.WriteFile(pidFile, fmt.Appendf(nil, "%d\n", forkfile.Process.Pid), 0o600)
+		// Write down our process tracking.
+		pidFile := filepath.Join(d.RunPath(), "forkfile.yaml")
+		err = subprocess.NewProcessFromPID(forkfile.Path, forkfile.Args[1:], forkfile.Process.Pid).Save(pidFile)
 		if err != nil {
 			_ = forkfile.Process.Kill()
 			_ = forkfile.Wait()
@@ -8430,7 +8611,7 @@ func (d *lxc) PortForwardConn(address string, port int) (net.Conn, error) {
 
 // stopForkFile attempts to send SIGTERM (if force is true) or SIGINT to forkfile then waits for it to exit.
 func (d *lxc) stopForkfile(force bool) {
-	var pid int64
+	var p *subprocess.Process
 
 	// Make sure that when the function exits, no forkfile is running by acquiring the lock (which indicates
 	// that forkfile isn't running and holding the lock) and then releasing it.
@@ -8445,9 +8626,9 @@ func (d *lxc) stopForkfile(force bool) {
 		}
 
 		// Its clients decide how long a graceful stop takes, don't let them hold things up forever.
-		if pid > 0 {
-			d.logger.Warn("Killing forkfile that didn't stop in time", logger.Ctx{"pid": pid})
-			_ = unix.Kill(int(pid), unix.SIGKILL)
+		if p != nil {
+			d.logger.Warn("Killing forkfile that didn't stop in time", logger.Ctx{"pid": p.PID})
+			_ = p.Signal(int64(unix.SIGKILL))
 		}
 
 		ctx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
@@ -8461,24 +8642,23 @@ func (d *lxc) stopForkfile(force bool) {
 		unlock()
 	}()
 
-	content, err := os.ReadFile(filepath.Join(d.RunPath(), "forkfile.pid"))
+	// Import the process tracking, a bare PID may have been reused.
+	var err error
+
+	p, err = subprocess.ImportProcess(filepath.Join(d.RunPath(), "forkfile.yaml"))
 	if err != nil {
+		p = nil
 		return
 	}
 
-	pid, err = strconv.ParseInt(strings.TrimSpace(string(content)), 10, 64)
-	if err != nil {
-		return
-	}
-
-	d.logger.Debug("Stopping forkfile", logger.Ctx{"pid": pid, "force": force})
+	d.logger.Debug("Stopping forkfile", logger.Ctx{"pid": p.PID, "force": force})
 
 	if force {
 		// Forcefully kill the running process.
-		_ = unix.Kill(int(pid), unix.SIGTERM)
+		_ = p.Signal(int64(unix.SIGTERM))
 	} else {
 		// Try to send SIGINT to forkfile to indicate it should not accept any new connection.
-		_ = unix.Kill(int(pid), unix.SIGINT)
+		_ = p.Signal(int64(unix.SIGINT))
 	}
 }
 
@@ -8571,8 +8751,16 @@ func (d *lxc) ConsoleLog(opts liblxc.ConsoleLogOptions) (string, error) {
 	return string(msg), nil
 }
 
+// lxcExecAttachTimeout is how long forkexec gets to attach to the container.
+const lxcExecAttachTimeout = 30 * time.Second
+
 // Exec executes a command inside the instance.
 func (d *lxc) Exec(req api.InstanceExecPost, stdin *os.File, stdout *os.File, stderr *os.File) (instance.Cmd, error) {
+	// The instance may have been frozen since the request was validated.
+	if d.IsFrozen() {
+		return nil, errors.New("Instance is frozen")
+	}
+
 	// Generate the LXC config if missing.
 	configPath := filepath.Join(d.RunPath(), "lxc.conf")
 	if !util.PathExists(configPath) {
@@ -8636,6 +8824,9 @@ func (d *lxc) Exec(req api.InstanceExecPost, stdin *os.File, stdout *os.File, st
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 
+	// Use a separate process group so that a stalled attach can be killed as a whole.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
 	// Mitigation for CVE-2019-5736
 	useRexec := false
 	if d.expandedConfig["raw.idmap"] != "" {
@@ -8682,34 +8873,105 @@ func (d *lxc) Exec(req api.InstanceExecPost, stdin *os.File, stdout *os.File, st
 		return nil, err
 	}
 
+	defer func() { _ = wStatus.Close() }()
+
 	// Setup the environment PIPE
 	rEnv, wEnv, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
 
-	cmd.ExtraFiles = []*os.File{stdin, stdout, stderr, wStatus, rEnv}
-	err = cmd.Start()
-	_ = wStatus.Close()
-	_ = rEnv.Close()
+	defer func() { _ = rEnv.Close() }()
+	defer func() { _ = wEnv.Close() }()
+
+	// Setup the PIPE holding the command back until the LXC monitor has been checked.
+	rGate, wGate, err := os.Pipe()
 	if err != nil {
-		_ = wEnv.Close()
 		return nil, err
 	}
 
-	_, err = wEnv.Write(envBuf)
-	_ = wEnv.Close()
+	defer func() { _ = rGate.Close() }()
+	defer func() { _ = wGate.Close() }()
+
+	var attachedPid int32
+
+	cmd.ExtraFiles = []*os.File{stdin, stdout, stderr, wStatus, rEnv, rGate}
+
+	// Attach one command at a time so that a container stalling the attach can't pile up helpers.
+	lockCtx, lockCancel := context.WithTimeout(context.Background(), lxcExecAttachTimeout)
+	defer lockCancel()
+
+	unlock, err := locking.Lock(lockCtx, fmt.Sprintf("forkexec_%d", d.id))
 	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil, fmt.Errorf("Failed to pass the environment to forkexec: %w", err)
+		return nil, errors.New("Timed out attaching to the instance")
 	}
 
-	attachedPid := linux.ReadPid(rStatus)
+	defer unlock()
+
+	// liblxc attaches to what the LXC monitor tells it, so that must be the container's own.
+	running, err := d.monitorQuery(func() error {
+		err := cmd.Start()
+		if err != nil {
+			return err
+		}
+
+		_ = wStatus.Close()
+		_ = rEnv.Close()
+
+		_, err = wEnv.Write(envBuf)
+		_ = wEnv.Close()
+		if err != nil {
+			return fmt.Errorf("Failed to pass the environment to forkexec: %w", err)
+		}
+
+		// A frozen cgroup in the container stalls the attach, don't wait for it forever.
+		_ = rStatus.SetReadDeadline(time.Now().Add(lxcExecAttachTimeout))
+
+		err = binary.Read(rStatus, binary.NativeEndian, &attachedPid)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return errors.New("Timed out attaching to the instance")
+		}
+
+		if err != nil {
+			attachedPid = -1
+		}
+
+		return nil
+	})
+	if err == nil && !running {
+		err = errors.New("Instance is not running")
+	}
+
+	if err != nil {
+		// Have the attached child exit without running the command.
+		_ = wGate.Close()
+
+		if attachedPid > 0 {
+			_ = unix.Kill(int(attachedPid), unix.SIGKILL)
+		}
+
+		if cmd.Process != nil {
+			// Kill the whole process group, liblxc's child may be what is stuck.
+			_ = unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
+			_ = cmd.Wait()
+		}
+
+		return nil, err
+	}
+
 	if attachedPid <= 0 {
 		_ = cmd.Wait()
 		d.logger.Error("Failed to retrieve PID of executing child process")
 		return nil, errors.New("Failed to retrieve PID of executing child process")
+	}
+
+	// Let the command run.
+	_, err = wGate.Write([]byte{0})
+	if err != nil {
+		_ = unix.Kill(int(attachedPid), unix.SIGKILL)
+		_ = cmd.Wait()
+
+		return nil, err
 	}
 
 	d.logger.Debug("Retrieved PID of executing child process", logger.Ctx{"attachedPid": attachedPid})
@@ -9041,7 +9303,7 @@ func (d *lxc) unmount() error {
 // we'll have a deadlock (with a timeout but still). The InitPID() call here is
 // the exception since the seccomp notifier will make sure to always pass a
 // valid PID.
-func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID int, idmapType idmap.StorageType) error {
+func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID int, idmapType idmap.StorageType, exclusive bool) error {
 	pid := mntnsPID
 	if pid <= 0 {
 		// Get the init PID
@@ -9111,6 +9373,12 @@ func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID i
 		target = "/" + target
 	}
 
+	// Exclusive mounts get a newly created target and fail if one exists.
+	exclusiveStr := "0"
+	if exclusive {
+		exclusiveStr = "1"
+	}
+
 	_, err = subprocess.RunCommandInheritFds(
 		context.Background(),
 		[]*os.File{pidFd},
@@ -9124,39 +9392,15 @@ func (d *lxc) insertMountGo(source, target, fstype string, flags int, mntnsPID i
 		target,
 		string(idmapType),
 		fmt.Sprintf("%d", shiftfsFlags),
+		exclusiveStr,
 	)
 	if err != nil {
-		return err
-	}
+		var exitErr *exec.ExitError
 
-	return nil
-}
+		if exclusive && errors.As(err, &exitErr) && exitErr.ExitCode() == int(unix.EEXIST) {
+			return fmt.Errorf("Mount target %q already exists: %w", target, unix.EEXIST)
+		}
 
-func (d *lxc) insertMountLXC(source, target, fstype string, flags int) error {
-	cname := project.Instance(d.Project().Name, d.Name())
-	configPath := filepath.Join(d.RunPath(), "lxc.conf")
-	if fstype == "" {
-		fstype = "none"
-	}
-
-	if !strings.HasPrefix(target, "/") {
-		target = "/" + target
-	}
-
-	_, err := subprocess.RunCommand(
-		d.state.OS.ExecPath,
-		"forkmount",
-		"lxc-mount",
-		"--",
-		cname,
-		d.state.OS.LxcPath,
-		configPath,
-		source,
-		target,
-		fstype,
-		fmt.Sprintf("%d", flags),
-	)
-	if err != nil {
 		return err
 	}
 
@@ -9218,35 +9462,37 @@ func (d *lxc) insertMount(source, target, fstype string, flags int, idmapType id
 		return d.moveMount(source, target, fstype, flags, idmapType)
 	}
 
-	if idmapType == idmap.StorageTypeNone {
-		return d.insertMountLXC(source, target, fstype, flags)
-	}
-
-	return d.insertMountGo(source, target, fstype, flags, -1, idmapType)
+	return d.insertMountGo(source, target, fstype, flags, -1, idmapType, false)
 }
 
 func (d *lxc) removeMount(mount string) error {
 	// Get the init PID
-	if d.InitPID() == -1 {
+	pid := d.InitPID()
+	if pid == -1 {
 		// Container isn't running
 		return errors.New("Can't remove mount from stopped container")
 	}
 
-	configPath := filepath.Join(d.RunPath(), "lxc.conf")
-	cname := project.Instance(d.Project().Name, d.Name())
+	pidFdNr, pidFd, err := seccomp.MakePidFd(pid)
+	if err != nil {
+		return err
+	}
+
+	defer logger.WarnOnError(pidFd.Close, "Failed to close PID fd")
 
 	if !strings.HasPrefix(mount, "/") {
 		mount = "/" + mount
 	}
 
-	_, err := subprocess.RunCommand(
+	_, err = subprocess.RunCommandInheritFds(
+		context.Background(),
+		[]*os.File{pidFd},
 		d.state.OS.ExecPath,
 		"forkmount",
-		"lxc-umount",
+		"go-umount",
 		"--",
-		cname,
-		d.state.OS.LxcPath,
-		configPath,
+		fmt.Sprintf("%d", pid),
+		fmt.Sprintf("%d", pidFdNr),
 		mount,
 	)
 	if err != nil {
@@ -9308,9 +9554,9 @@ func (d *lxc) InsertSeccompUnixDevice(prefix string, m deviceConfig.Device, pid 
 	devPath := dev.HostPath
 	tgtPath := dev.RelativePath
 
-	// Bind-mount it into the container
+	// Bind-mount it into the container, as mknod it must never land on an existing path.
 	defer logger.WarnOnError(func() error { return os.Remove(devPath) }, "Failed to remove device path")
-	return d.insertMountGo(devPath, tgtPath, "none", unix.MS_BIND, pid, idmap.StorageTypeNone)
+	return d.insertMountGo(devPath, tgtPath, "none", unix.MS_BIND, pid, idmap.StorageTypeNone, true)
 }
 
 func (d *lxc) removeUnixDevices() error {
@@ -9336,7 +9582,7 @@ func (d *lxc) removeUnixDevices() error {
 
 		// Unmount bind mounts left behind by a failed restore before removing their mountpoints.
 		devicePath := filepath.Join(d.DevicesPath(), f.Name())
-		err := unix.Unmount(devicePath, 0)
+		err := unix.Unmount(devicePath, unix.UMOUNT_NOFOLLOW)
 		if err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOENT) {
 			errs = append(errs, fmt.Errorf("Failed unmounting unix device %q: %w", devicePath, err))
 			continue
@@ -9510,7 +9756,7 @@ func (d *lxc) removeDiskDevices() error {
 		}
 
 		// Always try to unmount the host side
-		_ = unix.Unmount(filepath.Join(d.DevicesPath(), f.Name()), unix.MNT_DETACH)
+		_ = unix.Unmount(filepath.Join(d.DevicesPath(), f.Name()), unix.MNT_DETACH|unix.UMOUNT_NOFOLLOW)
 
 		// Remove the entry
 		diskPath := filepath.Join(d.DevicesPath(), f.Name())
@@ -9566,6 +9812,37 @@ func (d *lxc) LockExclusive() (*operationlock.InstanceOperation, error) {
 	return op, err
 }
 
+// monitorQuery runs a liblxc query of the container's LXC monitor, returns false if the container isn't running.
+func (d *lxc) monitorQuery(query func() error) (bool, error) {
+	return lxcMonitorQuery(d.state.OS.LxcPath, project.Instance(d.Project().Name, d.Name()), query)
+}
+
+// monitorFd runs a liblxc query of the container's LXC monitor for a file descriptor.
+func (d *lxc) monitorFd(query func() (*os.File, error)) (*os.File, error) {
+	var f *os.File
+
+	running, err := d.monitorQuery(func() error {
+		var err error
+
+		f, err = query()
+
+		return err
+	})
+	if err == nil && !running {
+		err = errors.New("Instance is not running")
+	}
+
+	if err != nil {
+		if f != nil {
+			_ = f.Close()
+		}
+
+		return nil, err
+	}
+
+	return f, nil
+}
+
 // InitPID returns PID of init process.
 func (d *lxc) InitPID() int {
 	// Load the go-lxc struct
@@ -9574,7 +9851,23 @@ func (d *lxc) InitPID() int {
 		return -1
 	}
 
-	return cc.InitPid()
+	pid := -1
+
+	running, err := d.monitorQuery(func() error {
+		pid = cc.InitPid()
+
+		return nil
+	})
+	if err != nil {
+		d.logger.Warn("Failed getting the init PID from the LXC monitor", logger.Ctx{"err": err})
+		return -1
+	}
+
+	if !running {
+		return -1
+	}
+
+	return pid
 }
 
 // InitPidFd returns pidfd of init process.
@@ -9585,7 +9878,7 @@ func (d *lxc) InitPidFd() (*os.File, error) {
 		return nil, err
 	}
 
-	return cc.InitPidFd()
+	return d.monitorFd(cc.InitPidFd)
 }
 
 // DevptsFd returns dirfd of devpts mount.
@@ -9598,7 +9891,7 @@ func (d *lxc) DevptsFd() (*os.File, error) {
 
 	defer d.release()
 
-	return cc.DevptsFd()
+	return d.monitorFd(cc.DevptsFd)
 }
 
 // CurrentIdmap returns current IDMAP.

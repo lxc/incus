@@ -53,7 +53,7 @@ The following configuration options are available for load balancers:
 
 The following requirements must be met for valid listen addresses:
 
-- Allowed listen addresses must be defined in the uplink network's `ipv{n}.routes` settings or the project's {config:option}`project-restricted:restricted.networks.subnets` setting (if set).
+- Allowed listen addresses must be defined in the uplink network's `ipv{n}.routes` settings and, in a restricted project, in the project's {config:option}`project-restricted:restricted.networks.subnets` setting (without it, a restricted project can't use any listen address).
 - The listen address must not overlap with a subnet that is in use with another network or entity in that network.
 
 (network-load-balancers-backend-specifications)=
@@ -100,6 +100,9 @@ incus network load-balancer port add <network_name> <listen_address> <protocol> 
 
 You can specify a single listen port or a set of ports.
 The backend(s) specified must have target port(s) settings compatible with the port's listen port(s) setting.
+
+Every listen port is load balanced to every backend of its port specification.
+A network load balancer is limited to a total of 1048576 such combinations of listen port and backend.
 
 ### Port properties
 

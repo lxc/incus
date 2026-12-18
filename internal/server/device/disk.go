@@ -55,6 +55,9 @@ const diskSourceCloudInit = "cloud-init:config"
 // Special disk "source" value used for generating a VM agent ISO.
 const diskSourceAgent = "agent:config"
 
+// Maximum size of the config data on a VM agent ISO (size of the devices tmpfs it gets copied to).
+const diskAgentConfigMaxSize = 250 * 1024 * 1024
+
 // Special disk "source" identifier used for tmpfs mounts.
 const diskSourceTmpfs = "tmpfs:"
 
@@ -1110,24 +1113,19 @@ func (d *disk) validateEnvironmentSourcePath() error {
 		return fmt.Errorf("Failed accessing source path %q for disk %q: %w", sourceHostPath, d.name, err)
 	}
 
-	// If project not default then check if using restricted disk paths.
-	// Default project cannot be restricted, so don't bother loading the project config in that case.
+	// If restricted disk paths are in force, check the source is allowed and record its allowed parent for device start.
 	instProject := d.inst.Project()
-	if instProject.Name != api.ProjectDefaultName {
-		// If restricted disk paths are in force, then check the disk's source is allowed, and record the
-		// allowed parent path for later user during device start up sequence.
-		if util.IsTrue(instProject.Config["restricted"]) && instProject.Config["restricted.devices.disk.paths"] != "" {
-			allowed, restrictedParentSourcePath := project.CheckRestrictedDevicesDiskPaths(instProject.Config, d.config["source"])
-			if !allowed {
-				return fmt.Errorf("Disk source path %q not allowed by project for disk %q", d.config["source"], d.name)
-			}
-
-			if util.IsTrue(d.config["shift"]) {
-				return errors.New(`The "shift" property cannot be used with a restricted source path`)
-			}
-
-			d.restrictedParentSourcePath = restrictedParentSourcePath
+	if util.IsTrue(instProject.Config["restricted"]) && instProject.Config["restricted.devices.disk.paths"] != "" {
+		allowed, restrictedParentSourcePath := project.CheckRestrictedDevicesDiskPaths(instProject.Config, d.config["source"])
+		if !allowed {
+			return fmt.Errorf("Disk source path %q not allowed by project for disk %q", d.config["source"], d.name)
 		}
+
+		if util.IsTrue(d.config["shift"]) {
+			return errors.New(`The "shift" property cannot be used with a restricted source path`)
+		}
+
+		d.restrictedParentSourcePath = restrictedParentSourcePath
 	}
 
 	return nil
@@ -2782,6 +2780,20 @@ func (d *disk) localSourceOpen(srcPath string) (*os.File, error) {
 	return f, nil
 }
 
+// storagePoolVolumeConfigSet sets the given config keys on a volume, reloading it so concurrent changes are kept.
+func (d *disk) storagePoolVolumeConfigSet(projectName string, volumeName string, volumeType int, changes map[string]string) error {
+	return d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbVolume, err := tx.GetStoragePoolVolume(ctx, d.pool.ID(), projectName, volumeType, volumeName, true)
+		if err != nil {
+			return err
+		}
+
+		maps.Copy(dbVolume.Config, changes)
+
+		return tx.UpdateStoragePoolVolume(ctx, projectName, volumeName, volumeType, d.pool.ID(), dbVolume.Description, dbVolume.Config)
+	})
+}
+
 func (d *disk) storagePoolVolumeAttachShift(projectName, poolName, volumeName string, volumeType int, remapPath string) error {
 	var err error
 	var dbVolume *db.StorageVolume
@@ -2838,8 +2850,6 @@ func (d *disk) storagePoolVolumeAttachShift(projectName, poolName, volumeName st
 		}
 	}
 
-	poolVolumePut.Config["volatile.idmap.next"] = nextJSONMap
-
 	if !nextIdmap.Equals(lastIdmap) {
 		d.logger.Debug("Shifting storage volume")
 
@@ -2895,7 +2905,8 @@ func (d *disk) storagePoolVolumeAttachShift(projectName, poolName, volumeName st
 				// If we're the only one who's attached that container
 				// we can shift the storage volume.
 				// I'm not sure if we want some locking here.
-				if volumeUsedBy[0].Name() != d.inst.Name() {
+				// Instance names are only unique within a project.
+				if volumeUsedBy[0].Project().Name != d.inst.Project().Name || volumeUsedBy[0].Name() != d.inst.Name() {
 					return errors.New("Idmaps of container and storage volume are not identical")
 				}
 			}
@@ -2946,11 +2957,10 @@ func (d *disk) storagePoolVolumeAttachShift(projectName, poolName, volumeName st
 		return err
 	}
 
-	// Update last idmap.
-	poolVolumePut.Config["volatile.idmap.last"] = jsonIdmap
-
-	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return tx.UpdateStoragePoolVolume(ctx, projectName, volumeName, volumeType, d.pool.ID(), poolVolumePut.Description, poolVolumePut.Config)
+	// Only update the idmap keys, the rest of the config may have changed during the shift.
+	err = d.storagePoolVolumeConfigSet(projectName, volumeName, volumeType, map[string]string{
+		"volatile.idmap.next": nextJSONMap,
+		"volatile.idmap.last": jsonIdmap,
 	})
 	if err != nil {
 		return err
@@ -3606,9 +3616,46 @@ func (d *disk) liveMigrationISO(isoPath string) bool {
 	return ok && receiver.IsLiveMigration() && util.PathExists(isoPath)
 }
 
+// diskCheckAgentConfigSize checks that the config data at the provided path fits on a VM agent ISO.
+func diskCheckAgentConfigSize(configPath string) error {
+	var size int64
+
+	return filepath.WalkDir(internalUtil.AddSlash(configPath), func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		// Count one ISO block per entry.
+		size += 2048
+
+		if entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+
+			// Use the apparent size as holes get read too (capped to avoid an overflow).
+			size += min(info.Size(), diskAgentConfigMaxSize)
+		}
+
+		if size > diskAgentConfigMaxSize {
+			return fmt.Errorf("Instance config data is too large for the agent drive (maximum is %s)", units.GetByteSizeStringIEC(diskAgentConfigMaxSize, 0))
+		}
+
+		return nil
+	})
+}
+
 // generateVMAgent generates an ISO containing the VM agent binary and config.
 // Returns the path to the ISO.
 func (d *disk) generateVMAgentDrive() (string, error) {
+	// Check the config data ahead of taking the lock as its size isn't bound by the volume size.
+	configPath := filepath.Join(d.inst.Path(), "config")
+	err := diskCheckAgentConfigSize(configPath)
+	if err != nil {
+		return "", err
+	}
+
 	// Take a lock to avoid concurrent start/migrate filling up the disk.
 	diskISOGenerateMu.Lock()
 	defer diskISOGenerateMu.Unlock()
@@ -3618,12 +3665,8 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 		return isoPath, nil
 	}
 
-	scratchDir := filepath.Join(d.inst.DevicesPath(), linux.PathNameEncode(d.name))
-	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
-
 	// Check we have the mkisofs or genisoimage tool available.
 	var mkisofsPath string
-	var err error
 	mkisofsPath, err = exec.LookPath("mkisofs")
 	if err != nil {
 		mkisofsPath, err = exec.LookPath("genisoimage")
@@ -3632,14 +3675,15 @@ func (d *disk) generateVMAgentDrive() (string, error) {
 		}
 	}
 
-	// Create agent drive dir.
-	err = os.MkdirAll(scratchDir, 0o100)
+	// Create agent drive dir (always a new one so it can't be another device's path).
+	scratchDir, err := os.MkdirTemp(d.inst.DevicesPath(), "iso.")
 	if err != nil {
 		return "", err
 	}
 
+	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
+
 	// Copy the instance config data over.
-	configPath := filepath.Join(d.inst.Path(), "config")
 	_, err = rsync.LocalCopy(configPath, scratchDir, "", false)
 	if err != nil {
 		return "", err
@@ -3705,20 +3749,19 @@ func (d *disk) generateVMConfigDrive() (string, error) {
 		return isoPath, nil
 	}
 
-	scratchDir := filepath.Join(d.inst.DevicesPath(), linux.PathNameEncode(d.name))
-	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
-
 	// Check we have the mkisofs tool available.
 	mkisofsPath, err := exec.LookPath("mkisofs")
 	if err != nil {
 		return "", err
 	}
 
-	// Create config drive dir.
-	err = os.MkdirAll(scratchDir, 0o100)
+	// Create config drive dir (always a new one so it can't be another device's path).
+	scratchDir, err := os.MkdirTemp(d.inst.DevicesPath(), "iso.")
 	if err != nil {
 		return "", err
 	}
+
+	defer logger.WarnOnError(func() error { return os.RemoveAll(scratchDir) }, "Failed to remove scratch directory")
 
 	instanceConfig := d.inst.ExpandedConfig()
 
@@ -3914,6 +3957,14 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 		return nil, err
 	}
 
+	// The pool may not have been loaded if validation failed.
+	if d.pool == nil {
+		d.pool, err = storagePools.LoadByName(d.state, d.config["pool"])
+		if err != nil {
+			return nil, fmt.Errorf("Failed to get storage pool %q: %w", d.config["pool"], err)
+		}
+	}
+
 	var dbVolume *db.StorageVolume
 	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 		dbVolume, err = tx.GetStoragePoolVolume(ctx, d.pool.ID(), storageProjectName, db.StoragePoolVolumeTypeCustom, volName, true)
@@ -3927,8 +3978,7 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 		return func() error { return nil }, nil
 	}
 
-	// Writable shares the config map with dbVolume.
-	oldConfig := maps.Clone(dbVolume.Config)
+	oldDependent := dbVolume.Config["dependent"]
 
 	reverter := revert.New()
 	defer reverter.Fail()
@@ -3971,20 +4021,13 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 			}
 		}
 
-		poolVolumePut := dbVolume.Writable()
-		poolVolumePut.Config["dependent"] = d.config["dependent"]
-
-		err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-			return tx.UpdateStoragePoolVolume(ctx, storageProjectName, volName, db.StoragePoolVolumeTypeCustom, d.pool.ID(), poolVolumePut.Description, poolVolumePut.Config)
-		})
+		err = d.storagePoolVolumeConfigSet(storageProjectName, volName, db.StoragePoolVolumeTypeCustom, map[string]string{"dependent": d.config["dependent"]})
 		if err != nil {
 			return nil, err
 		}
 
 		reverter.Add(func() {
-			_ = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-				return tx.UpdateStoragePoolVolume(ctx, storageProjectName, volName, db.StoragePoolVolumeTypeCustom, d.pool.ID(), dbVolume.Description, oldConfig)
-			})
+			_ = d.storagePoolVolumeConfigSet(storageProjectName, volName, db.StoragePoolVolumeTypeCustom, map[string]string{"dependent": oldDependent})
 		})
 	}
 

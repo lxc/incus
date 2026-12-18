@@ -2,12 +2,14 @@ package device
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +29,9 @@ import (
 
 // idMapper translates on-disk ownership from the instance rootfs into on-disk ownership for the volume.
 type idMapper func(uid int64, gid int64) (int64, int64, error)
+
+// initialCopyDirBatch is how many directory entries get read at a time.
+const initialCopyDirBatch = 100
 
 // initialCopy populates an empty custom volume with the instance's existing content at the device path, once.
 func (d *disk) initialCopy(volMountPath string) error {
@@ -87,17 +92,9 @@ func (d *disk) initialCopy(volMountPath string) error {
 	}
 
 	// Only ever copy into an empty target.
-	entries, err := fs.ReadDir(dstRoot.FS(), ".")
+	empty, err := initialCopyTargetEmpty(dstRoot)
 	if err != nil {
 		return fmt.Errorf("Failed listing volume content: %w", err)
-	}
-
-	empty := true
-	for _, entry := range entries {
-		if entry.Name() != "lost+found" {
-			empty = false
-			break
-		}
 	}
 
 	if empty {
@@ -106,7 +103,10 @@ func (d *disk) initialCopy(volMountPath string) error {
 			return err
 		}
 
-		err = d.copyRootfsPath(c, dstRoot, mapID)
+		// The content comes from the instance, so hold it to the size of the volume.
+		err = withQuotaEnforced(func() error {
+			return d.copyRootfsPath(c, dstRoot, mapID)
+		})
 		if err != nil {
 			return err
 		}
@@ -115,17 +115,76 @@ func (d *disk) initialCopy(volMountPath string) error {
 	}
 
 	// Record the copy so it never happens again for this volume.
-	poolVolumePut := dbVolume.Writable()
-	poolVolumePut.Config["volatile.initial.copied"] = "true"
-
-	err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return tx.UpdateStoragePoolVolume(ctx, storageProjectName, volName, db.StoragePoolVolumeTypeCustom, d.pool.ID(), poolVolumePut.Description, poolVolumePut.Config)
-	})
+	err = d.storagePoolVolumeConfigSet(storageProjectName, volName, db.StoragePoolVolumeTypeCustom, map[string]string{"volatile.initial.copied": "true"})
 	if err != nil {
 		return fmt.Errorf("Failed recording initial copy on volume %q: %w", volName, err)
 	}
 
 	return nil
+}
+
+// initialCopyTargetEmpty returns whether the target holds nothing but lost+found.
+func initialCopyTargetEmpty(dstRoot *os.Root) (bool, error) {
+	dstDir, err := dstRoot.Open(".")
+	if err != nil {
+		return false, err
+	}
+
+	defer logger.WarnOnError(dstDir.Close, "Failed to close volume directory")
+
+	// Two entries are enough as only one of them can be lost+found.
+	names, err := dstDir.Readdirnames(2)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
+
+	for _, name := range names {
+		if name != "lost+found" {
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+// withQuotaEnforced runs f without CAP_SYS_RESOURCE as its holder isn't subject to filesystem quotas.
+func withQuotaEnforced(f func() error) error {
+	errCh := make(chan error, 1)
+
+	go func() {
+		// Capabilities are per thread, so stay on this one.
+		runtime.LockOSThread()
+
+		hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+		caps := [2]unix.CapUserData{}
+
+		err := unix.Capget(&hdr, &caps[0])
+		if err != nil {
+			errCh <- fmt.Errorf("Failed getting capabilities: %w", err)
+			return
+		}
+
+		dropped := caps
+		dropped[unix.CAP_SYS_RESOURCE/32].Effective &^= 1 << (unix.CAP_SYS_RESOURCE % 32)
+
+		err = unix.Capset(&hdr, &dropped[0])
+		if err != nil {
+			errCh <- fmt.Errorf("Failed dropping CAP_SYS_RESOURCE: %w", err)
+			return
+		}
+
+		err = f()
+
+		// A thread that's still locked gets terminated with its goroutine, so only release it once restored.
+		errRestore := unix.Capset(&hdr, &caps[0])
+		if errRestore == nil {
+			runtime.UnlockOSThread()
+		}
+
+		errCh <- err
+	}()
+
+	return <-errCh
 }
 
 // initialCopyIDMapper returns the ownership translation from the rootfs on-disk IDs to the volume on-disk IDs.
@@ -136,9 +195,9 @@ func (d *disk) initialCopyIDMapper(c instance.Container, volConfig map[string]st
 		return nil, err
 	}
 
-	// On-disk idmap of the volume (empty when unshifted or using idmapped mounts).
+	// On-disk idmap of the volume (empty when unshifted or using idmapped mounts), unmapped volumes hold host IDs.
 	var dstIdmap *idmap.Set
-	if util.IsFalseOrEmpty(volConfig["security.unmapped"]) && util.IsFalseOrEmpty(volConfig["security.shifted"]) {
+	if util.IsFalseOrEmpty(volConfig["security.shifted"]) {
 		dstIdmap, err = c.NextIdmap()
 		if err != nil {
 			return nil, err
@@ -208,122 +267,197 @@ func (d *disk) copyRootfsPath(c instance.Container, dstRoot *os.Root, mapID idMa
 
 	d.logger.Debug("Copying instance content into volume", logger.Ctx{"path": d.config["path"]})
 
-	err = d.copyTree(srcRoot, dstRoot, mapID)
+	err = d.copyTree(srcRoot, dstRoot, ".", mapID)
 	if err != nil {
-		// The target was empty, so drop the partial copy to keep the retry path clean.
-		entries, _ := fs.ReadDir(dstRoot.FS(), ".")
-		for _, entry := range entries {
-			if entry.Name() == "lost+found" {
-				continue
-			}
-
-			_ = dstRoot.RemoveAll(entry.Name())
-		}
-
 		return fmt.Errorf("Failed copying %q into the volume: %w", d.config["path"], err)
 	}
 
 	return nil
 }
 
-// copyTree recursively copies directories, regular files and symlinks from src into dst with their metadata.
-func (d *disk) copyTree(src *os.Root, dst *os.Root, mapID idMapper) error {
-	type dirEntry struct {
-		path string
-		info fs.FileInfo
-		uid  int64
-		gid  int64
+// copyTree recursively copies the directory, regular file or symlink at path from src into dst with its metadata.
+func (d *disk) copyTree(src *os.Root, dst *os.Root, path string, mapID idMapper) error {
+	// An os.Root isn't held to the kernel's path length limit, enforce it to bound the recursion.
+	if len(path) >= unix.PathMax {
+		return fmt.Errorf("Failed copying path: %w", unix.ENAMETOOLONG)
 	}
 
-	dirs := []dirEntry{}
+	info, err := src.Lstat(path)
+	if err != nil {
+		return err
+	}
 
-	err := fs.WalkDir(src.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("Failed getting ownership of %q", path)
+	}
+
+	uid, gid, err := mapID(int64(st.Uid), int64(st.Gid))
+	if err != nil {
+		return fmt.Errorf("Failed mapping ownership of %q: %w", path, err)
+	}
+
+	mode := info.Mode()
+	switch {
+	case mode.IsDir():
+		return d.copyDirectory(src, dst, path, info, uid, gid, mapID)
+
+	case mode.IsRegular():
+		return copyRegularFile(src, dst, path, info, uid, gid, mapID)
+
+	case mode&fs.ModeSymlink != 0:
+		target, err := src.Readlink(path)
 		if err != nil {
 			return err
 		}
 
-		info, err := entry.Info()
+		err = dst.Symlink(target, path)
 		if err != nil {
 			return err
 		}
 
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok {
-			return fmt.Errorf("Failed getting ownership of %q", path)
-		}
-
-		uid, gid, err := mapID(int64(st.Uid), int64(st.Gid))
+		err = dst.Lchown(path, int(uid), int(gid))
 		if err != nil {
-			return fmt.Errorf("Failed mapping ownership of %q: %w", path, err)
+			_ = dst.Remove(path)
+			return err
 		}
 
-		mode := info.Mode()
-		switch {
-		case mode.IsDir():
-			if path != "." {
-				err = dst.Mkdir(path, 0o700)
+		return nil
+
+	default:
+		d.logger.Debug("Skipping special file during initial copy", logger.Ctx{"path": path, "mode": mode.String()})
+		return nil
+	}
+}
+
+// copyDirectory copies a single directory along with its content and metadata.
+func (d *disk) copyDirectory(src *os.Root, dst *os.Root, path string, info fs.FileInfo, uid int64, gid int64, mapID idMapper) error {
+	if path != "." {
+		err := dst.Mkdir(path, 0o700)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Keep track of the entry being copied to know what to remove on failure.
+	current := ""
+	copied := false
+
+	err := func() error {
+		srcDir, err := src.Open(path)
+		if err != nil {
+			return err
+		}
+
+		defer logger.WarnOnError(srcDir.Close, "Failed to close source directory")
+
+		// Go through the content in batches as there's no limit on the size of a directory.
+		for {
+			names, err := srcDir.Readdirnames(initialCopyDirBatch)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return err
+			}
+
+			for _, name := range names {
+				current = name
+
+				err = d.copyTree(src, dst, filepath.Join(path, name), mapID)
 				if err != nil {
 					return err
 				}
 			}
 
-			// Directory metadata is applied once its content has been copied.
-			dirs = append(dirs, dirEntry{path: path, info: info, uid: uid, gid: gid})
-			return nil
-
-		case mode.IsRegular():
-			return copyRegularFile(src, dst, path, info, uid, gid)
-
-		case mode&fs.ModeSymlink != 0:
-			target, err := src.Readlink(path)
-			if err != nil {
-				return err
+			if len(names) == 0 {
+				break
 			}
-
-			err = dst.Symlink(target, path)
-			if err != nil {
-				return err
-			}
-
-			return dst.Lchown(path, int(uid), int(gid))
-
-		default:
-			d.logger.Debug("Skipping special file during initial copy", logger.Ctx{"path": path, "mode": mode.String()})
-			return nil
 		}
-	})
+
+		copied = true
+
+		// Directory metadata is applied once its content has been copied so restrictive modes don't get in the way.
+		dstDir, err := dst.Open(path)
+		if err != nil {
+			return err
+		}
+
+		defer logger.WarnOnError(dstDir.Close, "Failed to close destination directory")
+
+		err = copyMetadata(srcDir, dstDir, info, uid, gid, mapID)
+		if err != nil {
+			return fmt.Errorf("Failed setting metadata on %q: %w", path, err)
+		}
+
+		return nil
+	}()
 	if err != nil {
+		// Drop what got copied (the failed entry cleans up after itself), leaving what others stored meanwhile.
+		if copied {
+			initialCopyRemoveEntries(src, dst, path, "")
+		} else if current != "" {
+			initialCopyRemoveEntries(src, dst, path, current)
+		}
+
+		if path != "." {
+			_ = dst.Remove(path)
+		}
+
 		return err
-	}
-
-	// Deepest directories first so restrictive modes don't get in the way.
-	for i := len(dirs) - 1; i >= 0; i-- {
-		dir := dirs[i]
-
-		srcDir, err := src.Open(dir.path)
-		if err != nil {
-			return err
-		}
-
-		dstDir, err := dst.Open(dir.path)
-		if err != nil {
-			_ = srcDir.Close()
-			return err
-		}
-
-		err = copyMetadata(srcDir, dstDir, dir.info, dir.uid, dir.gid)
-		_ = srcDir.Close()
-		_ = dstDir.Close()
-		if err != nil {
-			return fmt.Errorf("Failed setting metadata on %q: %w", dir.path, err)
-		}
 	}
 
 	return nil
 }
 
+// initialCopyRemoveEntries removes the copies of a source directory's entries, stopping at the named one (if any).
+func initialCopyRemoveEntries(src *os.Root, dst *os.Root, path string, stop string) {
+	srcDir, err := src.Open(path)
+	if err != nil {
+		return
+	}
+
+	defer logger.WarnOnError(srcDir.Close, "Failed to close source directory")
+
+	for {
+		names, _ := srcDir.Readdirnames(initialCopyDirBatch)
+		if len(names) == 0 {
+			return
+		}
+
+		for _, name := range names {
+			if stop != "" && name == stop {
+				return
+			}
+
+			initialCopyRemove(src, dst, filepath.Join(path, name))
+		}
+	}
+}
+
+// initialCopyRemove removes the copy of a source entry, directories only once empty.
+func initialCopyRemove(src *os.Root, dst *os.Root, path string) {
+	if len(path) >= unix.PathMax {
+		return
+	}
+
+	info, err := src.Lstat(path)
+	if err != nil {
+		return
+	}
+
+	mode := info.Mode()
+	switch {
+	case mode.IsDir():
+		initialCopyRemoveEntries(src, dst, path, "")
+	case mode.IsRegular(), mode&fs.ModeSymlink != 0:
+	default:
+		// Special files don't get copied.
+		return
+	}
+
+	_ = dst.Remove(path)
+}
+
 // copyRegularFile copies a single regular file along with its metadata.
-func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, uid int64, gid int64) error {
+func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, uid int64, gid int64, mapID idMapper) error {
 	srcFile, err := src.Open(path)
 	if err != nil {
 		return err
@@ -338,21 +472,70 @@ func copyRegularFile(src *os.Root, dst *os.Root, path string, info fs.FileInfo, 
 
 	defer logger.WarnOnError(dstFile.Close, "Failed to close destination file")
 
-	_, err = io.Copy(dstFile, srcFile)
+	err = copyFileData(srcFile, dstFile)
 	if err != nil {
+		_ = dst.Remove(path)
 		return err
 	}
 
-	err = copyMetadata(srcFile, dstFile, info, uid, gid)
+	err = copyMetadata(srcFile, dstFile, info, uid, gid, mapID)
 	if err != nil {
+		_ = dst.Remove(path)
 		return fmt.Errorf("Failed setting metadata on %q: %w", path, err)
 	}
 
 	return nil
 }
 
+// copyFileData copies the content of src into the empty dst, leaving holes where src has them.
+func copyFileData(src *os.File, dst *os.File) error {
+	size, err := src.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+
+	var offset int64
+	for offset < size {
+		// Find the next data region (the rest of the file when holes aren't reported).
+		data, err := src.Seek(offset, unix.SEEK_DATA)
+		if err != nil {
+			// Nothing but a hole is left.
+			if errors.Is(err, unix.ENXIO) {
+				break
+			}
+
+			return err
+		}
+
+		hole, err := src.Seek(data, unix.SEEK_HOLE)
+		if err != nil {
+			return err
+		}
+
+		_, err = src.Seek(data, io.SeekStart)
+		if err != nil {
+			return err
+		}
+
+		_, err = dst.Seek(data, io.SeekStart)
+		if err != nil {
+			return err
+		}
+
+		_, err = io.CopyN(dst, src, hole-data)
+		if err != nil {
+			return err
+		}
+
+		offset = hole
+	}
+
+	// Cover a trailing hole.
+	return dst.Truncate(size)
+}
+
 // copyMetadata applies ownership, mode, xattrs and times from src onto the open dst file.
-func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid int64) error {
+func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid int64, mapID idMapper) error {
 	err := dst.Chown(int(uid), int(gid))
 	if err != nil {
 		return err
@@ -364,7 +547,7 @@ func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid i
 		return err
 	}
 
-	err = copyXattrs(int(src.Fd()), int(dst.Fd()))
+	err = copyXattrs(int(src.Fd()), int(dst.Fd()), mapID)
 	if err != nil {
 		return err
 	}
@@ -380,8 +563,93 @@ func copyMetadata(src *os.File, dst *os.File, info fs.FileInfo, uid int64, gid i
 	return unix.Futimes(int(dst.Fd()), []unix.Timeval{unix.NsecToTimeval(atime.UnixNano()), unix.NsecToTimeval(mtime.UnixNano())})
 }
 
-// copyXattrs copies all extended attributes between two open files.
-func copyXattrs(srcFd int, dstFd int) error {
+// POSIX ACL xattr encoding (include/uapi/linux/posix_acl_xattr.h).
+const (
+	posixACLVersion = 2
+
+	aclUser  = 0x02
+	aclGroup = 0x08
+)
+
+// File capabilities xattr encoding (include/uapi/linux/capability.h).
+const (
+	vfsCapRevisionMask = 0xff000000
+	vfsCapRevision3    = 0x03000000
+
+	vfsCapSize   = 20
+	vfsNSCapSize = 24
+)
+
+// mapXattr translates the on-disk IDs held in POSIX ACLs and file capabilities like the ownership of their file.
+func mapXattr(name string, value []byte, owner *unix.Stat_t, mapID idMapper) ([]byte, error) {
+	switch name {
+	case "system.posix_acl_access", "system.posix_acl_default":
+		if len(value) < 4 || (len(value)-4)%8 != 0 || binary.LittleEndian.Uint32(value) != posixACLVersion {
+			return nil, errors.New("Invalid POSIX ACL")
+		}
+
+		// Translate the named user and group entries, paired with the owner as that's known to be mapped.
+		for off := 4; off < len(value); off += 8 {
+			id := int64(binary.LittleEndian.Uint32(value[off+4:]))
+
+			var err error
+			switch binary.LittleEndian.Uint16(value[off:]) {
+			case aclUser:
+				id, _, err = mapID(id, int64(owner.Gid))
+			case aclGroup:
+				_, id, err = mapID(int64(owner.Uid), id)
+			default:
+				continue
+			}
+
+			if err != nil {
+				return nil, err
+			}
+
+			binary.LittleEndian.PutUint32(value[off+4:], uint32(id))
+		}
+
+	case "security.capability":
+		if len(value) < 4 {
+			return nil, errors.New("Invalid file capabilities")
+		}
+
+		// Only revision 3 records a root user, older revisions are valid for on-disk root.
+		magic := binary.LittleEndian.Uint32(value)
+		rootUID := int64(0)
+		if magic&vfsCapRevisionMask == vfsCapRevision3 {
+			if len(value) != vfsNSCapSize {
+				return nil, errors.New("Invalid file capabilities")
+			}
+
+			rootUID = int64(binary.LittleEndian.Uint32(value[vfsCapSize:]))
+		} else if len(value) > vfsCapSize {
+			return nil, errors.New("Invalid file capabilities")
+		}
+
+		newRootUID, _, err := mapID(rootUID, int64(owner.Gid))
+		if err != nil {
+			return nil, err
+		}
+
+		if newRootUID == rootUID {
+			return value, nil
+		}
+
+		// Revision 3 is a superset of the older ones with the root user added at the end.
+		nsValue := make([]byte, vfsNSCapSize)
+		copy(nsValue, value)
+		binary.LittleEndian.PutUint32(nsValue, magic&^vfsCapRevisionMask|vfsCapRevision3)
+		binary.LittleEndian.PutUint32(nsValue[vfsCapSize:], uint32(newRootUID))
+
+		return nsValue, nil
+	}
+
+	return value, nil
+}
+
+// copyXattrs copies all extended attributes between two open files, translating the IDs that they hold.
+func copyXattrs(srcFd int, dstFd int, mapID idMapper) error {
 	size, err := unix.Flistxattr(srcFd, nil)
 	if err != nil {
 		if errors.Is(err, unix.ENOTSUP) {
@@ -397,6 +665,12 @@ func copyXattrs(srcFd int, dstFd int) error {
 
 	buf := make([]byte, size)
 	size, err = unix.Flistxattr(srcFd, buf)
+	if err != nil {
+		return err
+	}
+
+	var st unix.Stat_t
+	err = unix.Fstat(srcFd, &st)
 	if err != nil {
 		return err
 	}
@@ -417,7 +691,17 @@ func copyXattrs(srcFd int, dstFd int) error {
 			return err
 		}
 
-		err = unix.Fsetxattr(dstFd, name, value[:valueSize], 0)
+		// An empty buffer gets the new size rather than ERANGE.
+		if valueSize > len(value) {
+			return fmt.Errorf("Failed getting xattr %q: %w", name, unix.ERANGE)
+		}
+
+		value, err = mapXattr(name, value[:valueSize], &st, mapID)
+		if err != nil {
+			return fmt.Errorf("Failed mapping xattr %q: %w", name, err)
+		}
+
+		err = unix.Fsetxattr(dstFd, name, value, 0)
 		if err != nil {
 			if errors.Is(err, unix.ENOTSUP) {
 				continue

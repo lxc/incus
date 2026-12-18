@@ -257,6 +257,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -274,6 +275,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/network"
 	_ "github.com/lxc/incus/v7/shared/cgo" // Used by cgo
 	"github.com/lxc/incus/v7/shared/logger"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 const forkproxyUDSSockFDNum int = C.FORKPROXY_UDS_SOCK_FD_NUM
@@ -513,7 +515,35 @@ func (c *cmdForkproxy) run(cmd *cobra.Command, args []string) error {
 		defer logger.WarnOnError(func() error { return unix.Close(forkproxyUDSSockFDNum) }, "Failed to close socket")
 
 		if lAddr.ConnType == "unix" && !lAddr.Abstract {
-			err := os.Remove(lAddr.Address)
+			var listenDir *os.File
+			var listenName string
+			var err error
+
+			// Resolve the directory only once, local users may control part of the path.
+			for range 10 {
+				listenDir, listenName, err = openListenDir(lAddr.Address)
+				if !errors.Is(err, fs.ErrNotExist) {
+					break
+				}
+
+				time.Sleep(500 * time.Millisecond)
+			}
+
+			if err != nil {
+				fmt.Printf("Error: Failed to open listen socket directory: %v\n", err)
+				return err
+			}
+
+			err = listenDir.Chdir()
+			_ = listenDir.Close()
+			if err != nil {
+				return err
+			}
+
+			// The prefix keeps a name starting with "@" from becoming an abstract socket.
+			lAddr.Address = "./" + listenName
+
+			err = os.Remove(lAddr.Address)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
@@ -695,7 +725,16 @@ func (c *cmdForkproxy) run(cmd *cobra.Command, args []string) error {
 	signal.Notify(sigs, unix.SIGTERM)
 
 	if lAddr.ConnType == "unix" && !lAddr.Abstract {
-		defer logger.WarnOnError(func() error { return os.Remove(lAddr.Address) }, "Failed to remove socket")
+		defer logger.WarnOnError(func() error {
+			listenDir, listenName, err := openListenDir(lAddr.Address)
+			if err != nil {
+				return err
+			}
+
+			defer func() { _ = listenDir.Close() }()
+
+			return unix.Unlinkat(int(listenDir.Fd()), listenName, 0)
+		}, "Failed to remove socket")
 	}
 
 	epFd := C.epoll_create1(C.EPOLL_CLOEXEC)
@@ -758,7 +797,7 @@ func (c *cmdForkproxy) run(cmd *cobra.Command, args []string) error {
 				continue
 			}
 
-			err := listenerInstance(epFd, lAddr, cAddr, curFd, srcConn, args[11] == "true")
+			err := listenerInstance(epFd, lAddr, cAddr, curFd, srcConn, util.IsTrue(args[11]))
 			if err != nil {
 				proxyWarn("Failed to prepare new listener instance: %v", err)
 			}
@@ -1069,6 +1108,109 @@ func unixRelay(dst net.Conn, src net.Conn) {
 	relayWarn("reading", <-chRecv)
 }
 
+// openListenDir opens the directory of a unix socket path, only following symlinks owned by root.
+func openListenDir(path string) (*os.File, string, error) {
+	openFlags := unix.O_PATH | unix.O_NOFOLLOW | unix.O_CLOEXEC
+
+	dirPath, name := filepath.Split(path)
+	if name == "" {
+		return nil, "", fmt.Errorf("Invalid socket path %q", path)
+	}
+
+	root := "/"
+	if !strings.HasPrefix(dirPath, "/") {
+		root = "."
+	}
+
+	dirFd, err := unix.Open(root, openFlags|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, "", err
+	}
+
+	defer func() { _ = unix.Close(dirFd) }()
+
+	components := strings.Split(dirPath, "/")
+	links := 0
+
+	for len(components) > 0 {
+		component := components[0]
+		components = components[1:]
+
+		if component == "" || component == "." {
+			continue
+		}
+
+		// Directories are opened as such so that automounts get triggered.
+		fd, err := unix.Openat(dirFd, component, openFlags|unix.O_DIRECTORY, 0)
+		if err == nil {
+			_ = unix.Close(dirFd)
+			dirFd = fd
+
+			continue
+		}
+
+		if !errors.Is(err, unix.ENOTDIR) {
+			return nil, "", &os.PathError{Op: "open", Path: component, Err: err}
+		}
+
+		// Open without O_DIRECTORY so that symlinks can be told apart.
+		fd, err = unix.Openat(dirFd, component, openFlags, 0)
+		if err != nil {
+			return nil, "", &os.PathError{Op: "open", Path: component, Err: err}
+		}
+
+		var stat unix.Stat_t
+		err = unix.Fstat(fd, &stat)
+		if err != nil {
+			_ = unix.Close(fd)
+			return nil, "", err
+		}
+
+		if stat.Mode&unix.S_IFMT != unix.S_IFLNK {
+			_ = unix.Close(fd)
+			return nil, "", &os.PathError{Op: "open", Path: component, Err: unix.ENOTDIR}
+		}
+
+		if stat.Uid != 0 {
+			_ = unix.Close(fd)
+			return nil, "", fmt.Errorf("Refusing to follow symlink %q as it isn't owned by root", component)
+		}
+
+		buf := make([]byte, unix.PathMax)
+		n, err := unix.Readlinkat(fd, "", buf)
+		_ = unix.Close(fd)
+		if err != nil {
+			return nil, "", err
+		}
+
+		links++
+		if links > 40 {
+			return nil, "", unix.ELOOP
+		}
+
+		target := string(buf[:n])
+		if strings.HasPrefix(target, "/") {
+			fd, err = unix.Open("/", openFlags|unix.O_DIRECTORY, 0)
+			if err != nil {
+				return nil, "", err
+			}
+
+			_ = unix.Close(dirFd)
+			dirFd = fd
+		}
+
+		components = append(strings.Split(target, "/"), components...)
+	}
+
+	// Hand over a duplicate as the descriptor used for the walk gets closed on return.
+	fd, err := unix.FcntlInt(uintptr(dirFd), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return os.NewFile(uintptr(fd), dirPath), name, nil
+}
+
 func tryListen(protocol string, addr string) (net.Listener, error) {
 	var listener net.Listener
 	var err error
@@ -1122,12 +1264,31 @@ func tryListenUDP(protocol string, addr string) (*os.File, error) {
 	return file, err
 }
 
-func getListenerFile(protocol string, addr string) (*os.File, error) {
-	if protocol == "udp" {
-		return tryListenUDP("udp", addr)
+// listenNetwork returns the IPv4-only network for the IPv4 wildcard address, as Go listens on IPv6 too otherwise.
+func listenNetwork(protocol string, addr string) string {
+	if protocol != "tcp" && protocol != "udp" {
+		return protocol
 	}
 
-	listener, err := tryListen(protocol, addr)
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return protocol
+	}
+
+	ip := net.ParseIP(host)
+	if ip == nil || ip.To4() == nil || !ip.IsUnspecified() {
+		return protocol
+	}
+
+	return protocol + "4"
+}
+
+func getListenerFile(protocol string, addr string) (*os.File, error) {
+	if protocol == "udp" {
+		return tryListenUDP(listenNetwork(protocol, addr), addr)
+	}
+
+	listener, err := tryListen(listenNetwork(protocol, addr), addr)
 	if err != nil {
 		return nil, fmt.Errorf("Failed to listen on %s: %w", addr, err)
 	}

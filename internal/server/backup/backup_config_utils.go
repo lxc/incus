@@ -17,6 +17,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/state"
+	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/osarch"
@@ -94,7 +95,7 @@ func ParseConfigYamlFile(path string) (*config.Config, error) {
 	}
 
 	backupConf := config.Config{}
-	err = yaml.Load(data, &backupConf)
+	err = yaml.Load(data, &backupConf, localUtil.YAMLNoAliases)
 	if err != nil {
 		return nil, err
 	}
@@ -151,6 +152,18 @@ func UpdateInstanceConfig(c *db.Cluster, b Info, mountPath string) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	// Only keep the sections used by the import, the rest is generated again once the instance exists.
+	backup = &config.Config{
+		Container: backup.Container,
+		Snapshots: backup.Snapshots,
+		Volume:    backup.Volume,
+	}
+
+	// Empty entries get written back as full records, so only accept the snapshots of the backup.
+	if len(backup.Snapshots) != len(b.Snapshots) {
+		return fmt.Errorf("Snapshot count in backup config (%d) and backup index (%d) are different", len(backup.Snapshots), len(b.Snapshots))
 	}
 
 	// Update instance information in the backup.yaml.

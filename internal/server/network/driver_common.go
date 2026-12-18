@@ -63,6 +63,9 @@ type loadBalancerPortMap struct {
 	targets     []forwardTarget
 }
 
+// loadBalancerMaxTargets is the maximum number of targets (one per listen port and backend) in a load balancer.
+const loadBalancerMaxTargets = 1 << 20
+
 // subnetUsageType indicates the type of use for a subnet.
 type subnetUsageType uint
 
@@ -482,16 +485,19 @@ func (n *common) configChanged(newNetwork api.NetworkPut) (bool, []string, api.N
 
 // rename the network directory, update database record and update internal variables.
 func (n *common) rename(newName string) error {
-	// Clear new directory if exists.
-	if util.PathExists(internalUtil.VarPath("networks", newName)) {
-		_ = os.RemoveAll(internalUtil.VarPath("networks", newName))
-	}
+	// The directory isn't project specific, only default project networks own one.
+	if n.project == api.ProjectDefaultName {
+		// Clear new directory if exists.
+		if util.PathExists(internalUtil.VarPath("networks", newName)) {
+			_ = os.RemoveAll(internalUtil.VarPath("networks", newName))
+		}
 
-	// Rename directory to new name.
-	if util.PathExists(internalUtil.VarPath("networks", n.name)) {
-		err := os.Rename(internalUtil.VarPath("networks", n.name), internalUtil.VarPath("networks", newName))
-		if err != nil {
-			return err
+		// Rename directory to new name.
+		if util.PathExists(internalUtil.VarPath("networks", n.name)) {
+			err := os.Rename(internalUtil.VarPath("networks", n.name), internalUtil.VarPath("networks", newName))
+			if err != nil {
+				return err
+			}
 		}
 	}
 
@@ -529,8 +535,8 @@ func (n *common) delete(clientType request.ClientType) error {
 		return err
 	}
 
-	// Cleanup storage.
-	if util.PathExists(internalUtil.VarPath("networks", n.name)) {
+	// Cleanup storage (only default project networks own a directory).
+	if n.project == api.ProjectDefaultName && util.PathExists(internalUtil.VarPath("networks", n.name)) {
 		_ = os.RemoveAll(internalUtil.VarPath("networks", n.name))
 	}
 
@@ -1075,6 +1081,11 @@ func (n *common) forwardValidate(listenAddress net.IP, forward *api.NetworkForwa
 					return nil, fmt.Errorf("Invalid target port in port specification %d", portSpecID)
 				}
 
+				// Don't expand more target ports than there are listen ports.
+				if portRange > int64(len(portMap.listenPorts)-len(portMap.target.ports)) {
+					return nil, fmt.Errorf("Mismatch of listen port(s) and target port(s) count in port specification %d", portSpecID)
+				}
+
 				for i := range portRange {
 					port := portFirst + i
 					portMap.target.ports = append(portMap.target.ports, uint64(port))
@@ -1211,6 +1222,9 @@ func (n *common) getExternalSubnetInUse(ctx context.Context, tx *db.ClusterTx, u
 		return nil, fmt.Errorf("Failed loading network load balancer listen addresses: %w", err)
 	}
 
+	ovnNetworksOnUplink := map[string][]string{}
+	ovnChildNetworks := map[int64]*api.Network{}
+
 	for projectName, networks := range networksByProject {
 		for _, networkName := range networks {
 			// Load the network.
@@ -1225,11 +1239,35 @@ func (n *common) getExternalSubnetInUse(ctx context.Context, tx *db.ClusterTx, u
 				continue
 			}
 
+			// An OVN child network has no uplink of its own, it uses the one of its parent.
+			if apiNetwork.Type == "ovn" && apiNetwork.Config["parent"] != "" {
+				ovnChildNetworks[networkID] = apiNetwork
+				continue
+			}
+
 			// Check if the network shares the same uplink.
 			if apiNetwork.Config["network"] == uplinkNetworkName {
 				relatedNetworks[networkID] = apiNetwork
+
+				if apiNetwork.Type == "ovn" {
+					ovnNetworksOnUplink[projectName] = append(ovnNetworksOnUplink[projectName], networkName)
+				}
+
 				continue
 			}
+		}
+	}
+
+	// Check if the parent of an OVN child network shares the same uplink.
+	for networkID, apiNetwork := range ovnChildNetworks {
+		// A parent missing from the project is shared from the default project.
+		parentProject := apiNetwork.Project
+		if !slices.Contains(networksByProject[parentProject], apiNetwork.Config["parent"]) {
+			parentProject = api.ProjectDefaultName
+		}
+
+		if slices.Contains(ovnNetworksOnUplink[parentProject], apiNetwork.Config["parent"]) {
+			relatedNetworks[networkID] = apiNetwork
 		}
 	}
 
@@ -1426,6 +1464,9 @@ func (n *common) loadBalancerValidate(listenAddress net.IP, forward *api.Network
 		"udp": make(map[int64]struct{}),
 	}
 
+	// Used to limit what the backend and port specifications expand to.
+	var backendPortCount, targetCount int64
+
 	// Check backends config and store the parsed target by backend name.
 	backendsByName := make(map[string]*forwardTarget, len(forward.Backends))
 	for backendSpecID, backendSpec := range forward.Backends {
@@ -1465,6 +1506,13 @@ func (n *common) loadBalancerValidate(listenAddress net.IP, forward *api.Network
 			if err != nil {
 				return nil, fmt.Errorf("Invalid backend port specification %d in backend specification %d: %w", portSpecID, backendSpecID, err)
 			}
+
+			// Check the limit before expanding the range.
+			if portRange > loadBalancerMaxTargets-backendPortCount {
+				return nil, fmt.Errorf("Too many target ports in backend specification %d, a load balancer can have at most %d targets", backendSpecID, loadBalancerMaxTargets)
+			}
+
+			backendPortCount += portRange
 
 			for i := range portRange {
 				port := portFirst + i
@@ -1529,6 +1577,12 @@ func (n *common) loadBalancerValidate(listenAddress net.IP, forward *api.Network
 			}
 
 			portMap.targets = append(portMap.targets, *backend)
+		}
+
+		// Each listen port gets a target for each of the backends.
+		targetCount += int64(len(portMap.listenPorts)) * int64(len(portMap.targets))
+		if targetCount > loadBalancerMaxTargets {
+			return nil, fmt.Errorf("Too many targets in port specification %d, a load balancer can have at most %d targets", portSpecID, loadBalancerMaxTargets)
 		}
 
 		portMaps = append(portMaps, &portMap)
@@ -1626,7 +1680,9 @@ func (n *common) peerUsedBy(peerName string, firstOnly bool) ([]string, error) {
 
 	rulesUsePeer := func(rules []api.NetworkACLRule) bool {
 		for _, rule := range rules {
-			for _, subject := range util.SplitNTrimSpace(rule.Source, ",", -1, true) {
+			// Peers are named in the source of ingress rules and the destination of egress rules.
+			subjects := append(util.SplitNTrimSpace(rule.Source, ",", -1, true), util.SplitNTrimSpace(rule.Destination, ",", -1, true)...)
+			for _, subject := range subjects {
 				if !strings.HasPrefix(subject, "@") {
 					continue
 				}

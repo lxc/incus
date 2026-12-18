@@ -33,6 +33,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/dnsmasq/dhcpalloc"
 	"github.com/lxc/incus/v7/internal/server/instance"
+	"github.com/lxc/incus/v7/internal/server/instance/operationlock"
 	"github.com/lxc/incus/v7/internal/server/ip"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
 	"github.com/lxc/incus/v7/internal/server/locking"
@@ -157,23 +158,33 @@ func (n *ovn) init(s *state.State, id int64, projectName string, netInfo *api.Ne
 		return err
 	}
 
-	// Skip a self-referencing parent, validation rejects it and loading it would recurse forever.
+	// Skip a self-referencing parent, validation rejects it.
 	if s != nil && n.config["parent"] != "" && n.config["parent"] != n.name {
 		parentProject, err := n.parentProjectName(n.config["parent"])
 		if err != nil {
 			return err
 		}
 
-		parentNet, err := LoadByName(s, parentProject, n.config["parent"])
+		var parentID int64
+		var parentInfo *api.Network
+
+		// Only read the record, loading the parent would recurse forever on a loop of parents.
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			var err error
+
+			parentID, parentInfo, _, err = tx.GetNetworkInAnyState(ctx, parentProject, n.config["parent"])
+
+			return err
+		})
 		if err != nil && !api.StatusErrorCheck(err, http.StatusNotFound) {
 			return fmt.Errorf("Failed loading parent network %q: %w", n.config["parent"], err)
 		}
 
-		if err == nil && parentNet.Type() == "ovn" {
-			n.parentID = parentNet.ID()
+		if err == nil && parentInfo.Type == "ovn" {
+			n.parentID = parentID
 			n.parentProject = parentProject
-			n.parentUplink = parentNet.Config()["network"]
-			n.bgpNextHopConfig = parentNet.Config()
+			n.parentUplink = parentInfo.Config["network"]
+			n.bgpNextHopConfig = parentInfo.Config
 		}
 	}
 
@@ -315,15 +326,20 @@ func (n *ovn) uplinkRoutes(uplink *api.Network) ([]*net.IPNet, error) {
 	return uplinkRoutes, nil
 }
 
+// projectExternalSubnetsBlocked returns whether the project is restricted without any restricted.networks.subnets.
+func projectExternalSubnetsBlocked(p *api.Project) bool {
+	return util.IsTrue(p.Config["restricted"]) && p.Config["restricted.networks.subnets"] == ""
+}
+
 // projectRestrictedSubnets parses the restrict.networks.subnets project setting and returns slice of *net.IPNet.
 // Returns nil slice if no project restrictions, or empty slice if no allowed subnets.
 func (n *ovn) projectRestrictedSubnets(p *api.Project, uplinkNetworkName string) ([]*net.IPNet, error) {
 	// Parse project's restricted subnets.
 	var projectRestrictedSubnets []*net.IPNet // Nil value indicates not restricted.
-	if util.IsTrue(p.Config["restricted"]) && p.Config["restricted.networks.subnets"] != "" {
+	if util.IsTrue(p.Config["restricted"]) {
 		projectRestrictedSubnets = []*net.IPNet{} // Empty slice indicates no allowed subnets.
 
-		for _, subnetRaw := range util.SplitNTrimSpace(p.Config["restricted.networks.subnets"], ",", -1, false) {
+		for _, subnetRaw := range util.SplitNTrimSpace(p.Config["restricted.networks.subnets"], ",", -1, true) {
 			subnetParts := strings.SplitN(subnetRaw, ":", 2)
 			if len(subnetParts) != 2 {
 				return nil, fmt.Errorf(`Project subnet %q invalid, must be in the format of "<uplink network>:<subnet>"`, subnetRaw)
@@ -348,6 +364,72 @@ func (n *ovn) projectRestrictedSubnets(p *api.Project, uplinkNetworkName string)
 	return projectRestrictedSubnets, nil
 }
 
+// isLocallyCreated returns whether this member has finished creating the network (also true before it gets started).
+func (n *ovn) isLocallyCreated() bool {
+	node, found := n.nodes[n.state.DB.Cluster.GetNodeID()]
+
+	return found && db.NetworkStateToAPIStatus(node.State) == api.NetworkStatusCreated
+}
+
+// warnUnlistedExternalSubnets logs the external subnets kept by a restricted project without restricted.networks.subnets.
+func (n *ovn) warnUnlistedExternalSubnets() {
+	if n.UplinkName() == "none" {
+		return
+	}
+
+	var p *api.Project
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), n.project)
+		if err != nil {
+			return err
+		}
+
+		p, err = dbProject.ToAPI(ctx, tx.Tx())
+
+		return err
+	})
+	if err != nil || !projectExternalSubnetsBlocked(p) {
+		return
+	}
+
+	ourNetwork := map[string][]*api.Network{n.project: {{Name: n.name, NetworkPut: api.NetworkPut{Config: n.config}}}}
+
+	externalSubnets, err := n.ovnNetworkExternalSubnets(ourNetwork)
+	if err != nil {
+		return
+	}
+
+	nicExternalRoutes, err := n.ovnNICExternalRoutes(ourNetwork)
+	if err != nil {
+		return
+	}
+
+	forwards, loadBalancers, err := n.listenerRecords()
+	if err != nil {
+		return
+	}
+
+	subnets := make([]string, 0, len(externalSubnets)+len(nicExternalRoutes)+len(forwards)+len(loadBalancers))
+	for _, externalSubnet := range append(externalSubnets, nicExternalRoutes...) {
+		subnets = append(subnets, externalSubnet.subnet.String())
+	}
+
+	for _, forward := range forwards {
+		subnets = append(subnets, forward.ListenAddress)
+	}
+
+	for _, loadBalancer := range loadBalancers {
+		subnets = append(subnets, loadBalancer.ListenAddress)
+	}
+
+	if len(subnets) == 0 {
+		return
+	}
+
+	n.logger.Warn("Restricted project uses external subnets without restricted.networks.subnets, those can't be changed or added to until it is set", logger.Ctx{"project": n.project, "subnets": strings.Join(subnets, ",")})
+}
+
 // validateExternalSubnet checks the supplied ipNet is allowed within the uplink routes and project
 // restricted subnets. If projectRestrictedSubnets is nil, then it is not checked as this indicates project has
 // no restrictions. Whereas if uplinkRoutes is nil/empty then this will always return an error.
@@ -363,7 +445,7 @@ func (n *ovn) validateExternalSubnet(uplink *api.Network, projectRestrictedSubne
 		}
 
 		if !foundMatch {
-			return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets", ipNet.String())
+			return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets (restricted.networks.subnets)", ipNet.String())
 		}
 	}
 
@@ -453,16 +535,92 @@ func (n *ovn) getExternalSubnetInUse(uplinkNetworkName string) ([]externalSubnet
 		return nil, err
 	}
 
+	// Get static addresses of the NICs that are connected to our uplink directly.
+	uplinkNICAddresses, err := n.uplinkNICAddresses(uplinkNetworkName)
+	if err != nil {
+		return nil, err
+	}
+
 	externalSubnets = append(externalSubnets, ovnNetworkExternalSubnets...)
 	externalSubnets = append(externalSubnets, ovnNICExternalRoutes...)
+	externalSubnets = append(externalSubnets, uplinkNICAddresses...)
 
 	return externalSubnets, nil
 }
 
+// otherRouterAddresses returns the uplink addresses of the logical routers on the uplink other than the one of the related networks.
+func (n *ovn) otherRouterAddresses(uplinkNetworkName string, related []ovnRelatedNetwork) ([]net.IP, error) {
+	var routerIPs []net.IP
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		projectNetworks, err := tx.GetCreatedNetworks(ctx)
+		if err != nil {
+			return fmt.Errorf("Failed to load all networks: %w", err)
+		}
+
+		for projectName, networks := range projectNetworks {
+			for _, netInfo := range networks {
+				if netInfo.Type != "ovn" || netInfo.Config["network"] != uplinkNetworkName {
+					continue
+				}
+
+				if slices.Contains(related, ovnRelatedNetwork{project: projectName, name: netInfo.Name}) {
+					continue
+				}
+
+				for _, k := range []string{ovnVolatileUplinkIPv4, ovnVolatileUplinkIPv6} {
+					routerIP := net.ParseIP(netInfo.Config[k])
+					if routerIP != nil {
+						routerIPs = append(routerIPs, routerIP)
+					}
+				}
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return routerIPs, nil
+}
+
+// subnetContainsAnyIP returns whether the subnet contains one of the addresses.
+func subnetContainsAnyIP(subnet *net.IPNet, ipAddresses []net.IP) bool {
+	return slices.ContainsFunc(ipAddresses, func(ipAddress net.IP) bool { return SubnetContainsIP(subnet, ipAddress) })
+}
+
 // validateUplinkAddressNotInUse checks for conflicting externAddresses in other networks/forwards/loadbalancers.
-func (n *ovn) validateUplinkAddressNotInUse(uplinkNetworkName string, ipAddress net.IP) error {
+func (n *ovn) validateUplinkAddressNotInUse(uplinkNetworkName string, ipAddress net.IP, config map[string]string) error {
 	if ipAddress == nil {
 		return nil
+	}
+
+	// Check the external subnets, NAT addresses and NIC routes used by other logical routers.
+	relatedNames, err := n.relatedNetworkNames(config)
+	if err != nil {
+		return err
+	}
+
+	externalSubnetsInUse, err := n.getExternalSubnetInUse(uplinkNetworkName)
+	if err != nil {
+		return err
+	}
+
+	for _, externalSubnetUser := range externalSubnetsInUse {
+		if externalSubnetUser.usageType == subnetUsageNetworkForward || externalSubnetUser.usageType == subnetUsageNetworkLoadBalancer {
+			continue
+		}
+
+		if slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
+			continue
+		}
+
+		if SubnetContainsIP(&externalSubnetUser.subnet, ipAddress) {
+			// Vague error to avoid leaking resources from other projects.
+			return fmt.Errorf("Uplink address %q is already in use by another OVN network or NIC", ipAddress.String())
+		}
 	}
 
 	return n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -544,7 +702,7 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		"parent": validate.IsAny,
 
 		// gendoc:generate(entity=network_ovn, group=common, key=bridge.hwaddr)
-		//
+		// In a restricted project, the router port on the uplink network keeps its generated MAC address.
 		// ---
 		//  type: string
 		//  shortdesc: MAC address for the virtual bridge interface
@@ -1135,21 +1293,38 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 			}
 		}
 
-		err = n.validateUplinkAddressNotInUse(uplink.Name, ipAddress)
+		err = n.validateUplinkAddressNotInUse(uplink.Name, ipAddress, config)
 		if err != nil {
 			return err
 		}
+	}
+
+	// Without restricted.networks.subnets, a restricted project only keeps the external subnets it already has.
+	var storedSubnets []*net.IPNet
+	isStored := func(keys ...string) bool {
+		if !projectExternalSubnetsBlocked(p) || !n.isLocallyCreated() {
+			return false
+		}
+
+		keys = append(keys, "network", "parent")
+
+		return !slices.ContainsFunc(keys, func(key string) bool { return config[key] != n.config[key] })
 	}
 
 	// If NAT disabled, parse the external subnets that are being requested.
 	var externalSubnets []*net.IPNet // Subnets to check for conflicts with other networks/NICs.
 	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
 		addressKey := fmt.Sprintf("%s.address", keyPrefix)
+		natKey := fmt.Sprintf("%s.nat", keyPrefix)
 		netSubnet := netSubnets[addressKey]
 
-		if util.IsFalseOrEmpty(config[fmt.Sprintf("%s.nat", keyPrefix)]) && netSubnet != nil {
+		if util.IsFalseOrEmpty(config[natKey]) && netSubnet != nil {
 			// Add to list to check for conflicts.
 			externalSubnets = append(externalSubnets, netSubnet)
+
+			if isStored(addressKey, natKey) {
+				storedSubnets = append(storedSubnets, netSubnet)
+			}
 		}
 	}
 
@@ -1170,6 +1345,10 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 
 			// Add to list to check for conflicts.
 			externalSNATSubnets = append(externalSNATSubnets, snatIPNet)
+
+			if isStored(snatAddressKey) {
+				storedSubnets = append(storedSubnets, snatIPNet)
+			}
 		}
 	}
 
@@ -1184,6 +1363,16 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 			return err
 		}
 
+		// New or changed external subnets also have to stay clear of the uplink addresses of other routers.
+		var otherRouterIPs []net.IP
+		externalKeys := []string{"network", "parent", "ipv4.address", "ipv6.address", "ipv4.nat", "ipv6.nat", "ipv4.nat.address", "ipv6.nat.address"}
+		if n.LocalStatus() != api.NetworkStatusCreated || slices.ContainsFunc(externalKeys, func(key string) bool { return config[key] != n.config[key] }) {
+			otherRouterIPs, err = n.otherRouterAddresses(uplink.Name, relatedNames)
+			if err != nil {
+				return err
+			}
+		}
+
 		// Check if uplink has routed ingress anycast mode enabled, as this relaxes the overlap checks.
 		ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
 		ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
@@ -1191,7 +1380,12 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		for _, externalSubnet := range externalSubnets {
 			// Check the external subnet is allowed within both the uplink's external routes and any
 			// project restricted subnets.
-			err = n.validateExternalSubnet(uplink, projectRestrictedSubnets, externalSubnet)
+			allowedSubnets := projectRestrictedSubnets
+			if slices.Contains(storedSubnets, externalSubnet) {
+				allowedSubnets = nil
+			}
+
+			err = n.validateExternalSubnet(uplink, allowedSubnets, externalSubnet)
 			if err != nil {
 				return err
 			}
@@ -1203,6 +1397,10 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 				}
 			} else if ipv4UplinkAnycast {
 				continue
+			}
+
+			if subnetContainsAnyIP(externalSubnet, otherRouterIPs) {
+				return fmt.Errorf("External subnet %q overlaps with another network or NIC", externalSubnet.String())
 			}
 
 			// Check the external subnet doesn't fall within any existing OVN network external subnets.
@@ -1223,7 +1421,12 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		for _, externalSNATSubnet := range externalSNATSubnets {
 			// Check the external subnet is allowed within both the uplink's external routes and any
 			// project restricted subnets.
-			err = n.validateExternalSubnet(uplink, projectRestrictedSubnets, externalSNATSubnet)
+			allowedSubnets := projectRestrictedSubnets
+			if slices.Contains(storedSubnets, externalSNATSubnet) {
+				allowedSubnets = nil
+			}
+
+			err = n.validateExternalSubnet(uplink, allowedSubnets, externalSNATSubnet)
 			if err != nil {
 				return err
 			}
@@ -1237,6 +1440,10 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 				continue
 			}
 
+			if subnetContainsAnyIP(externalSNATSubnet, otherRouterIPs) {
+				return fmt.Errorf("NAT address %q overlaps with another OVN network or NIC", externalSNATSubnet.IP.String())
+			}
+
 			// Check the external subnet doesn't fall within any existing OVN network external subnets.
 			for _, externalSubnetUser := range externalSubnetsInUse {
 				// Skip our own network (including NIC devices on our own network).
@@ -1246,8 +1453,8 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 					continue
 				}
 
-				// The same goes for the NICs on the other networks sharing our logical router.
-				if externalSubnetUser.usageType == subnetUsageInstance && slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
+				// The same goes for the NICs and listeners on the other networks sharing our logical router.
+				if slices.Contains([]subnetUsageType{subnetUsageInstance, subnetUsageNetworkForward, subnetUsageNetworkLoadBalancer}, externalSubnetUser.usageType) && slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
 					continue
 				}
 
@@ -1257,6 +1464,14 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 					return fmt.Errorf("NAT address %q overlaps with another OVN network or NIC", externalSNATSubnet.IP.String())
 				}
 			}
+		}
+	}
+
+	// A new uplink also has to allow what is already on our logical router.
+	if n.UplinkName() != uplink.Name {
+		err = n.validateRouterForUplink(uplink)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -1547,6 +1762,26 @@ func (n *ovn) UplinkName() string {
 	return n.config["network"]
 }
 
+// bgpSetup initializes BGP peers and prefixes.
+func (n *ovn) bgpSetup(oldConfig map[string]string) error {
+	// An isolated network has no uplink to validate its external subnets against, so export nothing.
+	if n.UplinkName() == "none" {
+		return n.bgpClear(n.config)
+	}
+
+	return n.common.bgpSetup(oldConfig)
+}
+
+// forwardBGPSetupPrefixes exports external forward addresses as prefixes.
+func (n *ovn) forwardBGPSetupPrefixes() error {
+	// Don't export anything for an isolated network.
+	if n.UplinkName() == "none" {
+		return n.state.BGP.RemovePrefixByOwner(fmt.Sprintf("network_%d_forward", n.id))
+	}
+
+	return n.common.forwardBGPSetupPrefixes()
+}
+
 // parentProjectName returns the project holding the named parent network, which may be shared from the default project.
 func (n *ovn) parentProjectName(parentName string) (string, error) {
 	parentProject, _, err := project.NetworkProjectForName(n.state.DB.Cluster, n.project, parentName)
@@ -1772,7 +2007,21 @@ func (n *ovn) getRouterIntPortName() networkOVN.OVNRouterPort {
 
 // getRouterMAC returns OVN router MAC address to use for ports. Uses a stable seed to return stable random MAC.
 func (n *ovn) getRouterMAC() (net.HardwareAddr, error) {
-	hwAddr := n.config["bridge.hwaddr"]
+	return n.getRouterMACFromConfig(n.config["bridge.hwaddr"])
+}
+
+// getRouterExtMAC returns OVN router MAC address to use for the port on the uplink network.
+func (n *ovn) getRouterExtMAC(p *api.Project) (net.HardwareAddr, error) {
+	// Don't let restricted projects choose their MAC address on the shared uplink.
+	if util.IsTrue(p.Config["restricted"]) {
+		return n.getRouterMACFromConfig("")
+	}
+
+	return n.getRouterMAC()
+}
+
+// getRouterMACFromConfig parses the supplied router MAC address or generates a stable random one if empty.
+func (n *ovn) getRouterMACFromConfig(hwAddr string) (net.HardwareAddr, error) {
 	if hwAddr == "" {
 		// Load server certificate. This is needs to be the same certificate for all nodes in a cluster.
 		cert, err := internalUtil.LoadCert(n.state.OS.VarDir)
@@ -3420,8 +3669,14 @@ func (n *ovn) setup(update bool) error {
 		return err
 	}
 
+	// Get router MAC address on the uplink network.
+	routerExtMAC, err := n.getRouterExtMAC(p)
+	if err != nil {
+		return err
+	}
+
 	// Setup uplink port (do this first to check uplink is suitable).
-	uplinkNet, err := n.setupUplinkPort(routerMAC)
+	uplinkNet, err := n.setupUplinkPort(routerExtMAC)
 	if err != nil {
 		return err
 	}
@@ -3529,7 +3784,7 @@ func (n *ovn) setup(update bool) error {
 		}
 
 		// Create external router port.
-		err = n.ovnnb.CreateLogicalRouterPort(context.TODO(), n.getRouterName(), n.getRouterExtPortName(), routerMAC, bridgeMTU, extRouterIPs, n.getChassisGroupName(), update)
+		err = n.ovnnb.CreateLogicalRouterPort(context.TODO(), n.getRouterName(), n.getRouterExtPortName(), routerExtMAC, bridgeMTU, extRouterIPs, n.getChassisGroupName(), update)
 		if err != nil {
 			return fmt.Errorf("Failed adding external router port: %w", err)
 		}
@@ -3640,7 +3895,11 @@ func (n *ovn) setup(update bool) error {
 		// Clear default routes (if existing) and re-apply based on current config.
 		defaultIPv4Route := net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}
 		defaultIPv6Route := net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}
-		deleteRoutes := []net.IPNet{defaultIPv4Route, defaultIPv6Route}
+		deleteRoutes := []networkOVN.OVNRouterRoute{
+			{Prefix: defaultIPv4Route, Port: n.getRouterExtPortName()},
+			{Prefix: defaultIPv6Route, Port: n.getRouterExtPortName()},
+		}
+
 		defaultRoutes := make([]networkOVN.OVNRouterRoute, 0, 2)
 
 		if uplinkNet.routerExtGwIPv4 != nil {
@@ -4308,7 +4567,7 @@ func (n *ovn) setupRouterSubnetRoutes(update bool, intPortIPv4Net *net.IPNet, in
 		return fmt.Errorf("Failed to retrieve currently set routes on network %s", n.name)
 	}
 
-	deleteRoutes := []net.IPNet{}
+	deleteRoutes := []networkOVN.OVNRouterRoute{}
 	addRoutes := make([]networkOVN.OVNRouterRoute, 0, 2)
 
 	if intPortIPv4Net != nil {
@@ -4326,7 +4585,7 @@ func (n *ovn) setupRouterSubnetRoutes(update bool, intPortIPv4Net *net.IPNet, in
 				addRoutes = append(addRoutes, route)
 			}
 		} else {
-			deleteRoutes = append(deleteRoutes, *intPortIPv4Net)
+			deleteRoutes = append(deleteRoutes, networkOVN.OVNRouterRoute{Prefix: *intPortIPv4Net, Discard: true})
 		}
 	}
 
@@ -4345,7 +4604,7 @@ func (n *ovn) setupRouterSubnetRoutes(update bool, intPortIPv4Net *net.IPNet, in
 				addRoutes = append(addRoutes, route)
 			}
 		} else {
-			deleteRoutes = append(deleteRoutes, *intPortIPv6Net)
+			deleteRoutes = append(deleteRoutes, networkOVN.OVNRouterRoute{Prefix: *intPortIPv6Net, Discard: true})
 		}
 	}
 
@@ -4469,6 +4728,19 @@ func (n *ovn) logicalRouterPolicySetup(ovnnb *networkOVN.NB, excludePeers ...int
 				Match:    fmt.Sprintf(`(inport == "%s")`, intRouterPort),
 				Action:   "drop",
 			},
+			networkOVN.OVNRouterPolicy{
+				// Drop IPv6 packets arriving on external uplink port with an internal source address.
+				// This prevents spoofing of the internal address set that ACL rules (@internal/@external) rely on.
+				Priority: ovnRouterPolicyPeerDropPriority,
+				Match:    fmt.Sprintf(`(inport == "%s" && ip6 && ip6.src == $%s_ip6)`, extRouterPort, addrSetPrefix),
+				Action:   "drop",
+			},
+			networkOVN.OVNRouterPolicy{
+				// Drop IPv4 packets arriving on external uplink port with an internal source address.
+				Priority: ovnRouterPolicyPeerDropPriority,
+				Match:    fmt.Sprintf(`(inport == "%s" && ip4 && ip4.src == $%s_ip4)`, extRouterPort, addrSetPrefix),
+				Action:   "drop",
+			},
 		)
 	}
 
@@ -4510,6 +4782,11 @@ func (n *ovn) logicalRouterPolicySetup(ovnnb *networkOVN.NB, excludePeers ...int
 	}
 
 	return n.ovnnb.UpdateLogicalRouterPolicy(context.TODO(), n.getRouterName(), policies...)
+}
+
+// RouterPolicySetup re-applies the security policy of the network's logical router.
+func (n *ovn) RouterPolicySetup() error {
+	return n.logicalRouterPolicySetup(n.ovnnb)
 }
 
 // ensureNetworkPortGroup ensures that the network level port group (used for classifying NICs connected to this
@@ -4714,6 +4991,19 @@ func (n *ovn) Delete(clientType request.ClientType) error {
 			return err
 		}
 
+		// Stop the ACLs of our parent's peers from referring to our address set.
+		if n.parentID != 0 {
+			owner, err := n.routerOwner()
+			if err != nil {
+				return err
+			}
+
+			err = owner.peerACLsRebuild(&acl.OVNRouterMemberChange{RouterNetworkID: owner.ID(), NetworkID: n.ID(), Leaving: true})
+			if err != nil {
+				return err
+			}
+		}
+
 		// Delete any related address sets.
 		err = n.ovnnb.DeleteAddressSet(context.TODO(), acl.OVNIntSwitchPortGroupAddressSetPrefix(n.ID()))
 		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
@@ -4724,7 +5014,7 @@ func (n *ovn) Delete(clientType request.ClientType) error {
 		securityACLS := util.SplitNTrimSpace(n.config["security.acls"], ",", -1, true)
 
 		// Load address sets referenced by ACLs.
-		err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), securityACLS)
+		err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), securityACLS, &api.Network{Name: n.name}, "")
 		if err != nil {
 			return fmt.Errorf("Failed deleting address sets for security ACLs in OVN for network: %w", err)
 		}
@@ -4882,7 +5172,13 @@ func (n *ovn) deleteRouterNetworkConfig() error {
 	}
 
 	if len(routePrefixes) > 0 {
-		err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), routePrefixes...)
+		// Our subnets only have discard routes on our router (l3only mode).
+		discardRoutes := make([]networkOVN.OVNRouterRoute, 0, len(routePrefixes))
+		for _, routePrefix := range routePrefixes {
+			discardRoutes = append(discardRoutes, networkOVN.OVNRouterRoute{Prefix: routePrefix, Discard: true})
+		}
+
+		err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), discardRoutes...)
 		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 			return err
 		}
@@ -4896,7 +5192,14 @@ func (n *ovn) deleteRouterNetworkConfig() error {
 		}
 
 		err = owner.forPeers(func(targetOVNNet *ovn) error {
-			err := n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), targetOVNNet.getRouterName(), routePrefixes...)
+			// Only delete the routes going through the peer port to our router.
+			targetRouterPort := targetOVNNet.getLogicalRouterPeerPortName(owner.ID())
+			targetRouterRoutes := make([]networkOVN.OVNRouterRoute, 0, len(routePrefixes))
+			for _, routePrefix := range routePrefixes {
+				targetRouterRoutes = append(targetRouterRoutes, networkOVN.OVNRouterRoute{Prefix: routePrefix, Port: targetRouterPort})
+			}
+
+			err := n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), targetOVNNet.getRouterName(), targetRouterRoutes...)
 			if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 				return fmt.Errorf("Failed deleting static routes from peer network %q in project %q: %w", targetOVNNet.Name(), targetOVNNet.Project(), err)
 			}
@@ -4906,6 +5209,37 @@ func (n *ovn) deleteRouterNetworkConfig() error {
 		if err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+// deleteRouterUplinkConfig removes what connects our own logical router to an uplink network.
+func (n *ovn) deleteRouterUplinkConfig() error {
+	err := n.ovnnb.DeleteStaticMACBindings(context.TODO(), n.getRouterExtPortName(), true, true)
+	if err != nil {
+		return fmt.Errorf("Failed removing static MAC bindings: %w", err)
+	}
+
+	// Delete the default routes (the router itself is gone if we have no subnets).
+	defaultIPv4Route := net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}
+	defaultIPv6Route := net.IPNet{IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}
+
+	err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), networkOVN.OVNRouterRoute{Prefix: defaultIPv4Route, Port: n.getRouterExtPortName()}, networkOVN.OVNRouterRoute{Prefix: defaultIPv6Route, Port: n.getRouterExtPortName()})
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed removing default routes: %w", err)
+	}
+
+	// Delete the external router port.
+	err = n.ovnnb.DeleteLogicalRouterPort(context.TODO(), n.getRouterName(), n.getRouterExtPortName())
+	if err != nil {
+		return fmt.Errorf("Failed deleting external router port: %w", err)
+	}
+
+	// Delete the external logical switch and anything tied to it (ports, ...).
+	err = n.ovnnb.DeleteLogicalSwitch(context.TODO(), n.getExtSwitchName())
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed deleting external switch: %w", err)
 	}
 
 	return nil
@@ -5016,6 +5350,8 @@ func (n *ovn) Start() error {
 		return fmt.Errorf("Failed getting project ID for project %q: %w", n.project, err)
 	}
 
+	n.warnUnlistedExternalSubnets()
+
 	// Ensure network level port group exists.
 	err = n.ensureNetworkPortGroup(projectID)
 	if err != nil {
@@ -5107,6 +5443,11 @@ func (n *ovn) Start() error {
 
 					// Fire a lifecycle event if the load balancer health state changed.
 					n.loadBalancerHealthEvent(lb, listenAddr.String(), online)
+
+					// Don't export anything for an isolated network.
+					if n.UplinkName() == "none" {
+						continue
+					}
 
 					// Prepare advertisement.
 					ipVersion := uint(4)
@@ -5334,6 +5675,11 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 			_ = n.refreshParent(n.config)
 			_ = n.setup(true)
 
+			// Setup doesn't disconnect from an uplink, so remove what a failed move to one left behind.
+			if n.parentID == 0 && n.config["network"] == "none" {
+				_ = n.deleteRouterUplinkConfig()
+			}
+
 			if listenersDetached {
 				_ = n.attachListeners()
 			}
@@ -5421,6 +5767,14 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 
 		err = n.ovnnb.DeleteChassisGroup(context.TODO(), n.getChassisGroupName())
 		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+			return err
+		}
+	}
+
+	// Take our own logical router off the uplink before its addresses there are released.
+	if oldParent == "" && newParent == "" && slices.Contains(changedKeys, "network") && newNetwork.Config["network"] == "none" {
+		err = n.deleteRouterUplinkConfig()
+		if err != nil {
 			return err
 		}
 	}
@@ -5596,7 +5950,7 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 				}
 
 				if len(removedACLs) > 0 {
-					err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), removedACLs)
+					err = addressset.OVNDeleteAddressSetsViaACLs(n.state, n.logger, n.ovnnb, n.Project(), removedACLs, &api.Network{Name: n.name}, "", newACLs...)
 					if err != nil {
 						return fmt.Errorf("Failed to delete address set for removed ACLs are configured in OVN for network: %w", err)
 					}
@@ -5673,13 +6027,19 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 					// If there are ACLs being applied, then decide if the default rule config
 					// has changed materially for the NIC and update it if needed.
 					for _, k := range changedDefaultRuleKeys {
+						// The NIC can't override the action of a network with ACLs.
 						_, found := nicConfig[k]
-						if found {
+						if found && (len(newACLs) == 0 || !strings.HasSuffix(k, ".action")) {
 							continue // Skip if changed key is overridden in NIC.
 						}
 
 						defaultRuleChange = true
 						break
+					}
+
+					// The action set on the NIC starts or stops being used as the network gets or loses its ACLs.
+					if (len(oldACLs) == 0) != (len(newACLs) == 0) && (nicConfig["security.acls.default.ingress.action"] != "" || nicConfig["security.acls.default.egress.action"] != "") {
+						defaultRuleChange = true
 					}
 
 					// If the default rule config has changed materially for this NIC or the
@@ -5694,6 +6054,44 @@ func (n *ovn) Update(newNetwork api.NetworkPut, targetNode string, clientType re
 						}
 
 						n.logger.Debug("Set NIC default rule", logger.Ctx{"port": instancePortName, "ingressAction": ingressAction, "ingressLogged": ingressLogged, "egressAction": egressAction, "egressLogged": egressLogged})
+					}
+
+					// Move the NIC port to the ACL port groups matching its new default actions.
+					if defaultRuleChange {
+						portACLs := slices.Clone(nicACLs)
+						for _, newACL := range newACLs {
+							// The added ACLs have been scheduled above.
+							if !slices.Contains(portACLs, newACL) && !slices.Contains(addedACLs, newACL) {
+								portACLs = append(portACLs, newACL)
+							}
+						}
+
+						for _, portACL := range portACLs {
+							aclID, found := aclNameIDs[portACL]
+							if !found {
+								return fmt.Errorf("Cannot find security ACL ID for %q", portACL)
+							}
+
+							directionalPortGroups := acl.OVNACLDirectionalPortGroups(aclID)
+
+							if ingressAction == "allow" {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.IngressReversed)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.Ingress)
+							} else {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.Ingress)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.IngressReversed)
+							}
+
+							if egressAction == "allow" {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.EgressReversed)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.Egress)
+							} else {
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, addChangeSet, directionalPortGroups.Egress)
+								acl.OVNPortGroupInstanceNICSchedule(portUUID, removeChangeSet, directionalPortGroups.EgressReversed)
+							}
+
+							n.logger.Debug("Scheduled logical port for ACL port group move", logger.Ctx{"networkACL": portACL, "port": instancePortName, "ingressAction": ingressAction, "egressAction": egressAction})
+						}
 					}
 				}
 			}
@@ -5900,8 +6298,117 @@ func (n *ovn) instanceDevicePortRoutesParse(devConfig map[string]string) ([]*net
 	return internalRoutes, externalRoutes, nil
 }
 
+// instanceDeviceStoredConfigs returns the configs already stored for a NIC name on this network.
+// This covers the NICs of all instances in the project when no instance is supplied, as device validation
+// doesn't always know its instance. An instance still being created never counts as it is recorded before validation.
+func (n *ovn) instanceDeviceStoredConfigs(instanceProject string, deviceInstance instance.Instance, deviceName string) ([]map[string]string, error) {
+	var stored []map[string]string
+
+	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+			if deviceInstance != nil && inst.Name != deviceInstance.Name() {
+				return nil
+			}
+
+			instOp := operationlock.Get(inst.Project, inst.Name)
+			if instOp != nil && instOp.Action() == operationlock.ActionCreate {
+				return nil
+			}
+
+			devConfig, found := db.ExpandInstanceDevices(inst.Devices.Clone(), inst.Profiles)[deviceName]
+			if !found || devConfig["type"] != "nic" || devConfig["network"] != n.name {
+				return nil
+			}
+
+			if project.NetworkProjectForNameFromRecord(&p, devConfig["network"]) != n.project {
+				return nil
+			}
+
+			stored = append(stored, devConfig)
+
+			return nil
+		}, dbCluster.InstanceFilter{Project: &instanceProject})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("Failed loading the instances of project %q: %w", instanceProject, err)
+	}
+
+	return stored, nil
+}
+
+// instanceDeviceStoredExternals returns the external addresses and routes already stored for a NIC name on this network.
+func (n *ovn) instanceDeviceStoredExternals(instanceProject string, deviceInstance instance.Instance, deviceName string) (map[string]struct{}, error) {
+	devConfigs, err := n.instanceDeviceStoredConfigs(instanceProject, deviceInstance, deviceName)
+	if err != nil {
+		return nil, err
+	}
+
+	stored := map[string]struct{}{}
+	for _, devConfig := range devConfigs {
+		for _, key := range []string{"ipv4.address.external", "ipv6.address.external"} {
+			address := net.ParseIP(devConfig[key])
+			if address != nil {
+				stored[address.String()] = struct{}{}
+			}
+		}
+
+		for _, key := range []string{"ipv4.routes.external", "ipv6.routes.external"} {
+			for _, cidr := range util.SplitNTrimSpace(devConfig[key], ",", -1, true) {
+				_, ipNet, _ := net.ParseCIDR(cidr)
+				if ipNet != nil {
+					stored[ipNet.String()] = struct{}{}
+				}
+			}
+		}
+	}
+
+	return stored, nil
+}
+
+// InstanceDevicePortValidateExternalAddress validates the external address for an OVN instance port.
+func (n *ovn) InstanceDevicePortValidateExternalAddress(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, externalAddress net.IP) error {
+	if util.IsFalseOrEmpty(instanceProject.Config["restricted"]) {
+		return nil
+	}
+
+	// Without restricted.networks.subnets, a restricted project only keeps the external addresses it already has.
+	if projectExternalSubnetsBlocked(&instanceProject) {
+		stored, err := n.instanceDeviceStoredExternals(instanceProject.Name, deviceInstance, deviceName)
+		if err != nil {
+			return err
+		}
+
+		_, found := stored[externalAddress.String()]
+		if found {
+			return nil
+		}
+
+		return fmt.Errorf("External address %q requires the project to have restricted.networks.subnets set", externalAddress.String())
+	}
+
+	// Forwards were validated against our own project when created.
+	if instanceProject.Name == n.project {
+		return nil
+	}
+
+	// A restricted project using a network from another project only gets its allocated subnets.
+	projectRestrictedSubnets, err := n.projectRestrictedSubnets(&instanceProject, n.UplinkName())
+	if err != nil {
+		return err
+	}
+
+	for _, projectRestrictedSubnet := range projectRestrictedSubnets {
+		if SubnetContainsIP(projectRestrictedSubnet, externalAddress) {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("Project doesn't contain %q in its restricted uplink subnets (restricted.networks.subnets)", externalAddress.String())
+}
+
 // InstanceDevicePortValidateExternalRoutes validates the external routes for an OVN instance port.
-func (n *ovn) InstanceDevicePortValidateExternalRoutes(deviceInstance instance.Instance, deviceName string, portExternalRoutes []*net.IPNet) error {
+// An empty device name leaves all of the instance's own NICs out of the overlap checks.
+func (n *ovn) InstanceDevicePortValidateExternalRoutes(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, portExternalRoutes []*net.IPNet) error {
 	if n.UplinkName() == "none" {
 		return nil
 	}
@@ -5964,6 +6471,32 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(deviceInstance instance.I
 		return err
 	}
 
+	// Get the restricted routes of the instance's project when it uses a network from another project.
+	var instanceProjectRestrictedSubnets []*net.IPNet
+	if instanceProject.Name != n.project {
+		instanceProjectRestrictedSubnets, err = n.projectRestrictedSubnets(&instanceProject, n.UplinkName())
+		if err != nil {
+			return err
+		}
+	}
+
+	// Without restricted.networks.subnets, a restricted project only keeps the external routes it already has.
+	var storedRoutes map[string]struct{}
+	if projectExternalSubnetsBlocked(p) || projectExternalSubnetsBlocked(&instanceProject) {
+		storedRoutes, err = n.instanceDeviceStoredExternals(instanceProject.Name, deviceInstance, deviceName)
+		if err != nil {
+			return err
+		}
+	}
+
+	otherRouterIPs, err := n.otherRouterAddresses(n.UplinkName(), relatedNames)
+	if err != nil {
+		return err
+	}
+
+	// A restricted project using a network from another project can't take over its SNAT addresses.
+	snatAddressesAllowed := instanceProject.Name == n.project || util.IsFalseOrEmpty(instanceProject.Config["restricted"])
+
 	// Check if uplink has routed ingress anycast mode enabled, as this relaxes the overlap checks.
 	ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
 	ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
@@ -5971,9 +6504,24 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(deviceInstance instance.I
 	for _, portExternalRoute := range portExternalRoutes {
 		// Check the external port route is allowed within both the uplink's external routes and any
 		// project restricted subnets.
-		err = n.validateExternalSubnet(uplink, projectRestrictedSubnets, portExternalRoute)
+		_, isStored := storedRoutes[portExternalRoute.String()]
+
+		allowedSubnets := projectRestrictedSubnets
+		if isStored && projectExternalSubnetsBlocked(p) {
+			allowedSubnets = nil
+		}
+
+		err = n.validateExternalSubnet(uplink, allowedSubnets, portExternalRoute)
 		if err != nil {
 			return err
+		}
+
+		// Check the external port route is allowed within the instance project's restricted subnets too.
+		if instanceProjectRestrictedSubnets != nil && (!isStored || !projectExternalSubnetsBlocked(&instanceProject)) {
+			err = n.validateExternalSubnet(uplink, instanceProjectRestrictedSubnets, portExternalRoute)
+			if err != nil {
+				return err
+			}
 		}
 
 		// Skip overlap checks if the external route's protocol has anycast mode enabled on the uplink.
@@ -5985,10 +6533,14 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(deviceInstance instance.I
 			continue
 		}
 
+		if subnetContainsAnyIP(portExternalRoute, otherRouterIPs) {
+			return fmt.Errorf("External subnet %q overlaps with another network or NIC", portExternalRoute.String())
+		}
+
 		// Check the external port route doesn't fall within any existing OVN network external subnets.
 		for _, externalSubnetUser := range externalSubnetsInUse {
 			// Skip the SNAT addresses of the networks sharing our logical router (as they can be used for NICs in those networks).
-			if externalSubnetUser.usageType == subnetUsageNetworkSNAT && slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
+			if snatAddressesAllowed && externalSubnetUser.usageType == subnetUsageNetworkSNAT && slices.Contains(relatedNames, ovnRelatedNetwork{project: externalSubnetUser.networkProject, name: externalSubnetUser.networkName}) {
 				continue
 			}
 
@@ -6000,7 +6552,7 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(deviceInstance instance.I
 				}
 			} else {
 				// Skip our own NIC device.
-				if externalSubnetUser.instanceProject == deviceInstance.Project().Name && externalSubnetUser.instanceName == deviceInstance.Name() && externalSubnetUser.instanceDevice == deviceName {
+				if externalSubnetUser.instanceProject == deviceInstance.Project().Name && externalSubnetUser.instanceName == deviceInstance.Name() && (deviceName == "" || externalSubnetUser.instanceDevice == deviceName) {
 					continue
 				}
 			}
@@ -6009,6 +6561,54 @@ func (n *ovn) InstanceDevicePortValidateExternalRoutes(deviceInstance instance.I
 				// This error is purposefully vague so that it doesn't reveal any names of
 				// resources potentially outside of the network's project.
 				return fmt.Errorf("External subnet %q overlaps with another network or NIC", portExternalRoute.String())
+			}
+		}
+	}
+
+	return nil
+}
+
+// InstanceDevicePortValidateAddresses checks that no other port on the internal switch holds the NIC's addresses.
+// Returns api.StatusError with status code set to http.StatusConflict if conflicting address found.
+func (n *ovn) InstanceDevicePortValidateAddresses(instanceUUID string, deviceName string, devConfig deviceConfig.Device) error {
+	addresses := make([]net.IP, 0, 3)
+	for _, key := range []string{"ipv4.address", "ipv6.address"} {
+		address := net.ParseIP(devConfig[key])
+		if address != nil {
+			addresses = append(addresses, address)
+		}
+	}
+
+	// Without a static IPv6 address the port gets the EUI64 one (generated by us or allocated by OVN).
+	_, routerIntPortIPv6Net, _ := n.parseRouterIntPortIPv6Net()
+	mac, _ := net.ParseMAC(devConfig["hwaddr"])
+	if devConfig["ipv6.address"] == "" && routerIntPortIPv6Net != nil && mac != nil {
+		eui64IP, err := eui64.ParseMAC(routerIntPortIPv6Net.IP, mac)
+		if err == nil {
+			addresses = append(addresses, eui64IP)
+		}
+	}
+
+	if len(addresses) == 0 {
+		return nil
+	}
+
+	// The ports also have the dynamic and generated addresses that aren't part of the NIC configs.
+	existingPortIPs, err := n.ovnnb.GetLogicalSwitchIPs(context.TODO(), n.getIntSwitchName())
+	if err != nil {
+		return fmt.Errorf("Failed getting existing switch port IPs: %w", err)
+	}
+
+	instancePortName := n.getInstanceDevicePortName(instanceUUID, deviceName)
+	for portName, ips := range existingPortIPs {
+		// Skip our own port (this allows for its dynamic addresses to be made static).
+		if portName == instancePortName {
+			continue
+		}
+
+		for _, address := range addresses {
+			if IPInSlice(address, ips) {
+				return api.StatusErrorf(http.StatusConflict, "IP address %q already in use on another NIC", address.String())
 			}
 		}
 	}
@@ -6331,10 +6931,10 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 		return "", nil, fmt.Errorf("Failed setting port security: %w", err)
 	}
 
-	// Remove SNAT rules for external addresses no longer used by the NIC.
+	// Remove the NIC's own SNAT rules for external addresses it no longer uses.
 	for _, extIP := range opts.RemovedExternalAddresses {
 		for _, natType := range []string{"snat", "dnat_and_snat"} {
-			err := n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), natType, false, extIP)
+			err := n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), natType, extIP, dnsIPs...)
 			if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 				return "", nil, err
 			}
@@ -6377,7 +6977,7 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 		}
 
 		reverter.Add(func() {
-			_ = n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), "snat", false, extIP)
+			_ = n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), "snat", extIP, intIP)
 		})
 	}
 
@@ -6518,7 +7118,7 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 		}
 
 		reverter.Add(func() {
-			_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), routePrefixes...)
+			_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), routes...)
 		})
 
 		// Add routes to internal switch's address set for ACL usage.
@@ -6574,7 +7174,7 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 				return fmt.Errorf("Failed adding static routes to peer network %q in project %q: %w", targetOVNNet.Name(), targetOVNNet.Project(), err)
 			}
 
-			reverter.Add(func() { _ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), targetRouterName, routePrefixes...) })
+			reverter.Add(func() { _ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), targetRouterName, targetRouterRoutes...) })
 
 			return nil
 		})
@@ -6609,6 +7209,12 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 
 	ingressAction, ingressLogged := n.instanceDeviceACLDefaults(opts.DeviceConfig, "ingress")
 	egressAction, egressLogged := n.instanceDeviceACLDefaults(opts.DeviceConfig, "egress")
+
+	for actionKey, action := range map[string]string{"security.acls.default.ingress.action": ingressAction, "security.acls.default.egress.action": egressAction} {
+		if opts.DeviceConfig[actionKey] != "" && opts.DeviceConfig[actionKey] != action {
+			n.logger.Warn("Ignoring NIC default ACL action as the network has ACLs", logger.Ctx{"port": instancePortName, "key": actionKey, "nicAction": opts.DeviceConfig[actionKey], "networkAction": action})
+		}
+	}
 
 	if len(nicACLNames) > 0 || len(securityACLsRemove) > 0 {
 		var aclNameIDs map[string]int64
@@ -6855,25 +7461,61 @@ func (n *ovn) InstanceDevicePortStart(opts *OVNInstanceNICSetupOpts, securityACL
 	return instancePortName, dnsIPs, nil
 }
 
+// hasACLs returns whether the network has ACLs of its own.
+func (n *ovn) hasACLs() bool {
+	return len(util.SplitNTrimSpace(n.config["security.acls"], ",", -1, true)) > 0
+}
+
 // instanceDeviceACLDefaults returns the action and logging mode to use for the specified direction's default rule.
 // If the security.acls.default.{in,e}gress.action or security.acls.default.{in,e}gress.logged settings are not
 // specified in the NIC device config, then the settings on the network are used, and if not specified there then
 // it returns "reject" and false respectively.
+// The action of a network with ACLs can't be overridden, as it also decides how those ACLs are ordered.
 func (n *ovn) instanceDeviceACLDefaults(devConfig deviceConfig.Device, direction string) (string, bool) {
+	actionKey := fmt.Sprintf("security.acls.default.%s.action", direction)
 	defaults := map[string]string{
-		fmt.Sprintf("security.acls.default.%s.action", direction): "reject",
+		actionKey: "reject",
 		fmt.Sprintf("security.acls.default.%s.logged", direction): "false",
 	}
 
 	for k := range defaults {
-		if devConfig[k] != "" {
+		if devConfig[k] != "" && (k != actionKey || !n.hasACLs()) {
 			defaults[k] = devConfig[k]
 		} else if n.config[k] != "" {
 			defaults[k] = n.config[k]
 		}
 	}
 
-	return defaults[fmt.Sprintf("security.acls.default.%s.action", direction)], util.IsTrue(defaults[fmt.Sprintf("security.acls.default.%s.logged", direction)])
+	return defaults[actionKey], util.IsTrue(defaults[fmt.Sprintf("security.acls.default.%s.logged", direction)])
+}
+
+// InstanceDevicePortValidateACLDefaults checks that the NIC doesn't change the default action of a network with ACLs.
+func (n *ovn) InstanceDevicePortValidateACLDefaults(instanceProject api.Project, deviceInstance instance.Instance, deviceName string, devConfig deviceConfig.Device) error {
+	if !n.hasACLs() {
+		return nil
+	}
+
+	for _, direction := range []string{"ingress", "egress"} {
+		actionKey := fmt.Sprintf("security.acls.default.%s.action", direction)
+		netAction, _ := n.instanceDeviceACLDefaults(nil, direction)
+		if devConfig[actionKey] == "" || devConfig[actionKey] == netAction {
+			continue
+		}
+
+		// Values stored before the network got its ACLs are kept (and ignored) so that existing instances remain valid.
+		storedConfigs, err := n.instanceDeviceStoredConfigs(instanceProject.Name, deviceInstance, deviceName)
+		if err != nil {
+			return err
+		}
+
+		if slices.ContainsFunc(storedConfigs, func(storedConfig map[string]string) bool { return storedConfig[actionKey] == devConfig[actionKey] }) {
+			continue
+		}
+
+		return fmt.Errorf("NIC %q must be %q or unset as network %q has ACLs", actionKey, netAction, n.name)
+	}
+
+	return nil
 }
 
 // InstanceDevicePortIPs returns the allocated IPs for a device port.
@@ -6987,6 +7629,12 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 		return err
 	}
 
+	// Get the port's addresses (needed to identify its own NAT rules and routes).
+	portIPs, err := n.ovnnb.GetLogicalSwitchPortIPs(context.TODO(), instancePortName)
+	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
+		return fmt.Errorf("Failed getting instance switch port IPs: %w", err)
+	}
+
 	// Disable the logical switch port.
 	err = n.ovnnb.UpdateLogicalSwitchPortEnabled(context.TODO(), instancePortName, false)
 	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
@@ -7033,8 +7681,31 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 	}
 
 	if len(removeRoutes) > 0 {
-		// Delete routes from local router.
-		err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), removeRoutes...)
+		// The routes use one of the port's addresses as next hop.
+		nextHops := slices.Clone(portIPs)
+		for _, dnsIP := range dnsIPs {
+			if !slices.ContainsFunc(nextHops, dnsIP.Equal) {
+				nextHops = append(nextHops, dnsIP)
+			}
+		}
+
+		// Delete routes from local router (only those going to the port).
+		routes := make([]networkOVN.OVNRouterRoute, 0, len(removeRoutes))
+		for _, removeRoute := range removeRoutes {
+			for _, portIP := range nextHops {
+				if (portIP.To4() == nil) != (removeRoute.IP.To4() == nil) {
+					continue
+				}
+
+				routes = append(routes, networkOVN.OVNRouterRoute{
+					Prefix:  removeRoute,
+					NextHop: portIP,
+					Port:    n.getRouterIntPortName(),
+				})
+			}
+		}
+
+		err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), routes...)
 		if err != nil {
 			return err
 		}
@@ -7053,7 +7724,16 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 
 		err = owner.forPeers(func(targetOVNNet *ovn) error {
 			targetRouterName := targetOVNNet.getRouterName()
-			err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), targetRouterName, removeRoutes...)
+			targetRouterPort := targetOVNNet.getLogicalRouterPeerPortName(owner.ID())
+			targetRouterRoutes := make([]networkOVN.OVNRouterRoute, 0, len(removeRoutes))
+			for _, removeRoute := range removeRoutes {
+				targetRouterRoutes = append(targetRouterRoutes, networkOVN.OVNRouterRoute{
+					Prefix: removeRoute,
+					Port:   targetRouterPort,
+				})
+			}
+
+			err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), targetRouterName, targetRouterRoutes...)
 			if err != nil {
 				return fmt.Errorf("Failed deleting static routes from peer network %q in project %q: %w", targetOVNNet.Name(), targetOVNNet.Project(), err)
 			}
@@ -7086,9 +7766,9 @@ func (n *ovn) InstanceDevicePortStop(ovsExternalOVNPort networkOVN.OVNSwitchPort
 			return fmt.Errorf("Invalid external address %q", value)
 		}
 
-		// Remove the NAT entry for the external address.
+		// Remove the port's own NAT entry for the external address (other NICs may share it).
 		for _, natType := range []string{"snat", "dnat_and_snat"} {
-			err := n.ovnnb.DeleteLogicalRouterNAT(context.TODO(), n.getRouterName(), natType, false, extIP)
+			err := n.ovnnb.DeleteLogicalRouterNATByIPs(context.TODO(), n.getRouterName(), natType, extIP, portIPs...)
 			if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 				return err
 			}
@@ -7336,6 +8016,191 @@ func (n *ovn) ovnNICExternalRoutes(ovnProjectNetworksWithOurUplink map[string][]
 	return externalRoutes, nil
 }
 
+// uplinkNICAddresses returns a list of the static addresses used by NICs connected directly to the uplink network.
+func (n *ovn) uplinkNICAddresses(uplinkNetworkName string) ([]externalSubnetUsage, error) {
+	nicAddresses := make([]externalSubnetUsage, 0)
+
+	// Uplink networks are always in the default project and are never OVN networks.
+	err := UsedByInstanceDevices(n.state, api.ProjectDefaultName, uplinkNetworkName, "", func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
+		for _, key := range []string{"ipv4.address", "ipv6.address"} {
+			// Routed and IPVLAN NICs accept a list of addresses.
+			for _, address := range util.SplitNTrimSpace(nicConfig[key], ",", -1, true) {
+				nicIP := net.ParseIP(nicAddressIP(address))
+				if nicIP == nil {
+					continue
+				}
+
+				nicAddresses = append(nicAddresses, externalSubnetUsage{
+					subnet:          IPToNet(nicIP),
+					networkProject:  api.ProjectDefaultName,
+					networkName:     uplinkNetworkName,
+					instanceProject: inst.Project,
+					instanceName:    inst.Name,
+					instanceDevice:  nicName,
+					usageType:       subnetUsageInstance,
+				})
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return nicAddresses, nil
+}
+
+// validateRouterForUplink checks the child networks, NIC external routes and listen addresses on our logical router against a new uplink.
+func (n *ovn) validateRouterForUplink(uplink *api.Network) error {
+	children, err := n.childNetworks()
+	if err != nil {
+		return err
+	}
+
+	// Our own external subnets come from the config being validated, so only our name is needed to find our NICs.
+	routerNetworks := map[string][]*api.Network{n.project: {{Name: n.name}}}
+	for _, child := range children {
+		routerNetworks[child.project] = append(routerNetworks[child.project], &api.Network{Name: child.name, NetworkPut: api.NetworkPut{Config: child.config}})
+	}
+
+	externalSubnets, err := n.ovnNetworkExternalSubnets(routerNetworks)
+	if err != nil {
+		return err
+	}
+
+	nicExternalRoutes, err := n.ovnNICExternalRoutes(routerNetworks)
+	if err != nil {
+		return err
+	}
+
+	externalSubnets = append(externalSubnets, nicExternalRoutes...)
+
+	for _, member := range append([]*ovn{n}, children...) {
+		forwards, loadBalancers, err := member.listenerRecords()
+		if err != nil {
+			return err
+		}
+
+		listenAddresses := make([]string, 0, len(forwards)+len(loadBalancers))
+		for _, forward := range forwards {
+			listenAddresses = append(listenAddresses, forward.ListenAddress)
+		}
+
+		for _, loadBalancer := range loadBalancers {
+			listenAddresses = append(listenAddresses, loadBalancer.ListenAddress)
+		}
+
+		for _, listenAddress := range listenAddresses {
+			listenAddressNet, err := ParseIPToNet(listenAddress)
+			if err != nil {
+				return fmt.Errorf("Failed parsing %q: %w", listenAddress, err)
+			}
+
+			externalSubnets = append(externalSubnets, externalSubnetUsage{
+				subnet:         *listenAddressNet,
+				networkProject: member.project,
+				networkName:    member.name,
+				usageType:      subnetUsageNetworkForward,
+			})
+		}
+	}
+
+	if len(externalSubnets) == 0 {
+		return nil
+	}
+
+	externalSubnetsInUse, err := n.getExternalSubnetInUse(uplink.Name)
+	if err != nil {
+		return err
+	}
+
+	// Load the restricted subnets of the projects involved.
+	restrictedSubnets := map[string][]*net.IPNet{}
+	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		for _, externalSubnet := range externalSubnets {
+			for _, projectName := range []string{externalSubnet.networkProject, externalSubnet.instanceProject} {
+				_, found := restrictedSubnets[projectName]
+				if projectName == "" || found {
+					continue
+				}
+
+				dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
+				if err != nil {
+					return err
+				}
+
+				p, err := dbProject.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				restrictedSubnets[projectName], err = n.projectRestrictedSubnets(p, uplink.Name)
+				if err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("Failed to load project network restrictions: %w", err)
+	}
+
+	// Nothing on our logical router is on the new uplink yet, so every router address there is another one's.
+	otherRouterIPs, err := n.otherRouterAddresses(uplink.Name, []ovnRelatedNetwork{{project: n.project, name: n.name}})
+	if err != nil {
+		return err
+	}
+
+	ipv4UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv4(uplink)
+	ipv6UplinkAnycast := n.uplinkHasIngressRoutedAnycastIPv6(uplink)
+
+	for _, externalSubnet := range externalSubnets {
+		for _, projectName := range []string{externalSubnet.networkProject, externalSubnet.instanceProject} {
+			if projectName == "" {
+				continue
+			}
+
+			err = n.validateExternalSubnet(uplink, restrictedSubnets[projectName], &externalSubnet.subnet)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Skip overlap checks if the subnet's protocol has anycast mode enabled on the uplink.
+		if externalSubnet.subnet.IP.To4() == nil {
+			if ipv6UplinkAnycast {
+				continue
+			}
+		} else if ipv4UplinkAnycast {
+			continue
+		}
+
+		if subnetContainsAnyIP(&externalSubnet.subnet, otherRouterIPs) {
+			return fmt.Errorf("External subnet %q overlaps with another network or NIC", externalSubnet.subnet.String())
+		}
+
+		for _, externalSubnetUser := range externalSubnetsInUse {
+			// Skip what is on our own logical router.
+			onRouter := slices.ContainsFunc(routerNetworks[externalSubnetUser.networkProject], func(routerNetwork *api.Network) bool {
+				return routerNetwork.Name == externalSubnetUser.networkName
+			})
+
+			if onRouter {
+				continue
+			}
+
+			if SubnetContains(&externalSubnetUser.subnet, &externalSubnet.subnet) || SubnetContains(&externalSubnet.subnet, &externalSubnetUser.subnet) {
+				return fmt.Errorf("External subnet %q overlaps with another network or NIC", externalSubnet.subnet.String())
+			}
+		}
+	}
+
+	return nil
+}
+
 // ovnProjectNetworksWithUplink accepts a map of all networks in all projects and returns a filtered map of OVN
 // networks that use the uplink specified.
 func (n *ovn) ovnProjectNetworksWithUplink(uplink string, projectNetworks map[string]map[int64]api.Network) map[string][]*api.Network {
@@ -7354,10 +8219,19 @@ func (n *ovn) ovnProjectNetworksWithUplink(uplink string, projectNetworks map[st
 					continue
 				}
 
+				// A parent missing from the project is shared from the default project.
 				parentUplink := ""
-				for _, candidate := range networks {
-					if candidate.Name == network.Config["parent"] {
-						parentUplink = candidate.Config["network"]
+				for _, candidates := range []map[int64]api.Network{networks, projectNetworks[api.ProjectDefaultName]} {
+					parentFound := false
+					for _, candidate := range candidates {
+						if candidate.Name == network.Config["parent"] {
+							parentUplink = candidate.Config["network"]
+							parentFound = true
+							break
+						}
+					}
+
+					if parentFound {
 						break
 					}
 				}
@@ -7847,6 +8721,11 @@ func (n *ovn) ForwardCreate(forward api.NetworkForwardsPost, clientType request.
 				return err
 			}
 
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", -1, forward.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.CreateNetworkForwardConfig(ctx, tx.Tx(), forwardID, forward.Config)
 			if err != nil {
 				return err
@@ -7880,7 +8759,7 @@ func (n *ovn) ForwardCreate(forward api.NetworkForwardsPost, clientType request.
 		}
 
 		reverter.Add(func() {
-			_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), *listenAddressNet)
+			_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), networkOVN.OVNRouterRoute{Prefix: *listenAddressNet})
 		})
 
 		// Notify online members to refresh their BGP prefixes, offline members rebuild them on startup.
@@ -7984,6 +8863,11 @@ func (n *ovn) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, cli
 			}
 
 			err = dbCluster.UpdateNetworkForward(ctx, tx.Tx(), n.ID(), listenAddress, fwd)
+			if err != nil {
+				return err
+			}
+
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", curForwardID, newForward.Config, nil)
 			if err != nil {
 				return err
 			}
@@ -8106,7 +8990,7 @@ func (n *ovn) ForwardDelete(listenAddress string, clientType request.ClientType)
 			return err
 		}
 
-		_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), *vip)
+		_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), networkOVN.OVNRouterRoute{Prefix: *vip})
 
 		// Delete the database records.
 		err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -8429,7 +9313,7 @@ func (n *ovn) removeListenerOVN(listenAddress string) error {
 		return err
 	}
 
-	err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), *listenAddressNet)
+	err = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), networkOVN.OVNRouterRoute{Prefix: *listenAddressNet})
 	if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 		return fmt.Errorf("Failed deleting OVN static route: %w", err)
 	}
@@ -8714,6 +9598,11 @@ func (n *ovn) LoadBalancerCreate(loadBalancer api.NetworkLoadBalancersPost, clie
 			}
 
 			// Save the load balancer configuration.
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_load_balancers", "network_load_balancer", -1, loadBalancer.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.CreateNetworkLoadBalancerConfig(ctx, tx.Tx(), loadBalancerID, loadBalancer.Config)
 			if err != nil {
 				return err
@@ -8746,7 +9635,7 @@ func (n *ovn) LoadBalancerCreate(loadBalancer api.NetworkLoadBalancersPost, clie
 		}
 
 		reverter.Add(func() {
-			_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), *listenAddressNet)
+			_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), networkOVN.OVNRouterRoute{Prefix: *listenAddressNet})
 		})
 
 		// Notify online members to refresh their BGP prefixes, offline members rebuild them on startup.
@@ -8866,6 +9755,11 @@ func (n *ovn) LoadBalancerUpdate(listenAddress string, req api.NetworkLoadBalanc
 				return err
 			}
 
+			err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_load_balancers", "network_load_balancer", curLoadBalancerID, newLoadBalancer.Config, nil)
+			if err != nil {
+				return err
+			}
+
 			err = dbCluster.UpdateNetworkLoadBalancerConfig(ctx, tx.Tx(), curLoadBalancerID, newLoadBalancer.Config)
 			if err != nil {
 				return err
@@ -8932,6 +9826,21 @@ func (n *ovn) LoadBalancerState(lb api.NetworkLoadBalancer) (*api.NetworkLoadBal
 	if util.IsTrue(lb.Config["healthcheck"]) {
 		lbState.BackendHealth = map[string]api.NetworkLoadBalancerStateBackendHealth{}
 
+		// Get the OVN load balancers as those hold the logical ports of the backends.
+		ovnLBs := map[string]ovnNB.LoadBalancer{}
+		for _, protocol := range []string{"tcp", "udp"} {
+			ovnLB, err := n.ovnnb.GetLoadBalancer(context.TODO(), networkOVN.OVNLoadBalancer(fmt.Sprintf("%s-%s", n.getLoadBalancerName(lb.ListenAddress), protocol)))
+			if err != nil {
+				if errors.Is(err, networkOVN.ErrNotFound) {
+					continue
+				}
+
+				return nil, fmt.Errorf("Failed retrieving OVN load-balancer: %w", err)
+			}
+
+			ovnLBs[protocol] = *ovnLB
+		}
+
 		for _, backend := range lb.Backends {
 			backendHealth := api.NetworkLoadBalancerStateBackendHealth{}
 			backendHealth.Address = backend.TargetAddress
@@ -8957,7 +9866,7 @@ func (n *ovn) LoadBalancerState(lb api.NetworkLoadBalancer) (*api.NetworkLoadBal
 					for i := range portRange {
 						port := portFirst + i
 
-						status, err := n.ovnsb.GetServiceHealth(context.TODO(), backend.TargetAddress, lbPort.Protocol, int(port))
+						status, err := n.ovnsb.GetServiceHealth(context.TODO(), ovnLBs[lbPort.Protocol], backend.TargetAddress, int(port))
 						if err != nil {
 							return nil, fmt.Errorf("Failed retrieving OVN load-balancer health: %w", err)
 						}
@@ -9020,7 +9929,7 @@ func (n *ovn) LoadBalancerDelete(listenAddress string, clientType request.Client
 			return err
 		}
 
-		_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), *vip)
+		_ = n.ovnnb.DeleteLogicalRouterRoute(context.TODO(), n.getRouterName(), networkOVN.OVNRouterRoute{Prefix: *vip})
 
 		// Delete the database records.
 		err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -9319,12 +10228,25 @@ func (n *ovn) remotePeerCreate(peer api.NetworkPeersPost) error {
 		pattern = "ts-incus-{{ integrationName }}-{{ projectName }}-{{ networkName }}"
 	}
 
-	tsNameRendered, err := internalUtil.RenderTemplate(pattern, pongo2.Context{
+	tsValues := map[string]string{
 		"projectName":     n.project,
 		"networkName":     n.name,
 		"integrationName": integration.Name,
 		"peerName":        peer.Name,
-	})
+	}
+
+	// Different values can render to the same name, so keep track of those the pattern uses.
+	tsContext := pongo2.Context{}
+	tsOrigin := map[string]string{}
+	for k, v := range tsValues {
+		tsContext[k] = v
+
+		if strings.Contains(pattern, k) {
+			tsOrigin[k] = v
+		}
+	}
+
+	tsNameRendered, err := internalUtil.RenderTemplate(pattern, tsContext)
 	if err != nil {
 		return err
 	}
@@ -9358,7 +10280,7 @@ func (n *ovn) remotePeerCreate(peer api.NetworkPeersPost) error {
 	}
 
 	// Create the transit switch if it doesn't exist already.
-	err = icnb.CreateTransitSwitch(ctx, string(tsName), true)
+	err = icnb.CreateTransitSwitch(ctx, string(tsName), tsOrigin, true)
 	if err != nil {
 		return err
 	}
@@ -9477,9 +10399,12 @@ func (n *ovn) PeerCreate(peer api.NetworkPeersPost) error {
 		}
 
 		// The target may not exist yet when setting up a mutual peering, so only check it if it does.
-		targetNet, err := LoadByName(n.state, peer.TargetProject, peer.TargetNetwork)
-		if err == nil && targetNet.Config()["parent"] != "" {
-			return api.StatusErrorf(http.StatusBadRequest, "Target network %q is a child network, peer with %q instead", peer.TargetNetwork, targetNet.Config()["parent"])
+		// Don't reveal anything about the networks of other projects, those peerings just stay pending.
+		if peer.TargetProject == n.Project() {
+			targetNet, err := LoadByName(n.state, peer.TargetProject, peer.TargetNetwork)
+			if err == nil && targetNet.Type() == "ovn" && targetNet.Config()["parent"] != "" {
+				return api.StatusErrorf(http.StatusBadRequest, "Target network %q is a child network, peer with %q instead", peer.TargetNetwork, targetNet.Config()["parent"])
+			}
 		}
 
 	case "remote":
@@ -9538,6 +10463,7 @@ func (n *ovn) PeerCreate(peer api.NetworkPeersPost) error {
 
 	var peerID int64
 	var mutualExists bool
+	var mutualPeer dbCluster.NetworkPeer
 
 	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error { // Create peer DB record.
 		record := dbCluster.NetworkPeer{
@@ -9584,6 +10510,9 @@ func (n *ovn) PeerCreate(peer api.NetworkPeersPost) error {
 			}
 
 			if len(peers) == 1 {
+				// Keep the pending target peer so it can be restored on failure.
+				mutualPeer = peers[0]
+
 				// Update the target peer.
 				peer := peers[0]
 
@@ -9647,6 +10576,14 @@ func (n *ovn) PeerCreate(peer api.NetworkPeersPost) error {
 
 	reverter.Add(func() {
 		_ = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Put the target peer back to pending.
+			if mutualExists {
+				err := dbCluster.UpdateNetworkPeer(ctx, tx.Tx(), mutualPeer.NetworkID, mutualPeer.Name, mutualPeer)
+				if err != nil && !api.StatusErrorCheck(err, http.StatusNotFound) && !errors.Is(err, dbCluster.ErrNotFound) {
+					return err
+				}
+			}
+
 			err := dbCluster.DeleteNetworkPeer(ctx, tx.Tx(), n.ID(), peerID)
 			if errors.Is(err, dbCluster.ErrNotFound) {
 				return nil
@@ -9742,8 +10679,34 @@ func (n *ovn) peerRebuild() error {
 		return err
 	}
 
+	// We aren't part of the created networks yet while our own creation is in progress.
+	var memberChange *acl.OVNRouterMemberChange
+	if n.parentID != 0 {
+		memberChange = &acl.OVNRouterMemberChange{RouterNetworkID: owner.ID(), NetworkID: n.ID()}
+	}
+
+	// Have the ACLs of our peers match the networks sharing our logical router before routing them.
+	err = owner.peerACLsRebuild(memberChange)
+	if err != nil {
+		return err
+	}
+
 	return owner.forPeers(func(targetOVNNet *ovn) error {
 		return owner.peerSetup(owner.ovnnb, targetOVNNet, *opts)
+	})
+}
+
+// peerACLsRebuild re-applies the ACLs of our peers that refer to the networks sharing our logical router.
+func (n *ovn) peerACLsRebuild(memberChange *acl.OVNRouterMemberChange) error {
+	return n.forPeers(func(targetOVNNet *ovn) error {
+		err := acl.OVNReapplyPeerACLs(n.state, n.logger, n.ovnnb, targetOVNNet.Project(), targetOVNNet.Name(), memberChange)
+		if err != nil {
+			n.logger.Error("Failed re-applying ACLs of peer network", logger.Ctx{"peerProject": targetOVNNet.Project(), "peerNetwork": targetOVNNet.Name(), "err": err})
+
+			return errors.New("Failed re-applying the ACLs of a peer network")
+		}
+
+		return nil
 	})
 }
 
@@ -9912,6 +10875,11 @@ func (n *ovn) PeerUpdate(peerName string, req api.NetworkPeerPut) error {
 		}
 
 		// Update the peer configuration.
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_peers", "network_peer", dbCurPeer.ID, newPeer.Config, nil)
+		if err != nil {
+			return err
+		}
+
 		err = dbCluster.UpdateNetworkPeerConfig(ctx, tx.Tx(), dbCurPeer.ID, newPeer.Config)
 		if err != nil {
 			return fmt.Errorf("Failed to update network peer config: %w", err)
@@ -10269,7 +11237,7 @@ func (n *ovn) loadBalancerHealthEvent(lb ovnNB.LoadBalancer, listenAddress strin
 					continue
 				}
 
-				monitorStatus, err := n.ovnsb.GetServiceHealth(context.TODO(), host, *lb.Protocol, port)
+				monitorStatus, err := n.ovnsb.GetServiceHealth(context.TODO(), lb, host, port)
 				if err != nil {
 					continue
 				}
@@ -10291,6 +11259,11 @@ func (n *ovn) loadBalancerHealthEvent(lb ovnNB.LoadBalancer, listenAddress strin
 
 // loadBalancerBGPSetupPrefixes exports external load balancer addresses as prefixes.
 func (n *ovn) loadBalancerBGPSetupPrefixes() error {
+	// Don't export anything for an isolated network.
+	if n.UplinkName() == "none" {
+		return n.state.BGP.RemovePrefixByOwner(fmt.Sprintf("network_%d_load_balancer", n.id))
+	}
+
 	listenAddresses := []string{}
 
 	err := n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {

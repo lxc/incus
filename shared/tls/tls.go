@@ -190,31 +190,29 @@ func InitTLSConfig() *tls.Config {
 	return config
 }
 
-// TLSConfigWithTrustedCert sets the given remote certificate as a CA and assigns the certificate's first DNS Name as the tls.Config ServerName.
+// TLSConfigWithTrustedCert sets the given remote certificate as the only trusted CA and assigns the certificate's first DNS Name as the tls.Config ServerName.
 // This lets us maintain default verification without strictly matching a request URL to the certificate SANs.
 func TLSConfigWithTrustedCert(tlsConfig *tls.Config, tlsRemoteCert *x509.Certificate) {
-	// Setup RootCA
-	if tlsConfig.RootCAs == nil {
-		tlsConfig.RootCAs, _ = systemCertPool()
+	// Without a pinned certificate, rely on the provided or system CAs.
+	if tlsRemoteCert == nil {
+		if tlsConfig.RootCAs == nil {
+			tlsConfig.RootCAs, _ = systemCertPool()
+		}
+
+		return
 	}
 
-	// Trusted certificates
-	if tlsRemoteCert != nil {
-		if tlsConfig.RootCAs == nil {
-			tlsConfig.RootCAs = x509.NewCertPool()
-		}
+	// Make it a valid RootCA
+	tlsRemoteCert.IsCA = true
+	tlsRemoteCert.KeyUsage = x509.KeyUsageCertSign
 
-		// Make it a valid RootCA
-		tlsRemoteCert.IsCA = true
-		tlsRemoteCert.KeyUsage = x509.KeyUsageCertSign
+	// Only trust the pinned certificate.
+	tlsConfig.RootCAs = x509.NewCertPool()
+	tlsConfig.RootCAs.AddCert(tlsRemoteCert)
 
-		// Setup the pool
-		tlsConfig.RootCAs.AddCert(tlsRemoteCert)
-
-		// Set the ServerName
-		if tlsRemoteCert.DNSNames != nil {
-			tlsConfig.ServerName = tlsRemoteCert.DNSNames[0]
-		}
+	// Set the ServerName
+	if tlsRemoteCert.DNSNames != nil {
+		tlsConfig.ServerName = tlsRemoteCert.DNSNames[0]
 	}
 }
 

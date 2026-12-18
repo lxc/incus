@@ -232,8 +232,8 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 	defer func() { unlock() }()
 
 	// If auto-update is on and we're being given the image by
-	// alias, try to use a locally cached image matching the given
-	// server/protocol/alias, regardless of whether it's stale or
+	// alias, try to use the project's locally cached image matching the
+	// given server/protocol/alias, regardless of whether it's stale or
 	// not (we can assume that it will be not *too* stale since
 	// auto-update is on).
 	interval := s.GlobalConfig.ImagesAutoUpdateIntervalHours()
@@ -241,7 +241,7 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 	if args.PreferCached && interval > 0 && alias != fp {
 		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 			for _, architecture := range s.OS.Architectures {
-				cachedFingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, args.Server, args.Protocol, alias, args.Type, architecture)
+				cachedFingerprint, err := tx.GetCachedImageSourceFingerprint(ctx, args.ProjectName, args.Server, args.Protocol, alias, args.Type, architecture)
 				if err == nil && cachedFingerprint != fp {
 					fp = cachedFingerprint
 					break
@@ -324,7 +324,27 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 				err = nil
 			}
 
-			if reuse {
+			// Download when the source hasn't described the image.
+			if reuse && args.Server != "" && (info == nil || info.Fingerprint != otherImg.Fingerprint) {
+				reuse = false
+			}
+
+			if reuse && info != nil {
+				// Only share the files, the record comes from the source.
+				record := *info
+
+				// Compatibility with older servers
+				if record.Type == "" {
+					record.Type = "container"
+				}
+
+				// Same auto-update rule as for a downloaded image.
+				if alias != fp {
+					record.AutoUpdate = args.AutoUpdate
+				}
+
+				imgInfo = &record
+			} else if reuse {
 				imgInfo = otherImg
 			} else if args.Server == "" {
 				// No source to prove access against.
@@ -422,7 +442,7 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 		// Import the image in the pool.
 		logger.Debug("Image does not exist on storage pool", ctxMap)
 
-		err = imageCreateInPool(s, info, args.StoragePool)
+		err = imageCreateInPool(s, args.ProjectName, info, args.StoragePool)
 		if err != nil {
 			ctxMap["err"] = err
 			logger.Debug("Failed to create image on storage pool", ctxMap)
@@ -845,7 +865,7 @@ func imageDownload(ctx context.Context, r *http.Request, s *state.State, op *ope
 
 	// Import into the requested storage pool
 	if args.StoragePool != "" {
-		err = imageCreateInPool(s, info, args.StoragePool)
+		err = imageCreateInPool(s, args.ProjectName, info, args.StoragePool)
 		if err != nil {
 			return nil, false, err
 		}

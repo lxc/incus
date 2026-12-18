@@ -2704,6 +2704,8 @@ func (n *bridge) getExternalSubnetInUse() ([]externalSubnetUsage, error) {
 			return fmt.Errorf("Failed loading network forward listen addresses: %w", err)
 		}
 
+		projectNetworksForwardsOnUplink = make(map[string]map[int64][]string)
+
 		for projectName, networks := range networksByProjects {
 			for _, networkName := range networks {
 				networkID, err := tx.GetNetworkID(ctx, projectName, networkName)
@@ -2719,7 +2721,6 @@ func (n *bridge) getExternalSubnetInUse() ([]externalSubnetUsage, error) {
 					return fmt.Errorf("Failed loading network forward listen addresses: %w", err)
 				}
 
-				projectNetworksForwardsOnUplink = make(map[string]map[int64][]string)
 				for _, forward := range networkForwards {
 					// Filter network forwards that belong to this specific cluster member
 					if forward.NodeID.Valid && (forward.NodeID.Int64 == tx.GetNodeID()) {
@@ -2925,6 +2926,11 @@ func (n *bridge) ForwardCreate(forward api.NetworkForwardsPost, clientType reque
 		}
 
 		forwardID, err = dbCluster.CreateNetworkForward(ctx, tx.Tx(), dbRecord)
+		if err != nil {
+			return err
+		}
+
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", -1, forward.Config, nil)
 		if err != nil {
 			return err
 		}
@@ -3138,6 +3144,11 @@ func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, 
 		}
 
 		err = dbCluster.UpdateNetworkForward(ctx, tx.Tx(), n.ID(), listenAddress, fwd)
+		if err != nil {
+			return err
+		}
+
+		err = dbCluster.CheckLimits(ctx, tx.Tx(), "networks_forwards", "network_forward", curForwardID, newForward.Config, nil)
 		if err != nil {
 			return err
 		}

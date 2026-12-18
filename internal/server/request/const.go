@@ -40,6 +40,9 @@ const (
 
 	// CtxForwardedUnixIsRoot reports whether the forwarded request was made by the root user over the local unix socket.
 	CtxForwardedUnixIsRoot CtxKey = "forwarded_unix_is_root"
+
+	// CtxQuery is the parsed query string field in request context.
+	CtxQuery CtxKey = "query"
 )
 
 // Headers.

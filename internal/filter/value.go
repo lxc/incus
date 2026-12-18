@@ -1,9 +1,7 @@
 package filter
 
 import (
-	"maps"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -11,24 +9,15 @@ import (
 
 // DotPrefixMatch finds the shortest unambiguous identifier for a given namespace.
 func DotPrefixMatch(short string, full string) bool {
-	fullMembs := strings.Split(full, ".")
-	shortMembs := strings.Split(short, ".")
+	// Only the namespace (up to the first dot) may be abbreviated, compare the rest without splitting.
+	namespace, _, _ := strings.Cut(full, ".")
 
-	if len(fullMembs) != len(shortMembs) {
+	shortNamespace, ok := strings.CutSuffix(short, full[len(namespace):])
+	if !ok {
 		return false
 	}
 
-	if !strings.HasPrefix(fullMembs[0], shortMembs[0]) {
-		return false
-	}
-
-	for i := 1; i < len(fullMembs); i++ {
-		if fullMembs[i] != shortMembs[i] {
-			return false
-		}
-	}
-
-	return true
+	return strings.HasPrefix(namespace, shortNamespace)
 }
 
 // ValueOf returns the value of the given field.
@@ -57,11 +46,23 @@ func ValueOf(obj any, field string) any {
 				return v
 			}
 
-			// Fall back to prefix matching, in sorted order for determinism.
-			for _, k := range slices.Sorted(maps.Keys(m)) {
-				if DotPrefixMatch(field, k) {
-					return m[k]
+			// Fall back to prefix matching, using the first match in sorted order for determinism.
+			match := ""
+			found := false
+
+			for k := range m {
+				if found && k >= match {
+					continue
 				}
+
+				if DotPrefixMatch(field, k) {
+					match = k
+					found = true
+				}
+			}
+
+			if found {
+				return m[match]
 			}
 
 			return m[field]

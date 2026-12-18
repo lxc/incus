@@ -19,8 +19,6 @@ import (
 	"github.com/lxc/incus/v7/shared/util"
 )
 
-const staticAllocationDeviceSeparator = "."
-
 // DHCPAllocation represents an IP allocation from dnsmasq.
 type DHCPAllocation struct {
 	IP             net.IP
@@ -218,16 +216,14 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 	}
 
 	// Next read all dynamic allocated IPs.
-	file, err := os.Open(internalUtil.VarPath("networks", network, "dnsmasq.leases"))
+	// Lease lines hold the client supplied DUID, so can exceed the bufio.Scanner line limit.
+	content, err := os.ReadFile(internalUtil.VarPath("networks", network, "dnsmasq.leases"))
 	if err != nil {
 		return nil, nil, err
 	}
 
-	defer logger.WarnOnError(file.Close, "Failed to close file")
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		fields := strings.Fields(scanner.Text())
+	for lease := range strings.SplitSeq(string(content), "\n") {
+		fields := strings.Fields(lease)
 		if len(fields) == 5 {
 			IP := net.ParseIP(fields[2])
 			if IP == nil {
@@ -248,11 +244,8 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 					IP: IP.To16(),
 				}
 			} else {
-				// MAC only available in IPv4 leases.
-				MAC, err := net.ParseMAC(fields[1])
-				if err != nil {
-					return nil, nil, err
-				}
+				// MAC only available in IPv4 leases, left unset if the client sent something else.
+				MAC, _ := net.ParseMAC(fields[1])
 
 				var IPKey [4]byte
 				copy(IPKey[:], IP.To4())
@@ -270,11 +263,6 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 		}
 	}
 
-	err = scanner.Err()
-	if err != nil {
-		return nil, nil, err
-	}
-
 	return IPv4s, IPv6s, nil
 }
 
@@ -282,5 +270,5 @@ func DHCPAllAllocations(network string) (map[[4]byte]DHCPAllocation, map[[16]byt
 func StaticAllocationFileName(projectName string, instanceName string, deviceName string) string {
 	escapedDeviceName := linux.PathNameEncode(deviceName)
 
-	return strings.Join([]string{project.Instance(projectName, instanceName), escapedDeviceName}, staticAllocationDeviceSeparator)
+	return project.InstanceDevice(projectName, instanceName, escapedDeviceName)
 }

@@ -244,10 +244,7 @@ func deviceNetlinkListener() (chan []string, chan device.USBEvent, chan device.U
 					continue
 				}
 
-				var pci string
-				if strings.HasPrefix(props["DEVPATH"], "/devices/pci") {
-					pci = filepath.Base(strings.Split(props["DEVPATH"], "/usb")[0])
-				}
+				pci := device.UnixHotplugPCIAddress(props["DEVPATH"])
 
 				vendor := ""
 				product := ""
@@ -782,7 +779,7 @@ func cleanupOrphanedProxyHelpers(instances []instance.Instance) {
 			// Verify the PID still belongs to a forkproxy helper before
 			// signalling it, otherwise PID reuse could result in killing
 			// an unrelated process.
-			cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", p.PID))
+			cmdline, err := linux.GetProcessCmdline(int(p.PID))
 			if err != nil || !bytes.Contains(cmdline, []byte("forkproxy")) {
 				_ = os.Remove(pidPath)
 				continue

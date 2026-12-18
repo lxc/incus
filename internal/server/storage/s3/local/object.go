@@ -58,6 +58,33 @@ func checkWritePreconditions(r *http.Request, dataPath string) *s3.Error {
 	return nil
 }
 
+// publishObject re-checks the write preconditions and moves the object into place.
+// It never writes to the client as objectWriteMu is shared by all buckets.
+func publishObject(r *http.Request, tmp string, dataPath string, meta *objectMeta) *s3.Error {
+	objectWriteMu.Lock()
+	defer objectWriteMu.Unlock()
+
+	s3Err := checkWritePreconditions(r, dataPath)
+	if s3Err != nil {
+		_ = os.Remove(tmp)
+		return s3Err
+	}
+
+	err := os.Rename(tmp, dataPath)
+	if err != nil {
+		_ = os.Remove(tmp)
+		return &s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}
+	}
+
+	err = writeMeta(metaPathFor(dataPath), meta)
+	if err != nil {
+		_ = os.Remove(dataPath)
+		return &s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}
+	}
+
+	return nil
+}
+
 func (s *Server) objectPath(key string) (string, error) {
 	if key == "" || strings.HasPrefix(key, "/") {
 		return "", errors.New("Invalid object key")
@@ -69,12 +96,15 @@ func (s *Server) objectPath(key string) (string, error) {
 		}
 	}
 
-	first, _, _ := strings.Cut(key, "/")
-	if first == uploadsSubdir || strings.HasSuffix(key, metaSuffix) {
+	// Check the name as it ends up on disk (no trailing or repeated slashes).
+	name := filepath.Clean(key)
+
+	first, _, _ := strings.Cut(name, "/")
+	if first == uploadsSubdir || strings.HasSuffix(name, metaSuffix) || strings.HasSuffix(name, metaSuffix+".tmp") {
 		return "", errors.New("Reserved object key")
 	}
 
-	return filepath.Join(s.dataDir(), key), nil
+	return filepath.Join(s.dataDir(), name), nil
 }
 
 func (s *Server) headObject(w http.ResponseWriter, r *http.Request, key string) {
@@ -195,24 +225,6 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, key string) {
 		return
 	}
 
-	// Re-evaluate the preconditions and publish the object atomically.
-	objectWriteMu.Lock()
-	defer objectWriteMu.Unlock()
-
-	s3Err = checkWritePreconditions(r, dataPath)
-	if s3Err != nil {
-		_ = os.Remove(tmp)
-		s3Err.Response(w)
-		return
-	}
-
-	err = os.Rename(tmp, dataPath)
-	if err != nil {
-		_ = os.Remove(tmp)
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
-		return
-	}
-
 	etag := hex.EncodeToString(hasher.Sum(nil))
 
 	meta := &objectMeta{
@@ -223,10 +235,9 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, key string) {
 		UserMeta:    extractUserMeta(r.Header),
 	}
 
-	err = writeMeta(metaPathFor(dataPath), meta)
-	if err != nil {
-		_ = os.Remove(dataPath)
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
+	s3Err = publishObject(r, tmp, dataPath, meta)
+	if s3Err != nil {
+		s3Err.Response(w)
 		return
 	}
 
