@@ -27,6 +27,7 @@ import (
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/ask"
+	"github.com/lxc/incus/v7/shared/cliconfig"
 	cli "github.com/lxc/incus/v7/shared/cmd"
 	"github.com/lxc/incus/v7/shared/termios"
 	localtls "github.com/lxc/incus/v7/shared/tls"
@@ -1264,11 +1265,17 @@ func (c *cmdClusterUpdateCertificate) run(cmd *cobra.Command, args []string) err
 	}
 
 	certf := c.global.conf.ServerCertPath(remoteName)
-	if util.PathExists(certf) {
-		err = os.WriteFile(certf, cert, 0o644)
-		if err != nil {
-			return fmt.Errorf(i18n.G("Could not write new remote certificate for remote '%s' with error: %v"), remoteName, err)
+	if c.global.conf.Remotes[remoteName].Global {
+		// System-wide remotes keep their certificate outside the user's configuration.
+		if util.PathExists(certf) {
+			err = os.WriteFile(certf, cert, 0o644)
 		}
+	} else if c.global.conf.HasFile(cliconfig.ServerCertFile(remoteName)) {
+		err = c.global.conf.WriteFile(cliconfig.ServerCertFile(remoteName), cert, 0o644)
+	}
+
+	if err != nil {
+		return fmt.Errorf(i18n.G("Could not write new remote certificate for remote '%s' with error: %v"), remoteName, err)
 	}
 
 	if !c.global.flagQuiet {

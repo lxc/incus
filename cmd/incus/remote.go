@@ -38,6 +38,7 @@ import (
 	"github.com/lxc/incus/v7/shared/logger"
 	localtls "github.com/lxc/incus/v7/shared/tls"
 	"github.com/lxc/incus/v7/shared/util"
+	"github.com/lxc/incus/v7/shared/validate"
 )
 
 type cmdRemote struct {
@@ -276,27 +277,20 @@ func (c *cmdRemoteAdd) setupClientCertificate(server string) error {
 	}
 
 	var caPEM []byte
-	caPath := conf.ConfigPath("clientcerts", server+".ca")
-	if util.PathExists(caPath) {
-		caPEM, err = os.ReadFile(caPath)
+	if conf.HasFile(config.ClientCertFile(server, "ca")) {
+		caPEM, err = conf.ReadFile(config.ClientCertFile(server, "ca"))
 		if err != nil {
 			return err
 		}
 	}
 
 	// Record the keypair.
-	dnam := conf.ConfigPath("clientcerts")
-	err = os.MkdirAll(dnam, 0o750)
-	if err != nil {
-		return errors.New(i18n.G("Could not create client cert dir"))
-	}
-
-	err = os.WriteFile(conf.ConfigPath("clientcerts", fmt.Sprintf("%s.crt", server)), certPEM, 0o644)
+	err = conf.WriteFile(config.ClientCertFile(server, "crt"), certPEM, 0o644)
 	if err != nil {
 		return err
 	}
 
-	err = os.WriteFile(conf.ConfigPath("clientcerts", fmt.Sprintf("%s.key", server)), keyPEM, 0o600)
+	err = conf.WriteFile(config.ClientCertFile(server, "key"), keyPEM, 0o600)
 	if err != nil {
 		return err
 	}
@@ -375,7 +369,7 @@ func (c *cmdRemoteAdd) addRemoteFromToken(addrs []string, server string, token s
 
 	// Check if the server is trusted without pinning its certificate.
 	certf := conf.ServerCertPath(server)
-	_ = os.Remove(certf)
+	_ = conf.RemoveFile(config.ServerCertFile(server))
 
 	_, caErr := conf.GetInstanceServer(server)
 
@@ -401,25 +395,11 @@ func (c *cmdRemoteAdd) addRemoteFromToken(addrs []string, server string, token s
 	}
 
 	// Pin the certificate so the token can only be sent to that server.
-	dnam := conf.ConfigPath("servercerts")
-	err = os.MkdirAll(dnam, 0o750)
-	if err != nil {
-		return errors.New(i18n.G("Could not create server cert dir"))
-	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
 
-	certOut, err := os.Create(certf)
-	if err != nil {
-		return fmt.Errorf(i18n.G("Failed to create %q: %w"), certf, err)
-	}
-
-	err = pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
+	err = conf.WriteFile(config.ServerCertFile(server), certPEM, 0o644)
 	if err != nil {
 		return fmt.Errorf(i18n.G("Failed to write server cert file %q: %w"), certf, err)
-	}
-
-	err = certOut.Close()
-	if err != nil {
-		return fmt.Errorf(i18n.G("Failed to close server cert file %q: %w"), certf, err)
 	}
 
 	d, err := conf.GetInstanceServer(server)
@@ -546,8 +526,9 @@ func (c *cmdRemoteAdd) run(cmd *cobra.Command, args []string) (err error) {
 		return errors.New(i18n.G("Remote names may not contain colons"))
 	}
 
-	if strings.Contains(server, "=") {
-		return errors.New(i18n.G("Remote names may not contain equal signs"))
+	err = validate.IsRemoteName(server)
+	if err != nil {
+		return err
 	}
 
 	// Check for existing remote
@@ -583,8 +564,8 @@ func (c *cmdRemoteAdd) run(cmd *cobra.Command, args []string) (err error) {
 		// Remove the recorded keypair if adding the remote fails.
 		defer func() {
 			if err != nil {
-				_ = os.Remove(conf.ConfigPath("clientcerts", fmt.Sprintf("%s.crt", server)))
-				_ = os.Remove(conf.ConfigPath("clientcerts", fmt.Sprintf("%s.key", server)))
+				_ = conf.RemoveFile(config.ClientCertFile(server, "crt"))
+				_ = conf.RemoveFile(config.ClientCertFile(server, "key"))
 			}
 		}()
 	}
@@ -729,26 +710,12 @@ func (c *cmdRemoteAdd) run(cmd *cobra.Command, args []string) (err error) {
 			}
 		}
 
-		dnam := conf.ConfigPath("servercerts")
-		err := os.MkdirAll(dnam, 0o750)
-		if err != nil {
-			return errors.New(i18n.G("Could not create server cert dir"))
-		}
-
 		certf := conf.ServerCertPath(server)
-		certOut, err := os.Create(certf)
-		if err != nil {
-			return err
-		}
+		certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
 
-		err = pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})
+		err := conf.WriteFile(config.ServerCertFile(server), certPEM, 0o644)
 		if err != nil {
 			return fmt.Errorf(i18n.G("Could not write server cert file %q: %w"), certf, err)
-		}
-
-		err = certOut.Close()
-		if err != nil {
-			return fmt.Errorf(i18n.G("Could not close server cert file %q: %w"), certf, err)
 		}
 
 		// Setup a new connection, this time with the remote certificate
@@ -1483,8 +1450,9 @@ func (c *cmdRemoteRename) run(cmd *cobra.Command, args []string) error {
 	newRemoteName := parsed[1].String
 
 	// Validate the new remote name.
-	if strings.Contains(newRemoteName, ":") || strings.Contains(newRemoteName, "=") {
-		return errors.New(i18n.G("Remote names may not contain colons or equal signs"))
+	err = validate.IsRemoteName(newRemoteName)
+	if err != nil {
+		return err
 	}
 
 	// Rename the remote
@@ -1503,29 +1471,23 @@ func (c *cmdRemoteRename) run(cmd *cobra.Command, args []string) error {
 	}
 
 	// Rename the certificate file
-	oldPath := conf.ServerCertPath(remoteName)
-	newPath := conf.ServerCertPath(newRemoteName)
-	if util.PathExists(oldPath) {
-		if conf.Remotes[remoteName].Global {
-			err := conf.CopyGlobalCert(remoteName, newRemoteName)
-			if err != nil {
-				return err
-			}
-		} else {
-			err := os.Rename(oldPath, newPath)
-			if err != nil {
-				return err
-			}
+	if conf.Remotes[remoteName].Global {
+		err := conf.CopyGlobalCert(remoteName, newRemoteName)
+		if err != nil {
+			return err
+		}
+	} else if conf.HasFile(config.ServerCertFile(remoteName)) {
+		err := conf.RenameFile(config.ServerCertFile(remoteName), config.ServerCertFile(newRemoteName))
+		if err != nil {
+			return err
 		}
 	}
 
 	// Rename the client certificate files.
 	if !conf.Remotes[remoteName].Global {
 		for _, ext := range []string{"crt", "key", "ca"} {
-			oldCertPath := conf.ConfigPath("clientcerts", fmt.Sprintf("%s.%s", remoteName, ext))
-			newCertPath := conf.ConfigPath("clientcerts", fmt.Sprintf("%s.%s", newRemoteName, ext))
-			if util.PathExists(oldCertPath) {
-				err := os.Rename(oldCertPath, newCertPath)
+			if conf.HasFile(config.ClientCertFile(remoteName, ext)) {
+				err := conf.RenameFile(config.ClientCertFile(remoteName, ext), config.ClientCertFile(newRemoteName, ext))
 				if err != nil {
 					return err
 				}
@@ -1534,20 +1496,16 @@ func (c *cmdRemoteRename) run(cmd *cobra.Command, args []string) error {
 	}
 
 	// Rename the OIDC token file.
-	oldOIDCPath := conf.OIDCTokenPath(remoteName)
-	newOIDCPath := conf.OIDCTokenPath(newRemoteName)
-	if util.PathExists(oldOIDCPath) {
-		err := os.Rename(oldOIDCPath, newOIDCPath)
+	if conf.HasFile(config.OIDCTokenFile(remoteName)) {
+		err := conf.RenameFile(config.OIDCTokenFile(remoteName), config.OIDCTokenFile(newRemoteName))
 		if err != nil {
 			return err
 		}
 	}
 
 	// Rename the cookie jar.
-	oldCookiesPath := conf.CookiesPath(remoteName)
-	newCookiesPath := conf.CookiesPath(newRemoteName)
-	if util.PathExists(oldCookiesPath) {
-		err := os.Rename(oldCookiesPath, newCookiesPath)
+	if conf.HasFile(config.CookiesFile(remoteName)) {
+		err := conf.RenameFile(config.CookiesFile(remoteName), config.CookiesFile(newRemoteName))
 		if err != nil {
 			return err
 		}
@@ -1621,12 +1579,12 @@ func (c *cmdRemoteRemove) run(cmd *cobra.Command, args []string) error {
 
 	delete(conf.Remotes, remoteName)
 
-	_ = os.Remove(conf.ServerCertPath(remoteName))
-	_ = os.Remove(conf.CookiesPath(remoteName))
-	_ = os.Remove(conf.OIDCTokenPath(remoteName))
+	_ = conf.RemoveFile(config.ServerCertFile(remoteName))
+	_ = conf.RemoveFile(config.CookiesFile(remoteName))
+	_ = conf.RemoveFile(config.OIDCTokenFile(remoteName))
 
 	for _, ext := range []string{"crt", "key", "ca"} {
-		_ = os.Remove(conf.ConfigPath("clientcerts", fmt.Sprintf("%s.%s", remoteName, ext)))
+		_ = conf.RemoveFile(config.ClientCertFile(remoteName, ext))
 	}
 
 	return conf.SaveConfig(c.global.confPath)

@@ -20,6 +20,11 @@ import (
 )
 
 func (c *Config) handleKeepAlive(remote Remote, name string) (incus.InstanceServer, error) {
+	// The remote name is used as a file name.
+	if name == "" || filepath.Base(name) != name || !filepath.IsLocal(name) {
+		return nil, fmt.Errorf("Invalid remote name %q", name)
+	}
+
 	// Create the socket directory if missing.
 	socketDir := filepath.Join(c.ConfigDir, "keepalive")
 	err := os.Mkdir(socketDir, 0o700)
