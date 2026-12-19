@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-18 08:29-0500\n"
+"POT-Creation-Date: 2026-12-19 19:24-0500\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/incus/cli/ru/>\n"
@@ -643,12 +643,12 @@ msgstr "%d (id: %d, онлайн: %v, NUMA нод: %v)"
 msgid "%d%% (%s/s)"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:440
+#: cmd/incus/admin_init_interactive.go:445
 #, c-format
 msgid "%q is not a block device"
 msgstr "%q не является блочным устройством"
 
-#: cmd/incus/admin_init_interactive.go:570
+#: cmd/incus/admin_init_interactive.go:575
 #, c-format
 msgid "%q is not an IP address"
 msgstr "%q не является IP адресом"
@@ -1136,6 +1136,12 @@ msgstr "Добавить правило к списку правил"
 msgid "Additional Help Topics"
 msgstr "Дополнительные разделы справки:"
 
+#: cmd/incus/admin_init_interactive.go:147
+msgid ""
+"Additional restrictions can be applied through the host firewall or network "
+"ACLs."
+msgstr ""
+
 #: cmd/incus/admin_recover.go:126
 msgid ""
 "Additional storage pool configuration property (KEY=VALUE, empty when done):"
@@ -1147,7 +1153,7 @@ msgstr ""
 msgid "Address to bind to (default: none)"
 msgstr "Адрес для связи (по умолчанию: нет)"
 
-#: cmd/incus/admin_init_interactive.go:576
+#: cmd/incus/admin_init_interactive.go:581
 msgid "Address to bind to (not including port)"
 msgstr "Адрес для связи (не включая порт)"
 
@@ -1579,7 +1585,7 @@ msgstr "Кэшировано: %s"
 msgid "Caches:"
 msgstr "Кеши:"
 
-#: cmd/incus/admin_init_interactive.go:601
+#: cmd/incus/admin_init_interactive.go:606
 #, c-format
 msgid "Can't bind address %q: %w"
 msgstr "Не удается привязать адрес %q: %w"
@@ -2199,7 +2205,7 @@ msgstr "Невозможно записать файл сертификата с
 msgid "Couldn't find a matching entry"
 msgstr "Не удалось найти соответствующую запись"
 
-#: cmd/incus/admin_init_interactive.go:452
+#: cmd/incus/admin_init_interactive.go:457
 #, c-format
 msgid "Couldn't statfs %s: %w"
 msgstr "Не удалось получить данные statfs %s: %w"
@@ -2229,7 +2235,7 @@ msgstr ""
 "Создайте карту изменений (dirty bitmap) на всех дисках работающей "
 "виртуальной машины"
 
-#: cmd/incus/admin_init_interactive.go:385
+#: cmd/incus/admin_init_interactive.go:390
 #, c-format
 msgid "Create a new %s pool?"
 msgstr "Создать новый пул %s?"
@@ -2834,19 +2840,19 @@ msgid "Displays CPU usage, memory usage, and disk usage per instance"
 msgstr ""
 "Отображение информации об использовании ресурсов для каждого экземпляра"
 
-#: cmd/incus/admin_init_interactive.go:222
+#: cmd/incus/admin_init_interactive.go:227
 msgid "Do you want to configure a new local storage pool?"
 msgstr "Хотите настроить новый локальный пул хранения?"
 
-#: cmd/incus/admin_init_interactive.go:234
+#: cmd/incus/admin_init_interactive.go:239
 msgid "Do you want to configure a new remote storage pool?"
 msgstr "Хотите настроить новый дистанционный пул хранения?"
 
-#: cmd/incus/admin_init_interactive.go:249
+#: cmd/incus/admin_init_interactive.go:254
 msgid "Do you want to configure a new storage pool?"
 msgstr "Хотите настроить новый пул хранения?"
 
-#: cmd/incus/admin_init_interactive.go:518
+#: cmd/incus/admin_init_interactive.go:523
 msgid "Do you want to continue without thin provisioning?"
 msgstr "Хотите продолжить без тонкого выделения ресурсов?"
 
@@ -6274,7 +6280,7 @@ msgstr ""
 "Минимальный уровень важности для сообщений журнала (доступно только при "
 "использовании красивого форматирования)"
 
-#: cmd/incus/admin_init_interactive.go:470
+#: cmd/incus/admin_init_interactive.go:475
 msgid "Minimum size is 1GiB"
 msgstr "Минимальный размер 1 ГиБ"
 
@@ -6531,6 +6537,12 @@ msgstr "Сетевые адаптеры:"
 msgid "NO"
 msgstr "НЕТ"
 
+#: cmd/incus/admin_init_interactive.go:146
+msgid ""
+"NOTE: IP forwarding gets enabled on the host so that traffic can be routed "
+"between this network and the outside."
+msgstr ""
+
 #: cmd/incus/info.go:110 cmd/incus/info.go:196 cmd/incus/info.go:283
 #: cmd/incus/info.go:386
 #, c-format
@@ -6567,29 +6579,29 @@ msgstr "Версия NVRAM: %v"
 msgid "Name"
 msgstr "Название"
 
-#: cmd/incus/admin_init_interactive.go:419
+#: cmd/incus/admin_init_interactive.go:424
 msgid "Name of the CEPHfs volume:"
 msgstr "Название тома CephFS:"
 
-#: cmd/incus/admin_init_interactive.go:400
+#: cmd/incus/admin_init_interactive.go:405
 msgid "Name of the OSD storage pool"
 msgstr "Название пула хранения OSD"
 
-#: cmd/incus/admin_init_interactive.go:501
+#: cmd/incus/admin_init_interactive.go:506
 #, c-format
 msgid "Name of the existing %s pool or dataset:"
 msgstr "Название существующего пула или набора данных %s:"
 
-#: cmd/incus/admin_init_interactive.go:394
-#: cmd/incus/admin_init_interactive.go:488
+#: cmd/incus/admin_init_interactive.go:399
+#: cmd/incus/admin_init_interactive.go:493
 msgid "Name of the existing CEPH cluster"
 msgstr "Название существующего кластера CEPH"
 
-#: cmd/incus/admin_init_interactive.go:413
+#: cmd/incus/admin_init_interactive.go:418
 msgid "Name of the existing CEPHfs cluster"
 msgstr "Название существующего кластера CEPHfs"
 
-#: cmd/incus/admin_init_interactive.go:494
+#: cmd/incus/admin_init_interactive.go:499
 msgid "Name of the existing OSD storage pool"
 msgstr "Название существующего OSD пула хранения"
 
@@ -6597,7 +6609,7 @@ msgstr "Название существующего OSD пула хранени�
 msgid "Name of the existing bridge or host interface:"
 msgstr "Название существующего мостового или хост-интерфейса:"
 
-#: cmd/incus/admin_init_interactive.go:293
+#: cmd/incus/admin_init_interactive.go:298
 msgid "Name of the new storage pool"
 msgstr "Название нового пула хранения"
 
@@ -6607,7 +6619,7 @@ msgstr ""
 "Название проекта, который будет использоваться для этого дистанционного "
 "сервера:"
 
-#: cmd/incus/admin_init_interactive.go:426
+#: cmd/incus/admin_init_interactive.go:431
 msgid "Name of the shared LVM volume group:"
 msgstr "Название общедоступной группы томов LVM:"
 
@@ -6616,7 +6628,7 @@ msgstr "Название общедоступной группы томов LVM:
 msgid "Name of the storage backend (%s):"
 msgstr "Название бэкенда хранилища (%s):"
 
-#: cmd/incus/admin_init_interactive.go:331
+#: cmd/incus/admin_init_interactive.go:336
 #, c-format
 msgid "Name of the storage backend to use (%s)"
 msgstr "Название бэкенда хранилища для использования (%s)"
@@ -6820,7 +6832,7 @@ msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
 msgstr "Новая пара параметр/значение для применения к конкретному устройству"
 
-#: cmd/incus/admin_init_interactive.go:270
+#: cmd/incus/admin_init_interactive.go:275
 #, c-format
 msgid "No %s storage backends available"
 msgstr "Бэкенд хранения данных %s недоступен"
@@ -6916,7 +6928,7 @@ msgstr "Соответствующих бэкендов не найдено"
 msgid "No signature matches"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:267
+#: cmd/incus/admin_init_interactive.go:272
 msgid "No storage backends available"
 msgstr "Нет доступных бэкендов хранения данных"
 
@@ -6947,7 +6959,7 @@ msgstr ""
 msgid "Number of dirty bytes"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:406
+#: cmd/incus/admin_init_interactive.go:411
 msgid "Number of placement groups"
 msgstr "Количество групп размещения"
 
@@ -7166,7 +7178,7 @@ msgstr "Путь %s не существует"
 msgid "Path to a local web UI directory"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:438
+#: cmd/incus/admin_init_interactive.go:443
 msgid "Path to the existing block device:"
 msgstr "Путь к существующему блочному устройству:"
 
@@ -7227,7 +7239,7 @@ msgstr "Название пула не может быть пустым"
 msgid "Port description"
 msgstr "Описание порта"
 
-#: cmd/incus/admin_init_interactive.go:589
+#: cmd/incus/admin_init_interactive.go:594
 msgid "Port to bind to"
 msgstr "Порт для подключений"
 
@@ -8781,7 +8793,7 @@ msgstr "Неизвестный тип файла '%s"
 msgid "Size"
 msgstr "Размер: %s"
 
-#: cmd/incus/admin_init_interactive.go:459
+#: cmd/incus/admin_init_interactive.go:464
 msgid "Size in GiB of the new loop device"
 msgstr "Размер нового loop устройства в ГиБ"
 
@@ -9190,7 +9202,7 @@ msgstr ""
 " занять много времени, особенно если для них было настроено нестандартное "
 "время ожидания."
 
-#: cmd/incus/admin_init_interactive.go:308
+#: cmd/incus/admin_init_interactive.go:313
 #, c-format
 msgid "The %s storage pool already exists"
 msgstr "Пул хранения %s уже существует"
@@ -9209,12 +9221,12 @@ msgid ""
 "output when displaying a table (table or csv format)."
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:524
+#: cmd/incus/admin_init_interactive.go:529
 msgid "The LVM thin provisioning tools couldn't be found on the system"
 msgstr ""
 "В системе не были обнаружены инструменты LVM для тонкого выделения ресурсов"
 
-#: cmd/incus/admin_init_interactive.go:512
+#: cmd/incus/admin_init_interactive.go:517
 msgid ""
 "The LVM thin provisioning tools couldn't be found.\n"
 "LVM can still be used without thin provisioning but this will disable over-"
@@ -9452,7 +9464,7 @@ msgstr "Запрошенный бэкенд '%s не поддерживаетс�
 msgid "The requested interface doesn't exist. Please choose another one."
 msgstr "Запрошенного интерфейса не существует. Выберите другой."
 
-#: cmd/incus/admin_init_interactive.go:159
+#: cmd/incus/admin_init_interactive.go:164
 #, c-format
 msgid ""
 "The requested network bridge \"%s\" already exists. Please choose another "
@@ -9461,7 +9473,7 @@ msgstr ""
 "Запрошенный сетевой мост «%s» уже существует. Пожалуйста, выберите другое "
 "название."
 
-#: cmd/incus/admin_init_interactive.go:304
+#: cmd/incus/admin_init_interactive.go:309
 #, c-format
 msgid ""
 "The requested storage pool \"%s\" already exists. Please choose another name."
@@ -10347,7 +10359,7 @@ msgstr "Ожидать завершения операции"
 msgid "Warning:"
 msgstr "Предупреждения:"
 
-#: cmd/incus/admin_init_interactive.go:541
+#: cmd/incus/admin_init_interactive.go:546
 msgid ""
 "We detected that you are running inside an unprivileged container.\n"
 "This means that unless you manually configured your host otherwise,\n"
@@ -10381,11 +10393,11 @@ msgid "What IP address or DNS name should be used to reach this server?"
 msgstr ""
 "Какой IP-адрес или DNS-имя следует использовать для доступа к этому серверу?"
 
-#: cmd/incus/admin_init_interactive.go:171
+#: cmd/incus/admin_init_interactive.go:176
 msgid "What IPv4 address should be used?"
 msgstr "Какой IPv4-адрес следует использовать?"
 
-#: cmd/incus/admin_init_interactive.go:192
+#: cmd/incus/admin_init_interactive.go:197
 msgid "What IPv6 address should be used?"
 msgstr "Какой IPv6-адрес следует использовать?"
 
@@ -10395,11 +10407,11 @@ msgstr ""
 "Какое имя участника следует использовать для идентификации этого сервера в "
 "кластере?"
 
-#: cmd/incus/admin_init_interactive.go:152
+#: cmd/incus/admin_init_interactive.go:157
 msgid "What should the new bridge be called?"
 msgstr "Как следует назвать новый мост?"
 
-#: cmd/incus/admin_init_interactive.go:341
+#: cmd/incus/admin_init_interactive.go:346
 msgid "Where should this storage pool store its data?"
 msgstr "Где этот пул хранения должен хранить свои данные?"
 
@@ -10533,12 +10545,12 @@ msgstr ""
 "Показать сохраненные параметры предварительной настройки в формате \"init\" "
 "YAML ?"
 
-#: cmd/incus/admin_init_interactive.go:616
+#: cmd/incus/admin_init_interactive.go:621
 msgid "Would you like stale cached images to be updated automatically?"
 msgstr ""
 "Хотите, чтобы устаревшие кэшированные образы автоматически обновлялись?"
 
-#: cmd/incus/admin_init_interactive.go:562
+#: cmd/incus/admin_init_interactive.go:567
 msgid "Would you like the server to be available over the network?"
 msgstr "Хотите, чтобы сервер был доступен по сети?"
 
@@ -10546,11 +10558,11 @@ msgstr "Хотите, чтобы сервер был доступен по се�
 msgid "Would you like those to be recovered?"
 msgstr "Хотите их восстановить?"
 
-#: cmd/incus/admin_init_interactive.go:183
+#: cmd/incus/admin_init_interactive.go:188
 msgid "Would you like to NAT IPv4 traffic on your bridge?"
 msgstr "Хотите использовать NAT для IPv4 трафика на вашем мосту?"
 
-#: cmd/incus/admin_init_interactive.go:204
+#: cmd/incus/admin_init_interactive.go:209
 msgid "Would you like to NAT IPv6 traffic on your bridge?"
 msgstr "Хотите использовать NAT для IPv6 трафика на вашем мосту?"
 
@@ -10558,7 +10570,7 @@ msgstr "Хотите использовать NAT для IPv6 трафика н�
 msgid "Would you like to continue with scanning for lost volumes?"
 msgstr "Хотите продолжить поиск потерянных томов?"
 
-#: cmd/incus/admin_init_interactive.go:356
+#: cmd/incus/admin_init_interactive.go:361
 #, c-format
 msgid "Would you like to create a new btrfs subvolume under %s?"
 msgstr "Хотите создать новый вложенный btrfs том в разделе %s?"
@@ -10567,11 +10579,11 @@ msgstr "Хотите создать новый вложенный btrfs том �
 msgid "Would you like to create a new local network bridge?"
 msgstr "Хотите создать новый локальный сетевой мост?"
 
-#: cmd/incus/admin_init_interactive.go:372
+#: cmd/incus/admin_init_interactive.go:377
 msgid "Would you like to create a new zfs dataset under rpool/incus?"
 msgstr "Хотите создать новый набор данных (dataset) в ZFS пуле rpool/incus?"
 
-#: cmd/incus/admin_init_interactive.go:550
+#: cmd/incus/admin_init_interactive.go:555
 msgid "Would you like to have your containers share their parent's allocation?"
 msgstr ""
 "Хотите, чтобы ваши контейнеры использовали ресурсы, выделенные их "
@@ -10586,7 +10598,7 @@ msgid "Would you like to use an existing bridge or host interface?"
 msgstr ""
 "Хотите использовать существующий мостовой интерфейс или интерфейс хоста?"
 
-#: cmd/incus/admin_init_interactive.go:432
+#: cmd/incus/admin_init_interactive.go:437
 msgid ""
 "Would you like to use an existing empty block device (e.g. a disk or "
 "partition)?"

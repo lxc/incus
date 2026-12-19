@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-18 08:29-0500\n"
+"POT-Creation-Date: 2026-12-19 19:24-0500\n"
 "PO-Revision-Date: 2026-11-24 19:14+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/incus/cli/sv/>\n"
@@ -644,12 +644,12 @@ msgstr "%d (id: %d, online: %v, NUMA-nod: %v)"
 msgid "%d%% (%s/s)"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:440
+#: cmd/incus/admin_init_interactive.go:445
 #, c-format
 msgid "%q is not a block device"
 msgstr "%q är inte en blockenhet"
 
-#: cmd/incus/admin_init_interactive.go:570
+#: cmd/incus/admin_init_interactive.go:575
 #, c-format
 msgid "%q is not an IP address"
 msgstr "%q är inte en IP-adress"
@@ -1130,6 +1130,12 @@ msgstr "Lägg till regler i en ACL"
 msgid "Additional Help Topics"
 msgstr "Ytterligare hjälpämnen:"
 
+#: cmd/incus/admin_init_interactive.go:147
+msgid ""
+"Additional restrictions can be applied through the host firewall or network "
+"ACLs."
+msgstr ""
+
 #: cmd/incus/admin_recover.go:126
 msgid ""
 "Additional storage pool configuration property (KEY=VALUE, empty when done):"
@@ -1141,7 +1147,7 @@ msgstr ""
 msgid "Address to bind to (default: none)"
 msgstr "Adress att binda till (standard: ingen)"
 
-#: cmd/incus/admin_init_interactive.go:576
+#: cmd/incus/admin_init_interactive.go:581
 msgid "Address to bind to (not including port)"
 msgstr "Adress att binda till (exklusive port)"
 
@@ -1569,7 +1575,7 @@ msgstr "Cachad: %s"
 msgid "Caches:"
 msgstr "Cacher:"
 
-#: cmd/incus/admin_init_interactive.go:601
+#: cmd/incus/admin_init_interactive.go:606
 #, c-format
 msgid "Can't bind address %q: %w"
 msgstr "Kan inte binda adress %q: %w"
@@ -2177,7 +2183,7 @@ msgstr "Kunde inte skriva servercertifikatfilen %q: %w"
 msgid "Couldn't find a matching entry"
 msgstr "Kunde inte hitta någon matchande post"
 
-#: cmd/incus/admin_init_interactive.go:452
+#: cmd/incus/admin_init_interactive.go:457
 #, c-format
 msgid "Couldn't statfs %s: %w"
 msgstr "Kunde inte statfs %s: %w"
@@ -2207,7 +2213,7 @@ msgid ""
 "machine"
 msgstr "Skapa en virtuell maskin"
 
-#: cmd/incus/admin_init_interactive.go:385
+#: cmd/incus/admin_init_interactive.go:390
 #, c-format
 msgid "Create a new %s pool?"
 msgstr "Skapa en ny %s pool?"
@@ -2809,19 +2815,19 @@ msgstr "Visa lagringspoolskorgar från alla projekt"
 msgid "Displays CPU usage, memory usage, and disk usage per instance"
 msgstr "Visa information om resursanvändning per instans"
 
-#: cmd/incus/admin_init_interactive.go:222
+#: cmd/incus/admin_init_interactive.go:227
 msgid "Do you want to configure a new local storage pool?"
 msgstr "Vill du konfigurera en ny lokal lagringspool?"
 
-#: cmd/incus/admin_init_interactive.go:234
+#: cmd/incus/admin_init_interactive.go:239
 msgid "Do you want to configure a new remote storage pool?"
 msgstr "Vill du konfigurera en ny fjärrlagringspool?"
 
-#: cmd/incus/admin_init_interactive.go:249
+#: cmd/incus/admin_init_interactive.go:254
 msgid "Do you want to configure a new storage pool?"
 msgstr "Vill du konfigurera en ny lagringspool?"
 
-#: cmd/incus/admin_init_interactive.go:518
+#: cmd/incus/admin_init_interactive.go:523
 msgid "Do you want to continue without thin provisioning?"
 msgstr "Vill du fortsätta utan tunn provisionering?"
 
@@ -6220,7 +6226,7 @@ msgstr ""
 "Miniminivå för loggmeddelanden (endast tillgängligt vid användning av pretty "
 "format)"
 
-#: cmd/incus/admin_init_interactive.go:470
+#: cmd/incus/admin_init_interactive.go:475
 msgid "Minimum size is 1GiB"
 msgstr "Minsta storlek är 1GiB"
 
@@ -6469,6 +6475,12 @@ msgstr "NICar:"
 msgid "NO"
 msgstr "NEJ"
 
+#: cmd/incus/admin_init_interactive.go:146
+msgid ""
+"NOTE: IP forwarding gets enabled on the host so that traffic can be routed "
+"between this network and the outside."
+msgstr ""
+
 #: cmd/incus/info.go:110 cmd/incus/info.go:196 cmd/incus/info.go:283
 #: cmd/incus/info.go:386
 #, c-format
@@ -6505,29 +6517,29 @@ msgstr "NVRM-version: %v"
 msgid "Name"
 msgstr "Namn"
 
-#: cmd/incus/admin_init_interactive.go:419
+#: cmd/incus/admin_init_interactive.go:424
 msgid "Name of the CEPHfs volume:"
 msgstr "Namn på CEPHfs-volymen:"
 
-#: cmd/incus/admin_init_interactive.go:400
+#: cmd/incus/admin_init_interactive.go:405
 msgid "Name of the OSD storage pool"
 msgstr "Namn på OSD-lagringspoolen"
 
-#: cmd/incus/admin_init_interactive.go:501
+#: cmd/incus/admin_init_interactive.go:506
 #, c-format
 msgid "Name of the existing %s pool or dataset:"
 msgstr "Namn på befintlig %s pool eller dataset:"
 
-#: cmd/incus/admin_init_interactive.go:394
-#: cmd/incus/admin_init_interactive.go:488
+#: cmd/incus/admin_init_interactive.go:399
+#: cmd/incus/admin_init_interactive.go:493
 msgid "Name of the existing CEPH cluster"
 msgstr "Namn på befintligt CEPH-kluster"
 
-#: cmd/incus/admin_init_interactive.go:413
+#: cmd/incus/admin_init_interactive.go:418
 msgid "Name of the existing CEPHfs cluster"
 msgstr "Namn på befintligt CEPHfs-kluster"
 
-#: cmd/incus/admin_init_interactive.go:494
+#: cmd/incus/admin_init_interactive.go:499
 msgid "Name of the existing OSD storage pool"
 msgstr "Namn på befintlig OSD-lagringspool"
 
@@ -6535,7 +6547,7 @@ msgstr "Namn på befintlig OSD-lagringspool"
 msgid "Name of the existing bridge or host interface:"
 msgstr "Namn på befintlig brygga eller värdgränssnitt:"
 
-#: cmd/incus/admin_init_interactive.go:293
+#: cmd/incus/admin_init_interactive.go:298
 msgid "Name of the new storage pool"
 msgstr "Namn på den nya lagringspoolen"
 
@@ -6543,7 +6555,7 @@ msgstr "Namn på den nya lagringspoolen"
 msgid "Name of the project to use for this remote:"
 msgstr "Namn på projektet som ska användas för denna fjärrkontroll:"
 
-#: cmd/incus/admin_init_interactive.go:426
+#: cmd/incus/admin_init_interactive.go:431
 msgid "Name of the shared LVM volume group:"
 msgstr "Namn på den delade LVM-volymgruppen:"
 
@@ -6552,7 +6564,7 @@ msgstr "Namn på den delade LVM-volymgruppen:"
 msgid "Name of the storage backend (%s):"
 msgstr "Namn på lagringsbackend (%s):"
 
-#: cmd/incus/admin_init_interactive.go:331
+#: cmd/incus/admin_init_interactive.go:336
 #, c-format
 msgid "Name of the storage backend to use (%s)"
 msgstr "Namn på lagringsbackend som ska användas (%s)"
@@ -6754,7 +6766,7 @@ msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
 msgstr "Ny nyckel/värde som ska tillämpas på en specifik enhet"
 
-#: cmd/incus/admin_init_interactive.go:270
+#: cmd/incus/admin_init_interactive.go:275
 #, c-format
 msgid "No %s storage backends available"
 msgstr "Inga %s lagringsbackends tillgängliga"
@@ -6846,7 +6858,7 @@ msgstr "Ingen matchande backend hittades"
 msgid "No signature matches"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:267
+#: cmd/incus/admin_init_interactive.go:272
 msgid "No storage backends available"
 msgstr "Inga lagringsbackends tillgängliga"
 
@@ -6876,7 +6888,7 @@ msgstr ""
 msgid "Number of dirty bytes"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:406
+#: cmd/incus/admin_init_interactive.go:411
 msgid "Number of placement groups"
 msgstr "Antal placeringsgrupper"
 
@@ -7091,7 +7103,7 @@ msgstr "Sökvägen %s finns inte"
 msgid "Path to a local web UI directory"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:438
+#: cmd/incus/admin_init_interactive.go:443
 msgid "Path to the existing block device:"
 msgstr "Sökväg till befintlig blockenhet:"
 
@@ -7152,7 +7164,7 @@ msgstr "Poolnamnet får inte vara tomt"
 msgid "Port description"
 msgstr "Portbeskrivning"
 
-#: cmd/incus/admin_init_interactive.go:589
+#: cmd/incus/admin_init_interactive.go:594
 msgid "Port to bind to"
 msgstr "Port att ansluta till"
 
@@ -8686,7 +8698,7 @@ msgstr "Okänd filtyp '%s'"
 msgid "Size"
 msgstr "Storlek: %s"
 
-#: cmd/incus/admin_init_interactive.go:459
+#: cmd/incus/admin_init_interactive.go:464
 msgid "Size in GiB of the new loop device"
 msgstr "Storlek i GiB för den nya slinganheten"
 
@@ -9094,7 +9106,7 @@ msgstr ""
 "av,\n"
 "  särskilt om en icke-standardiserad timeout har konfigurerats för dem."
 
-#: cmd/incus/admin_init_interactive.go:308
+#: cmd/incus/admin_init_interactive.go:313
 #, c-format
 msgid "The %s storage pool already exists"
 msgstr "Lagringspoolen %s finns redan"
@@ -9114,11 +9126,11 @@ msgid ""
 "output when displaying a table (table or csv format)."
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:524
+#: cmd/incus/admin_init_interactive.go:529
 msgid "The LVM thin provisioning tools couldn't be found on the system"
 msgstr "LVM-verktygen för tunn provisionering kunde inte hittas på systemet"
 
-#: cmd/incus/admin_init_interactive.go:512
+#: cmd/incus/admin_init_interactive.go:517
 msgid ""
 "The LVM thin provisioning tools couldn't be found.\n"
 "LVM can still be used without thin provisioning but this will disable over-"
@@ -9354,14 +9366,14 @@ msgstr "Den begärda backenden '%s' stöds inte av init"
 msgid "The requested interface doesn't exist. Please choose another one."
 msgstr "Det begärda gränssnittet finns inte. Välj ett annat."
 
-#: cmd/incus/admin_init_interactive.go:159
+#: cmd/incus/admin_init_interactive.go:164
 #, c-format
 msgid ""
 "The requested network bridge \"%s\" already exists. Please choose another "
 "name."
 msgstr "Den begärda nätverksbryggan \"%s\" finns redan. Välj ett annat namn."
 
-#: cmd/incus/admin_init_interactive.go:304
+#: cmd/incus/admin_init_interactive.go:309
 #, c-format
 msgid ""
 "The requested storage pool \"%s\" already exists. Please choose another name."
@@ -10238,7 +10250,7 @@ msgstr "Vänta tills operationen är klar"
 msgid "Warning:"
 msgstr "Varning:"
 
-#: cmd/incus/admin_init_interactive.go:541
+#: cmd/incus/admin_init_interactive.go:546
 msgid ""
 "We detected that you are running inside an unprivileged container.\n"
 "This means that unless you manually configured your host otherwise,\n"
@@ -10270,11 +10282,11 @@ msgstr "Webbserver körs på: %s"
 msgid "What IP address or DNS name should be used to reach this server?"
 msgstr "Vilken IP-adress eller DNS-namn ska användas för att nå denna server?"
 
-#: cmd/incus/admin_init_interactive.go:171
+#: cmd/incus/admin_init_interactive.go:176
 msgid "What IPv4 address should be used?"
 msgstr "Vilken IPv4-adress ska användas?"
 
-#: cmd/incus/admin_init_interactive.go:192
+#: cmd/incus/admin_init_interactive.go:197
 msgid "What IPv6 address should be used?"
 msgstr "Vilken IPv6-adress ska användas?"
 
@@ -10283,11 +10295,11 @@ msgid "What member name should be used to identify this server in the cluster?"
 msgstr ""
 "Vilket medlemsnamn ska användas för att identifiera denna server i klustret?"
 
-#: cmd/incus/admin_init_interactive.go:152
+#: cmd/incus/admin_init_interactive.go:157
 msgid "What should the new bridge be called?"
 msgstr "Vad ska den nya bron heta?"
 
-#: cmd/incus/admin_init_interactive.go:341
+#: cmd/incus/admin_init_interactive.go:346
 msgid "Where should this storage pool store its data?"
 msgstr "Var ska denna lagringspool lagra sina data?"
 
@@ -10421,11 +10433,11 @@ msgstr ""
 msgid "Would you like a YAML \"init\" preseed to be printed?"
 msgstr "Vill du att en YAML \"init\" preseed ska skrivas ut?"
 
-#: cmd/incus/admin_init_interactive.go:616
+#: cmd/incus/admin_init_interactive.go:621
 msgid "Would you like stale cached images to be updated automatically?"
 msgstr "Vill du att gamla cachade avbildningar ska uppdateras automatiskt?"
 
-#: cmd/incus/admin_init_interactive.go:562
+#: cmd/incus/admin_init_interactive.go:567
 msgid "Would you like the server to be available over the network?"
 msgstr "Vill du att servern ska vara tillgänglig via nätverket?"
 
@@ -10433,11 +10445,11 @@ msgstr "Vill du att servern ska vara tillgänglig via nätverket?"
 msgid "Would you like those to be recovered?"
 msgstr "Vill du att de ska återställas?"
 
-#: cmd/incus/admin_init_interactive.go:183
+#: cmd/incus/admin_init_interactive.go:188
 msgid "Would you like to NAT IPv4 traffic on your bridge?"
 msgstr "Vill du NAT IPv4-trafik på din brygga?"
 
-#: cmd/incus/admin_init_interactive.go:204
+#: cmd/incus/admin_init_interactive.go:209
 msgid "Would you like to NAT IPv6 traffic on your bridge?"
 msgstr "Vill du använda NAT för IPv6-trafik på din brygga?"
 
@@ -10445,7 +10457,7 @@ msgstr "Vill du använda NAT för IPv6-trafik på din brygga?"
 msgid "Would you like to continue with scanning for lost volumes?"
 msgstr "Vill du fortsätta söka efter förlorade volymer?"
 
-#: cmd/incus/admin_init_interactive.go:356
+#: cmd/incus/admin_init_interactive.go:361
 #, c-format
 msgid "Would you like to create a new btrfs subvolume under %s?"
 msgstr "Vill du skapa en ny btrfs-undervolym under %s?"
@@ -10454,11 +10466,11 @@ msgstr "Vill du skapa en ny btrfs-undervolym under %s?"
 msgid "Would you like to create a new local network bridge?"
 msgstr "Vill du skapa en ny lokal nätverksbrygga?"
 
-#: cmd/incus/admin_init_interactive.go:372
+#: cmd/incus/admin_init_interactive.go:377
 msgid "Would you like to create a new zfs dataset under rpool/incus?"
 msgstr "Vill du skapa en ny zfs-datauppsättning under rpool/incus?"
 
-#: cmd/incus/admin_init_interactive.go:550
+#: cmd/incus/admin_init_interactive.go:555
 msgid "Would you like to have your containers share their parent's allocation?"
 msgstr "Vill du att dina containrar ska dela sina föräldrars tilldelning?"
 
@@ -10470,7 +10482,7 @@ msgstr "Vill du återställa en annan lagringspool?"
 msgid "Would you like to use an existing bridge or host interface?"
 msgstr "Vill du använda en befintlig brygga eller värdgränssnitt?"
 
-#: cmd/incus/admin_init_interactive.go:432
+#: cmd/incus/admin_init_interactive.go:437
 msgid ""
 "Would you like to use an existing empty block device (e.g. a disk or "
 "partition)?"
