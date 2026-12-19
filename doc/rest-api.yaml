@@ -13318,7 +13318,7 @@ paths:
                     $ref: '#/responses/Forbidden'
                 "500":
                     $ref: '#/responses/InternalServerError'
-            summary: Get the network allocations in use (`network`, `network-forward` and `load-balancer` and `instance`)
+            summary: Get the network allocations in use (`network`, `network-forward`, `network-load-balancer` and `instance`)
             tags:
                 - network-allocations
     /1.0/network-integrations:
