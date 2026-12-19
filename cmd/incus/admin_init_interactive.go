@@ -142,6 +142,11 @@ func (c *cmdAdminInit) askNetworking(config *api.InitPreseed, d incus.InstanceSe
 		return nil
 	}
 
+	fmt.Println("")
+	fmt.Println(i18n.G("NOTE: IP forwarding gets enabled on the host so that traffic can be routed between this network and the outside."))
+	fmt.Println(i18n.G("Additional restrictions can be applied through the host firewall or network ACLs."))
+	fmt.Println("")
+
 	for {
 		// Define the network
 		network := api.InitNetworksProjectPost{}
