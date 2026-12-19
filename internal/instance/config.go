@@ -1061,7 +1061,7 @@ var InstanceConfigKeysContainer = map[string]func(value string) error{
 
 	// gendoc:generate(entity=instance, group=security, key=security.no_new_privileges)
 	// When enabled, the kernel sets `no_new_privs` on the container's init process.
-	// Its descendants inherit the flag, so setuid and setgid programs and file capabilities cannot grant additional privileges.
+	// Its descendants inherit the flag, so `setuid` and `setgid` programs and file capabilities cannot grant additional privileges.
 	// This can prevent tools such as `sudo` from working.
 	// ---
 	//  type: bool

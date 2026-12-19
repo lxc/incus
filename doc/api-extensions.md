@@ -3739,3 +3739,7 @@ Adds support for AMD SEV-SNP (Secure Nested Paging) for virtual machines through
 Adds `discard-bitmaps` as an instance repair action (`POST /1.0/instances/{name}/debug/repair`).
 It discards the dirty bitmaps saved for the disks of a stopped virtual machine, for use when they keep it from starting.
 The incremental backup state is lost, so the next backup of the instance has to be a full one.
+
+## `container_security_no_new_privileges`
+
+Adds the `security.no_new_privileges` container configuration key to prevent processes from gaining privileges when executing a program.
