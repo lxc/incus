@@ -4307,7 +4307,9 @@ Set to `none` to not advertise a search list.
 :default: "`true`"
 :shortdesc: "Whether to route traffic in and out of the bridge"
 :type: "bool"
-
+For the network to function, traffic must be routable between networks and out of the host.
+When this is enabled, Incus turns on IPv4 forwarding on the host.
+Additional restrictions can be applied through the host firewall or {ref}`network-acls`.
 ```
 
 ```{config:option} ipv6.address network_bridge-common
@@ -4411,7 +4413,9 @@ Set to `none` to not advertise a search list.
 :default: "`true`"
 :shortdesc: "Whether to route traffic in and out of the bridge"
 :type: "bool"
-
+For the network to function, traffic must be routable between networks and out of the host.
+When this is enabled, Incus turns on IPv6 forwarding on the host.
+Additional restrictions can be applied through the host firewall or {ref}`network-acls`.
 ```
 
 ```{config:option} raw.dnsmasq network_bridge-common
