@@ -15106,9 +15106,9 @@ func (d *qemu) setCPUs(monitor *qmp.Monitor, count int) error {
 	// The reserved CPUs includes both the hotplugged CPUs as well as the fixed one.
 	totalReservedCPUs := len(hotpluggedCPUs) + 1
 
-	// Nothing to do as the count matches the already reserved CPUs.
+	// Nothing to hotplug as the count matches the already reserved CPUs.
 	if count == totalReservedCPUs {
-		return nil
+		return d.postCPUHotplug(monitor)
 	}
 
 	reverter := revert.New()
