@@ -80,10 +80,19 @@ func (c *cmdInfo) run(cmd *cobra.Command, args []string) error {
 	instanceName := parsed[0].RemoteObject.String
 
 	if !hasInstance {
-		return c.remoteInfo(d)
+		if !c.flagShowAccess {
+			return c.remoteInfo(d)
+		}
+
+		return errors.New(i18n.G("Use --show-access to show the instance's access list"))
 	}
 
 	if c.flagShowAccess {
+		_, _, err := d.GetInstance(instanceName)
+		if err != nil {
+			return err
+		}
+
 		access, err := d.GetInstanceAccess(instanceName)
 		if err != nil {
 			return err

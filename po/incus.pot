@@ -8485,6 +8485,10 @@ msgstr  ""
 msgid   "Usage: %s"
 msgstr  ""
 
+#: cmd/incus/info.go:87
+msgid   "Use --show-access to show the instance's access list"
+msgstr  ""
+
 #: cmd/incus/main.go:61
 msgid   "Use \"{{.CommandPath}} [<command>] --help\" for more information about a command."
 msgstr  ""
