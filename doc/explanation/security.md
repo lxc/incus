@@ -94,6 +94,10 @@ In this mode, there is an interface on the host called `incusbr0` that acts as t
 
 The host runs an instance of `dnsmasq` for each managed bridge, which is responsible for allocating IP addresses and providing both authoritative and recursive DNS services.
 
+For such a network to function, traffic must be routable between networks and out of the host.
+Incus therefore enables IPv4 and IPv6 forwarding on the host when starting a managed bridge (see the `ipv4.routing` and `ipv6.routing` {ref}`configuration options <network-bridge-options>`).
+Additional restrictions can be applied through the host firewall or through {ref}`network-acls`.
+
 Instances using DHCPv4 will be allocated an IPv4 address, and a DNS record will be created for their instance name.
 This prevents instances from being able to spoof DNS records by providing false host name information in the DHCP request.
 

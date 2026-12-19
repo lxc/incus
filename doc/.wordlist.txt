@@ -282,6 +282,7 @@ resolvers
 RESTful
 RHEL
 rootfs
+routable
 RSA
 rST
 RTC
