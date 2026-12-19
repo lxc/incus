@@ -4535,6 +4535,40 @@ Set to `none` to not advertise a search list.
 ```
 
 <!-- config group network_bridge-common end -->
+<!-- config group network_evpn-common start -->
+```{config:option} evpn.route_target network_evpn-common
+:default: "`<evpn.route_target.asn of the VTEP>:<vxlan.vni>`"
+:shortdesc: "Route target (`<asn>:<number>`) of the EVPN instance"
+:type: "string"
+For example to match the route target a switch uses for this VNI.
+```
+
+```{config:option} network network_evpn-common
+:shortdesc: "The VTEP network the VXLAN uses"
+:type: "string"
+
+```
+
+```{config:option} user.* network_evpn-common
+:shortdesc: "User-provided free-form key/value pairs"
+:type: "string"
+
+```
+
+```{config:option} vxlan.vlan network_evpn-common
+:default: "the lowest free VLAN on the VTEP"
+:shortdesc: "VLAN of the VXLAN on the VTEP's bridge, only used on the host"
+:type: "int"
+
+```
+
+```{config:option} vxlan.vni network_evpn-common
+:shortdesc: "VXLAN network identifier"
+:type: "int"
+
+```
+
+<!-- config group network_evpn-common end -->
 <!-- config group network_forward-common start -->
 ```{config:option} target_address network_forward-common
 :shortdesc: "Default target address for anything not covered through a port definition"
@@ -5354,6 +5388,42 @@ Used for private VLANs where instances send on the untagged VLAN (`vlan`) and ge
 ```
 
 <!-- config group network_sriov-common end -->
+<!-- config group network_vtep-common start -->
+```{config:option} evpn.route_target.asn network_vtep-common
+:default: "the local AS number of the EVPN daemon"
+:shortdesc: "AS number of the automatic route targets (`<asn>:<vni>`) of the EVPN networks on this VTEP"
+:type: "int"
+Every member must build the same route target for a VNI, so set this when the members use their own
+AS numbers. A 4 byte AS number leaves 16 bits for the VNI.
+```
+
+```{config:option} local network_vtep-common
+:scope: "local"
+:shortdesc: "Local VTEP address of this member, one of its addresses"
+:type: "string"
+
+```
+
+```{config:option} mtu network_vtep-common
+:shortdesc: "MTU of the bridge and its VXLAN device"
+:type: "int"
+
+```
+
+```{config:option} port network_vtep-common
+:default: "`4789`"
+:shortdesc: "UDP port of the VXLAN device"
+:type: "int"
+
+```
+
+```{config:option} user.* network_vtep-common
+:shortdesc: "User-provided free-form key/value pairs"
+:type: "string"
+
+```
+
+<!-- config group network_vtep-common end -->
 <!-- config group network_zone-common start -->
 ```{config:option} dns.contact network_zone-common
 :required: "no"

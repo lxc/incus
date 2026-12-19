@@ -432,7 +432,7 @@ func (d *nicBridged) validateConfig(instConf instance.ConfigReader, partialValid
 			return errors.New("Specified network is not fully created")
 		}
 
-		if n.Type() != "bridge" && (n.Type() != "physical" || !network.IsNativeBridge(d.config["parent"])) {
+		if n.Type() != "bridge" && n.Type() != "evpn" && (n.Type() != "physical" || !network.IsNativeBridge(d.config["parent"])) {
 			return errors.New("Specified network must be of type bridge")
 		}
 
@@ -564,6 +564,18 @@ func (d *nicBridged) validateConfig(instConf instance.ConfigReader, partialValid
 		// Apply network level config options to device config before validation.
 		if netConfig["bridge.mtu"] != "" {
 			d.config["mtu"] = netConfig["bridge.mtu"]
+		}
+
+		// An EVPN network is a VLAN of its VTEP's bridge: the NIC is an untagged port in that VLAN.
+		if d.network.Type() == "evpn" {
+			for _, key := range []string{"vlan", "vlan.tagged"} {
+				if d.config[key] != "" {
+					return fmt.Errorf("Cannot use %q property with an EVPN network", key)
+				}
+			}
+
+			d.config["parent"] = netConfig["network"]
+			d.config["vlan"] = netConfig["vxlan.vlan"]
 		}
 	} else {
 		// If no network property supplied, then parent property is required.

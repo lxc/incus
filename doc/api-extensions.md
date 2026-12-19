@@ -3739,3 +3739,21 @@ Adds support for AMD SEV-SNP (Secure Nested Paging) for virtual machines through
 Adds `discard-bitmaps` as an instance repair action (`POST /1.0/instances/{name}/debug/repair`).
 It discards the dirty bitmaps saved for the disks of a stopped virtual machine, for use when they keep it from starting.
 The incremental backup state is lost, so the next backup of the instance has to be a full one.
+
+## `network_type_evpn`
+
+Adds two network types for VXLAN with BGP EVPN:
+
+* `vtep`: a VXLAN tunnel endpoint, which is a VLAN-aware bridge with one VXLAN device (external, with a VNI filter).
+  The `local` address is set per cluster member. The `port` and `mtu` keys set the UDP port and the MTU.
+* `evpn`: one VNI (`vxlan.vni`) on a `vtep` network (`network`). Incus allocates a VLAN (`vxlan.vlan`) on the
+  bridge of the VTEP and maps it to the VNI on the VXLAN device.
+
+`bridged` NICs can use `network=<evpn network>` to connect to the bridge of the VTEP in the VLAN of the network.
+
+The route targets are set on the networks, so that all members use the same ones: `evpn.route_target.asn` on a
+`vtep` network sets the AS number of the automatic route targets `<asn>:<vni>`, and `evpn.route_target` on an
+`evpn` network sets a route target of its own.
+
+Incus doesn't learn or flood remote MAC addresses. A BGP EVPN daemon on the host, such as BIRD or FRR, does this
+from the `vtep` and `evpn` networks.

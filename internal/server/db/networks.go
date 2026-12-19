@@ -611,6 +611,8 @@ const (
 	NetworkTypeOVN                         // Network type ovn.
 	NetworkTypePhysical                    // Network type physical.
 	NetworkTypeRouted                      // Network type routed.
+	NetworkTypeVTEP                        // Network type vtep.
+	NetworkTypeEVPN                        // Network type evpn.
 )
 
 // NetworkNode represents a network node.
@@ -741,6 +743,10 @@ func networkFillType(network *api.Network, netType NetworkType) {
 		network.Type = "physical"
 	case NetworkTypeRouted:
 		network.Type = "routed"
+	case NetworkTypeVTEP:
+		network.Type = "vtep"
+	case NetworkTypeEVPN:
+		network.Type = "evpn"
 	default:
 		network.Type = "" // Unknown
 	}
@@ -989,6 +995,11 @@ func nodeSpecificNetworkConfig(netType string) []string {
 
 	if netType != "ovn" {
 		configKeys = append(configKeys, "parent")
+	}
+
+	// Each member has its own VTEP address.
+	if netType == "vtep" {
+		configKeys = append(configKeys, "local")
 	}
 
 	return configKeys
