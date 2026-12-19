@@ -3233,6 +3233,17 @@ For virtual machines, setting this to `false` disables nested virtualization (tu
 Explicitly setting this to `true` on a virtual machine also makes it use non-shared memory (allowing transparent huge pages) unless a device requires shared memory, see {ref}`performance-tuning-vm-memory`.
 ```
 
+```{config:option} security.no_new_privileges instance-security
+:condition: "container"
+:defaultdesc: "`false`"
+:liveupdate: "no"
+:shortdesc: "Whether to prevent processes from gaining privileges on exec"
+:type: "bool"
+When enabled, the kernel sets `no_new_privs` on the container's init process.
+Its descendants inherit the flag, so setuid and setgid programs and file capabilities cannot grant additional privileges.
+This can prevent tools such as `sudo` from working.
+```
+
 ```{config:option} security.privileged instance-security
 :condition: "container"
 :defaultdesc: "`false`"
