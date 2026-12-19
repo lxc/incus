@@ -23,6 +23,9 @@ If you do not run another firewall on your system, you can let Incus manage its 
 
 To enable or disable this behavior, use the `ipv4.firewall` or `ipv6.firewall` {ref}`configuration options <network-bridge-options>`.
 
+Managed bridges also need traffic to be routable between networks and out of the host, so Incus enables IPv4 and IPv6 forwarding on the host when starting them.
+Additional restrictions can be applied through your host firewall or through {ref}`network-acls`.
+
 ## Use another firewall
 
 Firewall rules added by other applications might interfere with the firewall rules that Incus adds.
