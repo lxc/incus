@@ -266,7 +266,7 @@ func (c *cmdRemoteAdd) setupClientCertificate(server string) error {
 	}
 
 	// Validate the keypair.
-	tlsKeyPEM, err := conf.DecryptClientKey(keyPEM, c.flagTLSKey)
+	tlsKeyPEM, err := conf.DecryptRemoteClientKey(keyPEM, c.flagTLSKey, server)
 	if err != nil {
 		return err
 	}
