@@ -1,5 +1,6 @@
 github.com/apex/log
 github.com/gorilla/websocket
+github.com/kballard/go-shellquote
 github.com/klauspost/pgzip
 github.com/lxc/incus/v7/client
 github.com/lxc/incus/v7/shared/api
