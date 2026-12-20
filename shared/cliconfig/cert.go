@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 
+	"github.com/kballard/go-shellquote"
 	"golang.org/x/crypto/ssh"
 
 	localtls "github.com/lxc/incus/v7/shared/tls"
@@ -73,7 +76,7 @@ func (c *Config) GetClientCertificate(name string) (string, string, string, erro
 			return "", "", "", err
 		}
 
-		content, err = c.DecryptClientKey(content, c.ConfigPath(fileClientKey))
+		content, err = c.DecryptRemoteClientKey(content, c.ConfigPath(fileClientKey), name)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -97,6 +100,42 @@ func (c *Config) GetClientCertificate(name string) (string, string, string, erro
 
 // DecryptClientKey decrypts a client key in memory, prompting for its password when needed.
 func (c *Config) DecryptClientKey(content []byte, path string) ([]byte, error) {
+	return c.DecryptRemoteClientKey(content, path, "")
+}
+
+// keyPassword gets the password of a client key from the helper or the prompt.
+func (c *Config) keyPassword(path string, remote string) (string, error) {
+	if c.Defaults.KeyHelper == "" {
+		if c.PromptPassword == nil {
+			return "", errors.New("Private key is password protected and no helper was configured")
+		}
+
+		return c.PromptPassword(path)
+	}
+
+	cmdSlice, err := shellquote.Split(c.Defaults.KeyHelper)
+	if err != nil {
+		return "", err
+	}
+
+	if len(cmdSlice) == 0 {
+		return "", errors.New("Invalid key helper")
+	}
+
+	cmd := exec.Command(cmdSlice[0], cmdSlice[1:]...)
+	cmd.Env = append(os.Environ(), "INCUS_KEY_PATH="+path, "INCUS_KEY_REMOTE="+remote)
+	cmd.Stderr = os.Stderr
+
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("Failed to get the password for %s: %w", path, err)
+	}
+
+	return strings.TrimRight(string(out), "\r\n"), nil
+}
+
+// DecryptRemoteClientKey decrypts the client key of a remote in memory, getting its password when needed.
+func (c *Config) DecryptRemoteClientKey(content []byte, path string, remote string) ([]byte, error) {
 	pemKey, _ := pem.Decode(content)
 	if pemKey == nil {
 		return content, nil
@@ -108,11 +147,7 @@ func (c *Config) DecryptClientKey(content []byte, path string) ([]byte, error) {
 	isEncrypted := x509.IsEncryptedPEMBlock(pemKey) //nolint:staticcheck
 	isSSH := pemKey.Type == "OPENSSH PRIVATE KEY"
 	if isEncrypted || isSSH {
-		if c.PromptPassword == nil {
-			return nil, errors.New("Private key is password protected and no helper was configured")
-		}
-
-		password, err := c.PromptPassword(path)
+		password, err := c.keyPassword(path, remote)
 		if err != nil {
 			return nil, err
 		}

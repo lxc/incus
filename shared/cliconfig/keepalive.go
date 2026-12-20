@@ -65,7 +65,7 @@ func (c *Config) handleKeepAlive(remote Remote, name string) (incus.InstanceServ
 		}
 
 		// Handle situation where we may need to prompt for a passphrase.
-		if c.PromptPassword != nil && remote.AuthType == api.AuthenticationMethodTLS {
+		if (c.PromptPassword != nil || c.Defaults.KeyHelper != "") && remote.AuthType == api.AuthenticationMethodTLS {
 			tlsCert, tlsKey, tlsCA, err := c.GetClientCertificate(name)
 			if err != nil {
 				return nil, err
