@@ -3986,15 +3986,22 @@ func (d *zfs) restoreVolume(vol Volume, snapshotName string, isMigration bool, o
 		return err
 	}
 
+	found := false
 	for _, dataset := range datasets {
 		if !strings.HasSuffix(dataset, fmt.Sprintf("@snapshot-%s", snapshotName)) {
 			continue
 		}
 
+		found = true
+
 		_, err = subprocess.RunCommand("zfs", "rollback", fmt.Sprintf("%s%s", d.dataset(vol, false), dataset))
 		if err != nil {
 			return err
 		}
+	}
+
+	if !found {
+		return fmt.Errorf("Snapshot %q is missing from the storage pool", snapshotName)
 	}
 
 	if vol.contentType == ContentTypeFS && d.isBlockBacked(vol) && renegerateFilesystemUUIDNeeded(vol.ConfigBlockFilesystem()) {
