@@ -207,6 +207,43 @@ This allows for a single helper to handle {ref}`remote-specific keys <remote-cli
 While the `incus` command line supports encrypted keys, tools such as [Ansible's connection plugin](https://docs.ansible.com/ansible/latest/collections/community/general/incus_connection.html) do not.
 ```
 
+(authentication-ssh-agent)=
+### Using a key held by the SSH agent
+
+Rather than a key file, a remote can use a key held by the SSH agent, including one stored on a hardware token such as a smart card.
+The private key then never reaches the Incus client and any PIN or touch confirmation is handled by the agent.
+
+The agent is located through the `SSH_AUTH_SOCK` environment variable and must be running whenever the remote is used.
+
+To get the client certificate for the agent key, use:
+
+```sh
+incus remote get-client-certificate --agent
+```
+
+The certificate is generated on first use, signed by the agent key and stored as `agent.crt` in the client configuration directory.
+It can then be added to the trust store of the servers, see {ref}`authentication-add-certs`.
+
+If the agent holds more than one usable key, select it with `--agent-key`, passing either its SHA256 fingerprint or its comment as shown by `ssh-add -l`.
+
+To add a remote authenticating with the agent key, use:
+
+```sh
+incus remote add <remote> <address> --agent
+```
+
+A trust token can be used in the same way as with a regular client certificate.
+
+All remotes added with `--agent` share the same certificate.
+To use another key or certificate for a specific remote, place the certificate matching that key in `clientcerts/<remote>.crt` in the client configuration directory.
+
+Only Ed25519 and ECDSA keys are supported.
+RSA keys can't be used as the agent can't produce the signatures required by TLS 1.3, and neither can FIDO security keys (`sk-ssh-ed25519@openssh.com` and `sk-ecdsa-sha2-nistp256@openssh.com`) as their signatures aren't valid for TLS.
+
+```{note}
+`incus remote get-client-token` and `incus remote get-client-certificate --format pfx` need direct access to the private key and so can't be used with agent keys.
+```
+
 (authentication-openid)=
 ## OpenID Connect authentication
 

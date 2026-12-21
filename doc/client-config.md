@@ -61,6 +61,9 @@ The protocol the CLI will use to communicate with the remote. This defines if th
 ### `credentials_helper`
 Defines a helper command that will handle OCI service authentication.
 
+### `key_agent`
+Whether the client authenticates with a {ref}`key held by the SSH agent <authentication-ssh-agent>` rather than with a local client key. It's set by `incus remote add --agent`.
+
 ### `public`
 Defines if the remote is an image-only server (public).
 
