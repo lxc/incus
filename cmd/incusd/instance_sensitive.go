@@ -3,10 +3,12 @@ package main
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/lxc/incus/v7/internal/server/auth"
 	"github.com/lxc/incus/v7/internal/server/state"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/lxc/incus/v7/shared/logger"
 )
 
 // instanceSensitivePrefixes are the instance config keys (also found in profiles) that commonly hold secrets.
@@ -72,12 +74,26 @@ func sensitiveViewChecker(s *state.State, r *http.Request, objectType auth.Objec
 		return nil, err
 	}
 
-	canEdit, err := s.Authorizer.GetPermissionChecker(r.Context(), r, auth.EntitlementCanEdit, objectType)
-	if err != nil {
-		return nil, err
-	}
+	// Only look up the editors if some objects need it.
+	var canEdit auth.PermissionChecker
+
+	canEditOnce := sync.OnceFunc(func() {
+		var err error
+
+		canEdit, err = s.Authorizer.GetPermissionChecker(r.Context(), r, auth.EntitlementCanEdit, objectType)
+		if err != nil {
+			logger.Warn("Failed getting the permission checker", logger.Ctx{"err": err, "object_type": objectType})
+			canEdit = func(auth.Object) bool { return false }
+		}
+	})
 
 	return func(object auth.Object) bool {
-		return canView(object) || canEdit(object)
+		if canView(object) {
+			return true
+		}
+
+		canEditOnce()
+
+		return canEdit(object)
 	}, nil
 }
