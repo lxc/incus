@@ -849,9 +849,9 @@ func (d *qemu) onStop(target string) error {
 		}
 	}
 
-	// Reboot the instance.
+	// Reboot the instance on our own lock, other requests must not join it.
 	if target == "reboot" || autoRestart {
-		err = d.Start(false)
+		err = d.start(false, op)
 		if err != nil {
 			op.Done(err)
 			return err
