@@ -158,6 +158,7 @@ If that revocation list is outside of its validity period, all certificates rely
 Only enable `core.trust_ca_certificates` with a CA dedicated to Incus, as anyone holding a certificate issued by that CA can then administer the server.
 ```
 
+(authentication-encrypted-keys)=
 ### Encrypting local keys
 
 To generate a new client certificate with an encrypted private key, use:
@@ -189,6 +190,18 @@ Unless you enable [`keepalive` mode](remote-keepalive), then every single call t
     │ NAME │ STATE │ IPV4 │ IPV6 │ TYPE │ SNAPSHOTS │
     └──────┴───────┴──────┴──────┴──────┴───────────┘
 ```
+
+To avoid the prompt, set `key_helper` in the `defaults` section of the {ref}`client configuration <client-config>` to a command that prints the password, for example one querying a password manager:
+
+```yaml
+defaults:
+  key_helper: secret-tool lookup incus client
+```
+
+The helper is also used when no terminal is available.
+
+The path of the key is passed to the helper through the `INCUS_KEY_PATH` environment variable and the name of the remote through `INCUS_KEY_REMOTE`.
+This allows for a single helper to handle {ref}`remote-specific keys <remote-client-certificate>` using different passwords.
 
 ```{note}
 While the `incus` command line supports encrypted keys, tools such as [Ansible's connection plugin](https://docs.ansible.com/ansible/latest/collections/community/general/incus_connection.html) do not.

@@ -46,6 +46,9 @@ type DefaultSettings struct {
 
 	// WebuiPath is the path to the Incus UI files.
 	WebuiPath string `yaml:"webui_path"`
+
+	// KeyHelper is a command printing the password of a client key.
+	KeyHelper string `yaml:"key_helper"`
 }
 
 // DefaultConfig returns the default configuration.
