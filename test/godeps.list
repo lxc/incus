@@ -30,5 +30,6 @@ github.com/zitadel/oidc/v3/pkg/client/rp
 github.com/zitadel/oidc/v3/pkg/http
 github.com/zitadel/oidc/v3/pkg/oidc
 golang.org/x/crypto/ssh
+golang.org/x/crypto/ssh/agent
 golang.org/x/oauth2
 go.yaml.in/yaml/v4
