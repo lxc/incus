@@ -4756,7 +4756,7 @@
 						"ipv4.routing": {
 							"condition": "IPv4 DHCP",
 							"default": "`true`",
-							"longdesc": "",
+							"longdesc": "For the network to function, traffic must be routable between networks and out of the host.\nWhen this is enabled, Incus turns on IPv4 forwarding on the host.\nAdditional restrictions can be applied through the host firewall or {ref}`network-acls`.",
 							"shortdesc": "Whether to route traffic in and out of the bridge",
 							"type": "bool"
 						}
@@ -4873,7 +4873,7 @@
 						"ipv6.routing": {
 							"condition": "IPv6 address",
 							"default": "`true`",
-							"longdesc": "",
+							"longdesc": "For the network to function, traffic must be routable between networks and out of the host.\nWhen this is enabled, Incus turns on IPv6 forwarding on the host.\nAdditional restrictions can be applied through the host firewall or {ref}`network-acls`.",
 							"shortdesc": "Whether to route traffic in and out of the bridge",
 							"type": "bool"
 						}

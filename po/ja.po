@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-18 08:29-0500\n"
+"POT-Creation-Date: 2026-12-19 19:24-0500\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: KATOH Yasufumi "
 "<tenforward@users.noreply.hosted.weblate.org>\n"
@@ -641,12 +641,12 @@ msgstr "%d（id: %d, オンライン: %v, NUMA ノード: %v）"
 msgid "%d%% (%s/s)"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:440
+#: cmd/incus/admin_init_interactive.go:445
 #, c-format
 msgid "%q is not a block device"
 msgstr "%q はブロックデバイスではありません"
 
-#: cmd/incus/admin_init_interactive.go:570
+#: cmd/incus/admin_init_interactive.go:575
 #, c-format
 msgid "%q is not an IP address"
 msgstr "%q は IP アドレスではありません"
@@ -1128,6 +1128,12 @@ msgstr "ACLにルールを追加します"
 msgid "Additional Help Topics"
 msgstr "追加ヘルプトピック:"
 
+#: cmd/incus/admin_init_interactive.go:147
+msgid ""
+"Additional restrictions can be applied through the host firewall or network "
+"ACLs."
+msgstr ""
+
 #: cmd/incus/admin_recover.go:126
 msgid ""
 "Additional storage pool configuration property (KEY=VALUE, empty when done):"
@@ -1137,7 +1143,7 @@ msgstr "追加のストレージプール設定プロパティー（KEY=VALUE, �
 msgid "Address to bind to (default: none)"
 msgstr "バインドするアドレス (デフォルト: none)"
 
-#: cmd/incus/admin_init_interactive.go:576
+#: cmd/incus/admin_init_interactive.go:581
 msgid "Address to bind to (not including port)"
 msgstr "バインドするアドレス (ポートを含まない)"
 
@@ -1565,7 +1571,7 @@ msgstr "キャッシュ済: %s"
 msgid "Caches:"
 msgstr "キャッシュ:"
 
-#: cmd/incus/admin_init_interactive.go:601
+#: cmd/incus/admin_init_interactive.go:606
 #, c-format
 msgid "Can't bind address %q: %w"
 msgstr "アドレス %q をバインドできません: %w"
@@ -2173,7 +2179,7 @@ msgstr "サーバ証明書ファイル %q を書き込めません: %w"
 msgid "Couldn't find a matching entry"
 msgstr "一致するエントリを見つけられませんでした"
 
-#: cmd/incus/admin_init_interactive.go:452
+#: cmd/incus/admin_init_interactive.go:457
 #, c-format
 msgid "Couldn't statfs %s: %w"
 msgstr "statfs %s できません: %w"
@@ -2203,7 +2209,7 @@ msgid ""
 "machine"
 msgstr "仮想マシンを作成します"
 
-#: cmd/incus/admin_init_interactive.go:385
+#: cmd/incus/admin_init_interactive.go:390
 #, c-format
 msgid "Create a new %s pool?"
 msgstr "新たに %s プールを作成しますか?"
@@ -2807,19 +2813,19 @@ msgstr "すべてのプロジェクトのストレージプールバケットを
 msgid "Displays CPU usage, memory usage, and disk usage per instance"
 msgstr "インスタンスごとのCPU、メモリー、ディスク消費状況を表示する"
 
-#: cmd/incus/admin_init_interactive.go:222
+#: cmd/incus/admin_init_interactive.go:227
 msgid "Do you want to configure a new local storage pool?"
 msgstr "新しいローカルストレージプールを設定しますか?"
 
-#: cmd/incus/admin_init_interactive.go:234
+#: cmd/incus/admin_init_interactive.go:239
 msgid "Do you want to configure a new remote storage pool?"
 msgstr "新しいリモートストレージプールの設定をしますか?"
 
-#: cmd/incus/admin_init_interactive.go:249
+#: cmd/incus/admin_init_interactive.go:254
 msgid "Do you want to configure a new storage pool?"
 msgstr "新しいストレージプールのの設定をしますか?"
 
-#: cmd/incus/admin_init_interactive.go:518
+#: cmd/incus/admin_init_interactive.go:523
 msgid "Do you want to continue without thin provisioning?"
 msgstr "Thin provisioning なしで続けますか?"
 
@@ -6223,7 +6229,7 @@ msgid ""
 "Minimum level for log messages (only available when using pretty format)"
 msgstr "ログメッセージの最小レベル（pretty フォーマット使用時のみ利用可能）"
 
-#: cmd/incus/admin_init_interactive.go:470
+#: cmd/incus/admin_init_interactive.go:475
 msgid "Minimum size is 1GiB"
 msgstr "最小サイズは 1GiB です"
 
@@ -6485,6 +6491,12 @@ msgstr "NICs:"
 msgid "NO"
 msgstr "NO"
 
+#: cmd/incus/admin_init_interactive.go:146
+msgid ""
+"NOTE: IP forwarding gets enabled on the host so that traffic can be routed "
+"between this network and the outside."
+msgstr ""
+
 #: cmd/incus/info.go:110 cmd/incus/info.go:196 cmd/incus/info.go:283
 #: cmd/incus/info.go:386
 #, c-format
@@ -6521,30 +6533,30 @@ msgstr "NVRM バージョン: %v"
 msgid "Name"
 msgstr "名前"
 
-#: cmd/incus/admin_init_interactive.go:419
+#: cmd/incus/admin_init_interactive.go:424
 msgid "Name of the CEPHfs volume:"
 msgstr "CEPHfs ボリューム名:"
 
-#: cmd/incus/admin_init_interactive.go:400
+#: cmd/incus/admin_init_interactive.go:405
 #, fuzzy
 msgid "Name of the OSD storage pool"
 msgstr "ストレージプールを作成します"
 
-#: cmd/incus/admin_init_interactive.go:501
+#: cmd/incus/admin_init_interactive.go:506
 #, fuzzy, c-format
 msgid "Name of the existing %s pool or dataset:"
 msgstr "このリモートで使うプロジェクト名:"
 
-#: cmd/incus/admin_init_interactive.go:394
-#: cmd/incus/admin_init_interactive.go:488
+#: cmd/incus/admin_init_interactive.go:399
+#: cmd/incus/admin_init_interactive.go:493
 msgid "Name of the existing CEPH cluster"
 msgstr "既存の CEPH クラスター名"
 
-#: cmd/incus/admin_init_interactive.go:413
+#: cmd/incus/admin_init_interactive.go:418
 msgid "Name of the existing CEPHfs cluster"
 msgstr "既存の CEPHfs クラスター名"
 
-#: cmd/incus/admin_init_interactive.go:494
+#: cmd/incus/admin_init_interactive.go:499
 msgid "Name of the existing OSD storage pool"
 msgstr "既存の OSD ストレージプール名"
 
@@ -6552,7 +6564,7 @@ msgstr "既存の OSD ストレージプール名"
 msgid "Name of the existing bridge or host interface:"
 msgstr "既存のブリッジ名、もしくはホストインターフェース名:"
 
-#: cmd/incus/admin_init_interactive.go:293
+#: cmd/incus/admin_init_interactive.go:298
 #, fuzzy
 msgid "Name of the new storage pool"
 msgstr "ストレージプールを作成します"
@@ -6561,7 +6573,7 @@ msgstr "ストレージプールを作成します"
 msgid "Name of the project to use for this remote:"
 msgstr "このリモートで使うプロジェクト名:"
 
-#: cmd/incus/admin_init_interactive.go:426
+#: cmd/incus/admin_init_interactive.go:431
 #, fuzzy
 msgid "Name of the shared LVM volume group:"
 msgstr "CEPHfs ボリューム名:"
@@ -6571,7 +6583,7 @@ msgstr "CEPHfs ボリューム名:"
 msgid "Name of the storage backend (%s):"
 msgstr "ストレージバケットを削除します"
 
-#: cmd/incus/admin_init_interactive.go:331
+#: cmd/incus/admin_init_interactive.go:336
 #, c-format
 msgid "Name of the storage backend to use (%s)"
 msgstr "使用するストレージバックエンド名 (%s)"
@@ -6781,7 +6793,7 @@ msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
 msgstr "指定するデバイスに適用する新しいキー/値"
 
-#: cmd/incus/admin_init_interactive.go:270
+#: cmd/incus/admin_init_interactive.go:275
 #, c-format
 msgid "No %s storage backends available"
 msgstr "利用可能なストレージバックエンド %s がありません"
@@ -6874,7 +6886,7 @@ msgstr "マッチするバックエンドが見つかりません"
 msgid "No signature matches"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:267
+#: cmd/incus/admin_init_interactive.go:272
 msgid "No storage backends available"
 msgstr "利用可能なストレージバックエンドがありません"
 
@@ -6907,7 +6919,7 @@ msgstr ""
 msgid "Number of dirty bytes"
 msgstr "配置するグループの数"
 
-#: cmd/incus/admin_init_interactive.go:406
+#: cmd/incus/admin_init_interactive.go:411
 msgid "Number of placement groups"
 msgstr "配置するグループの数"
 
@@ -7131,7 +7143,7 @@ msgstr "エイリアス %s は存在しません"
 msgid "Path to a local web UI directory"
 msgstr "別のサーバ用設定ディレクトリ"
 
-#: cmd/incus/admin_init_interactive.go:438
+#: cmd/incus/admin_init_interactive.go:443
 msgid "Path to the existing block device:"
 msgstr "既存のブロックデバイスのパス:"
 
@@ -7194,7 +7206,7 @@ msgstr "プール名を空白にすることはできません"
 msgid "Port description"
 msgstr "説明"
 
-#: cmd/incus/admin_init_interactive.go:589
+#: cmd/incus/admin_init_interactive.go:594
 msgid "Port to bind to"
 msgstr "バインドするポート"
 
@@ -8780,7 +8792,7 @@ msgstr "未知のファイルタイプ '%s'"
 msgid "Size"
 msgstr "サイズ: %s"
 
-#: cmd/incus/admin_init_interactive.go:459
+#: cmd/incus/admin_init_interactive.go:464
 msgid "Size in GiB of the new loop device"
 msgstr "新しい loop デバイスのサイズ (GiB)"
 
@@ -9194,7 +9206,7 @@ msgstr ""
 "  インスタンスのシャットダウンには長い時間がかかる可能性があるため、かなり時"
 "間がかかることがあります。"
 
-#: cmd/incus/admin_init_interactive.go:308
+#: cmd/incus/admin_init_interactive.go:313
 #, fuzzy, c-format
 msgid "The %s storage pool already exists"
 msgstr "デバイスはすでに存在します"
@@ -9214,11 +9226,11 @@ msgid ""
 "output when displaying a table (table or csv format)."
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:524
+#: cmd/incus/admin_init_interactive.go:529
 msgid "The LVM thin provisioning tools couldn't be found on the system"
 msgstr "システム上に LVM のシン・プロビジョニング用のツールが見つかりません"
 
-#: cmd/incus/admin_init_interactive.go:512
+#: cmd/incus/admin_init_interactive.go:517
 msgid ""
 "The LVM thin provisioning tools couldn't be found.\n"
 "LVM can still be used without thin provisioning but this will disable over-"
@@ -9460,7 +9472,7 @@ msgstr ""
 "入力したインターフェースが存在しません。他のインターフェースを選択してくださ"
 "い。"
 
-#: cmd/incus/admin_init_interactive.go:159
+#: cmd/incus/admin_init_interactive.go:164
 #, c-format
 msgid ""
 "The requested network bridge \"%s\" already exists. Please choose another "
@@ -9469,7 +9481,7 @@ msgstr ""
 "入力したネットワークブリッジ \"%s\" がすでに存在しています。他の名前を入力し"
 "てください。"
 
-#: cmd/incus/admin_init_interactive.go:304
+#: cmd/incus/admin_init_interactive.go:309
 #, c-format
 msgid ""
 "The requested storage pool \"%s\" already exists. Please choose another name."
@@ -10390,7 +10402,7 @@ msgstr "処理が完全に終わるまで待ちます"
 msgid "Warning:"
 msgstr "警告を表示します"
 
-#: cmd/incus/admin_init_interactive.go:541
+#: cmd/incus/admin_init_interactive.go:546
 #, fuzzy
 msgid ""
 "We detected that you are running inside an unprivileged container.\n"
@@ -10420,11 +10432,11 @@ msgstr ""
 "このサーバーにアクセスするためには、どの IP アドレス、または DNS 名を使用する"
 "必要がありますか?"
 
-#: cmd/incus/admin_init_interactive.go:171
+#: cmd/incus/admin_init_interactive.go:176
 msgid "What IPv4 address should be used?"
 msgstr "どの IPv4 アドレスを使いますか?"
 
-#: cmd/incus/admin_init_interactive.go:192
+#: cmd/incus/admin_init_interactive.go:197
 msgid "What IPv6 address should be used?"
 msgstr "どの IPv6 アドレスを使いますか?"
 
@@ -10432,11 +10444,11 @@ msgstr "どの IPv6 アドレスを使いますか?"
 msgid "What member name should be used to identify this server in the cluster?"
 msgstr "クラスター内のこのサーバーを識別するのに使うメンバー名は何ですか?"
 
-#: cmd/incus/admin_init_interactive.go:152
+#: cmd/incus/admin_init_interactive.go:157
 msgid "What should the new bridge be called?"
 msgstr "新しいブリッジは何という名前にしますか?"
 
-#: cmd/incus/admin_init_interactive.go:341
+#: cmd/incus/admin_init_interactive.go:346
 #, fuzzy
 msgid "Where should this storage pool store its data?"
 msgstr "デバイスはすでに存在します"
@@ -10571,11 +10583,11 @@ msgstr ""
 msgid "Would you like a YAML \"init\" preseed to be printed?"
 msgstr "YAML 形式の初期設定値を表示しますか?"
 
-#: cmd/incus/admin_init_interactive.go:616
+#: cmd/incus/admin_init_interactive.go:621
 msgid "Would you like stale cached images to be updated automatically?"
 msgstr "キャッシュされた古いイメージを自動的に更新しますか?"
 
-#: cmd/incus/admin_init_interactive.go:562
+#: cmd/incus/admin_init_interactive.go:567
 #, fuzzy
 msgid "Would you like the server to be available over the network?"
 msgstr "この LXD サーバはネットワークから利用できません"
@@ -10584,11 +10596,11 @@ msgstr "この LXD サーバはネットワークから利用できません"
 msgid "Would you like those to be recovered?"
 msgstr "それらを回復しますか?"
 
-#: cmd/incus/admin_init_interactive.go:183
+#: cmd/incus/admin_init_interactive.go:188
 msgid "Would you like to NAT IPv4 traffic on your bridge?"
 msgstr "ブリッジ上で IPv4 トラフィックを NAT しますか?"
 
-#: cmd/incus/admin_init_interactive.go:204
+#: cmd/incus/admin_init_interactive.go:209
 msgid "Would you like to NAT IPv6 traffic on your bridge?"
 msgstr "ブリッジ上で IPv6 トラフィックを NAT しますか?"
 
@@ -10596,7 +10608,7 @@ msgstr "ブリッジ上で IPv6 トラフィックを NAT しますか?"
 msgid "Would you like to continue with scanning for lost volumes?"
 msgstr "失われたボリュームのスキャンを続行しますか?"
 
-#: cmd/incus/admin_init_interactive.go:356
+#: cmd/incus/admin_init_interactive.go:361
 #, c-format
 msgid "Would you like to create a new btrfs subvolume under %s?"
 msgstr "%s に新しい btrfs のサブボリュームを作成しますか?"
@@ -10605,11 +10617,11 @@ msgstr "%s に新しい btrfs のサブボリュームを作成しますか?"
 msgid "Would you like to create a new local network bridge?"
 msgstr "新しいローカルネットワークブリッジを作成しますか?"
 
-#: cmd/incus/admin_init_interactive.go:372
+#: cmd/incus/admin_init_interactive.go:377
 msgid "Would you like to create a new zfs dataset under rpool/incus?"
 msgstr "rpool/incus に新しい zfs データセットを作成しますか?"
 
-#: cmd/incus/admin_init_interactive.go:550
+#: cmd/incus/admin_init_interactive.go:555
 msgid "Would you like to have your containers share their parent's allocation?"
 msgstr "コンテナの親の割当をコンテナに共有させますか?"
 
@@ -10621,7 +10633,7 @@ msgstr "他のストレージプールを回復しますか?"
 msgid "Would you like to use an existing bridge or host interface?"
 msgstr "既存のブリッジかホストのインターフェースを使用しますか?"
 
-#: cmd/incus/admin_init_interactive.go:432
+#: cmd/incus/admin_init_interactive.go:437
 msgid ""
 "Would you like to use an existing empty block device (e.g. a disk or "
 "partition)?"
