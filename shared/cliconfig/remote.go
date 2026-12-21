@@ -38,6 +38,7 @@ type Remote struct {
 	Project         string     `yaml:"project,omitempty"`
 	Protocol        string     `yaml:"protocol,omitempty"`
 	CredHelper      string     `yaml:"credentials_helper,omitempty"`
+	KeyAgent        bool       `yaml:"key_agent,omitempty"`
 	Public          bool       `yaml:"public"`
 	Global          bool       `yaml:"-"`
 	Static          bool       `yaml:"-"`
@@ -160,7 +161,7 @@ func (c *Config) getInstanceServer(args *incus.ConnectionArgs, remote Remote, ad
 	}
 
 	// HTTPs
-	if !slices.Contains([]string{api.AuthenticationMethodOIDC}, remote.AuthType) && (args.TLSClientCert == "" || args.TLSClientKey == "") {
+	if !slices.Contains([]string{api.AuthenticationMethodOIDC}, remote.AuthType) && (args.TLSClientCert == "" || (args.TLSClientKey == "" && args.TLSClientSigner == nil)) {
 		return nil, errors.New("Missing TLS client certificate and key")
 	}
 
@@ -485,6 +486,15 @@ func (c *Config) getConnectionArgs(name string, addr string) (*incus.ConnectionA
 
 	// Client certificate
 	var err error
+
+	if remote.KeyAgent {
+		args.TLSClientCert, args.TLSClientSigner, args.TLSCA, err = c.GetSSHAgentCertificate(name)
+		if err != nil {
+			return nil, err
+		}
+
+		return &args, nil
+	}
 
 	args.TLSClientCert, args.TLSClientKey, args.TLSCA, err = c.GetClientCertificate(name)
 	if err != nil {
