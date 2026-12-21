@@ -128,6 +128,7 @@ type cmdRemoteAdd struct {
 	flagTLSCert    string
 	flagTLSKey     string
 	flagTLSP12     string
+	flagAgent      bool
 }
 
 var cmdRemoteAddUsage = u.Usage{u.NewName(u.Remote).Optional(), u.Either(u.Placeholder(i18n.G("IP/FQDN/URL")).List(1), u.Placeholder(i18n.G("token")))}
@@ -163,6 +164,7 @@ The remote name can be ignored if a single target is provided.
 	cli.AddStringFlag(cmd.Flags(), &c.flagTLSCert, "tls-cert", "", "", i18n.G("Remote-specific TLS client certificate (PEM)"))
 	cli.AddStringFlag(cmd.Flags(), &c.flagTLSKey, "tls-key", "", "", i18n.G("Remote-specific TLS client key (PEM or encrypted OpenSSH)"))
 	cli.AddStringFlag(cmd.Flags(), &c.flagTLSP12, "tls-p12", "", "", i18n.G("Remote-specific TLS client keypair (PKCS#12)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.flagAgent, "agent", i18n.G("Authenticate with a key held by the SSH agent"))
 
 	return cmd
 }
@@ -307,15 +309,31 @@ func (c *cmdRemoteAdd) setupClientCertificate(server string) error {
 	return nil
 }
 
-func (c *cmdRemoteAdd) runToken(server string, token string, rawToken *api.CertificateAddToken) error {
+// ensureClientCertificate generates the client certificate if there isn't one yet.
+func (c *cmdRemoteAdd) ensureClientCertificate(server string) error {
 	conf := c.global.conf
 
-	if !conf.HasRemoteClientCertificate(server) && !conf.HasClientCertificate() {
-		fmt.Fprint(os.Stderr, i18n.G("Generating a client certificate. This may take a minute...")+"\n")
-		err := conf.GenerateClientCertificate()
-		if err != nil {
-			return err
+	if c.flagAgent {
+		if conf.HasFile(config.ClientCertFile(server, "crt")) || conf.HasSSHAgentCertificate() {
+			return nil
 		}
+
+		return conf.GenerateSSHAgentCertificate("")
+	}
+
+	if conf.HasRemoteClientCertificate(server) || conf.HasClientCertificate() {
+		return nil
+	}
+
+	fmt.Fprint(os.Stderr, i18n.G("Generating a client certificate. This may take a minute...")+"\n")
+
+	return conf.GenerateClientCertificate()
+}
+
+func (c *cmdRemoteAdd) runToken(server string, token string, rawToken *api.CertificateAddToken) error {
+	err := c.ensureClientCertificate(server)
+	if err != nil {
+		return err
 	}
 
 	addrs := make([]string, len(rawToken.Addresses))
@@ -323,7 +341,7 @@ func (c *cmdRemoteAdd) runToken(server string, token string, rawToken *api.Certi
 		addrs[i] = fmt.Sprintf("https://%s", addr)
 	}
 
-	err := c.addRemoteFromToken(addrs, server, token, rawToken.Fingerprint)
+	err = c.addRemoteFromToken(addrs, server, token, rawToken.Fingerprint)
 	if err == nil {
 		return nil
 	}
@@ -570,6 +588,22 @@ func (c *cmdRemoteAdd) run(cmd *cobra.Command, args []string) (err error) {
 		}()
 	}
 
+	// Handle SSH agent backed keys.
+	if c.flagAgent {
+		if c.flagTLSP12 != "" || c.flagTLSCert != "" {
+			return errors.New(i18n.G("--agent can't be used with a TLS client keypair"))
+		}
+
+		if c.flagProtocol != "incus" || c.flagPublic || (c.flagAuthType != "" && c.flagAuthType != api.AuthenticationMethodTLS) {
+			return errors.New(i18n.G("--agent can only be used with TLS authentication"))
+		}
+
+		c.flagAuthType = api.AuthenticationMethodTLS
+
+		remote.KeyAgent = true
+		conf.Remotes[server] = remote
+	}
+
 	rawToken, err := localtls.CertificateTokenDecode(target)
 	if err == nil {
 		return c.runToken(server, target, rawToken)
@@ -621,12 +655,9 @@ func (c *cmdRemoteAdd) run(cmd *cobra.Command, args []string) (err error) {
 	// If the remote is made of private HTTPS servers, then we need to ensure we have a client
 	// certificate before adding the remote server.
 	if allHTTPS && !c.flagPublic && (c.flagAuthType == api.AuthenticationMethodTLS || c.flagAuthType == "") {
-		if !conf.HasRemoteClientCertificate(server) && !conf.HasClientCertificate() {
-			fmt.Fprint(os.Stderr, i18n.G("Generating a client certificate. This may take a minute...")+"\n")
-			err = c.global.conf.GenerateClientCertificate()
-			if err != nil {
-				return err
-			}
+		err = c.ensureClientCertificate(server)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -796,7 +827,15 @@ func (c *cmdRemoteAdd) run(cmd *cobra.Command, args []string) (err error) {
 		if c.flagAuthType == api.AuthenticationMethodTLS {
 			// Explain why a trust token is needed when in verbose mode.
 			if c.global.flagLogVerbose {
-				tlsCert, _, _, certErr := conf.GetClientCertificate(server)
+				var tlsCert string
+				var certErr error
+
+				if c.flagAgent {
+					tlsCert, _, _, certErr = conf.GetSSHAgentCertificate(server)
+				} else {
+					tlsCert, _, _, certErr = conf.GetClientCertificate(server)
+				}
+
 				if certErr == nil && tlsCert != "" {
 					fingerprint, fpErr := localtls.CertFingerprintStr(tlsCert)
 					if fpErr == nil {
@@ -1035,7 +1074,9 @@ type cmdRemoteGetClientCertificate struct {
 	global *cmdGlobal
 	remote *cmdRemote
 
-	flagFormat string
+	flagFormat   string
+	flagAgent    bool
+	flagAgentKey string
 }
 
 var cmdRemoteGetClientCertificateUsage = u.Usage{u.Target(u.File).Optional()}
@@ -1047,6 +1088,8 @@ func (c *cmdRemoteGetClientCertificate) command() *cobra.Command {
 	cmd.RunE = c.run
 
 	cli.AddStringFlag(cmd.Flags(), &c.flagFormat, "format|f", "pem", "", i18n.G("Format (pem|pfx)"))
+	cli.AddBoolFlag(cmd.Flags(), &c.flagAgent, "agent", i18n.G("Use the certificate of the key held by the SSH agent"))
+	cli.AddStringFlag(cmd.Flags(), &c.flagAgentKey, "agent-key", "", "", i18n.G("Fingerprint or comment of the SSH agent key to use"))
 
 	return cmd
 }
@@ -1069,22 +1112,47 @@ func (c *cmdRemoteGetClientCertificate) run(cmd *cobra.Command, args []string) e
 		return errors.New("PFX export requires a filename")
 	}
 
-	// Check if we need to generate a new certificate.
-	if !conf.HasClientCertificate() {
-		if !c.global.flagQuiet {
-			fmt.Fprint(os.Stderr, i18n.G("Generating a client certificate. This may take a minute...")+"\n")
+	var tlsClientCert string
+	var tlsClientKey string
+
+	if c.flagAgent || c.flagAgentKey != "" {
+		if c.flagFormat == "pfx" {
+			return errors.New(i18n.G("PFX export isn't possible for SSH agent keys"))
 		}
 
-		err = conf.GenerateClientCertificate()
+		// Check if we need to generate a new certificate.
+		if !conf.HasSSHAgentCertificate() {
+			err = conf.GenerateSSHAgentCertificate(c.flagAgentKey)
+			if err != nil {
+				return err
+			}
+		} else if c.flagAgentKey != "" {
+			return fmt.Errorf(i18n.G("A certificate already exists for an SSH agent key, remove %s to use another key"), conf.ConfigPath("agent.crt"))
+		}
+
+		// Read the certificate.
+		tlsClientCert, _, _, err = conf.GetSSHAgentCertificate("")
 		if err != nil {
-			return err
+			return fmt.Errorf(i18n.G("Failed to get certificate: %w"), err)
 		}
-	}
+	} else {
+		// Check if we need to generate a new certificate.
+		if !conf.HasClientCertificate() {
+			if !c.global.flagQuiet {
+				fmt.Fprint(os.Stderr, i18n.G("Generating a client certificate. This may take a minute...")+"\n")
+			}
 
-	// Read the certificate.
-	tlsClientCert, tlsClientKey, _, err := conf.GetClientCertificate(conf.DefaultRemote)
-	if err != nil {
-		return fmt.Errorf("Failed to get certificate: %w", err)
+			err = conf.GenerateClientCertificate()
+			if err != nil {
+				return err
+			}
+		}
+
+		// Read the certificate.
+		tlsClientCert, tlsClientKey, _, err = conf.GetClientCertificate(conf.DefaultRemote)
+		if err != nil {
+			return fmt.Errorf(i18n.G("Failed to get certificate: %w"), err)
+		}
 	}
 
 	if hasTargetFile {
