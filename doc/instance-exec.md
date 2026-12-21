@@ -54,7 +54,7 @@ You can override the user, group and working directory by specifying absolute va
 
 ### Environment
 
-You can pass environment variables to an exec session in the following two ways:
+You can pass environment variables to an exec session in the following ways:
 
 Set environment variables as instance options
 : To set the `ENVVAR` environment variable to `VALUE` in the instance, set the `environment.ENVVAR` instance option (see {config:option}`instance-miscellaneous:environment.*`):
@@ -66,6 +66,14 @@ Pass environment variables to the exec command
   For example:
 
       incus exec <instance_name> --env ENVVAR=VALUE -- <command>
+
+Pass through environment variables from the local environment
+: To pass an environment variable from the environment of the `incus` command without having its value show up on the command line, use the `--preserve-env` flag.
+  For example:
+
+      incus exec <instance_name> --preserve-env ENVVAR -- <command>
+
+  The command fails if the variable isn't set, and a value passed through `--env` takes precedence.
 
 In addition, Incus sets the following default values (unless they are passed in one of the ways described above):
 
