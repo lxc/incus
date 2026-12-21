@@ -65,6 +65,22 @@ do_copy() {
     incus exec c2 -- test -f /root/testfile1
     incus stop -f c2
 
+    # Check that the target's own snapshots survive an instance-only refresh
+    incus snapshot create c2 keep
+    incus exec c1 -- touch /root/testfile2
+    # shellcheck disable=2086
+    incus copy c1 c2 --refresh --instance-only ${targetPoolFlag}
+    incus start c2
+    incus exec c2 -- test -f /root/testfile2
+    incus stop -f c2
+    incus snapshot restore c2 keep
+    incus start c2
+    incus exec c2 -- test -f /root/testfile1
+    ! incus exec c2 -- test -f /root/testfile2 || false
+    incus stop -f c2
+    incus snapshot delete c2 keep
+    incus exec c1 -- rm /root/testfile2
+
     # This will create snapshot c1/snap0
     incus storage volume set "${source_pool}" container/c1 user.foo=snap0
     incus snapshot create c1
