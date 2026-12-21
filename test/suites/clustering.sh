@@ -3179,6 +3179,21 @@ test_clustering_evacuation() {
     INCUS_DIR="${INCUS_TWO_DIR}" incus info c6 | grep -q "Status: RUNNING"
     INCUS_DIR="${INCUS_TWO_DIR}" incus info c6 | grep -q "Location: node2"
 
+    # An instance which can't be moved back doesn't keep the member evacuated.
+    INCUS_DIR="${INCUS_TWO_DIR}" incus cluster evacuate node1 --force
+    INCUS_DIR="${INCUS_TWO_DIR}" incus query -X POST --wait -d '{\"name\":\"foo\"}' /1.0/instances/c5/backups
+    ! INCUS_DIR="${INCUS_TWO_DIR}" incus cluster restore node1 --force || false
+    INCUS_DIR="${INCUS_TWO_DIR}" incus cluster show node1 | grep -q "status: Online"
+    INCUS_DIR="${INCUS_TWO_DIR}" incus info c4 | grep -q "Status: RUNNING"
+    INCUS_DIR="${INCUS_TWO_DIR}" incus info c4 | grep -q "Location: node1"
+    ! INCUS_DIR="${INCUS_TWO_DIR}" incus info c5 | grep -q "Location: node1" || false
+
+    # It gets moved back by a later restore.
+    INCUS_DIR="${INCUS_TWO_DIR}" incus query -X DELETE --wait /1.0/instances/c5/backups/foo
+    INCUS_DIR="${INCUS_TWO_DIR}" incus cluster restore node1 --force
+    INCUS_DIR="${INCUS_TWO_DIR}" incus cluster show node1 | grep -q "status: Online"
+    INCUS_DIR="${INCUS_TWO_DIR}" incus info c5 | grep -q "Location: node1"
+
     # Instances going through a stop and start cycle follow the boot order of their project.
     INCUS_DIR="${INCUS_ONE_DIR}" incus project create evac -c features.images=false -c features.profiles=false
     INCUS_DIR="${INCUS_ONE_DIR}" incus launch testimage o1 --target=node1 -s pool1 -c cluster.evacuate=migrate -c boot.host_shutdown_timeout=1 -c boot.stop.priority=1 -c boot.autostart.priority=2 -c boot.autostart.delay=15

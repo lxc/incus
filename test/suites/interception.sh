@@ -26,6 +26,9 @@ test_interception() {
     incus exec c1 -- mkfifo xattr-fifo
     incus exec c1 -- timeout 10 setfattr -n trusted.overlay.opaque -v y xattr-fifo
 
+    ## Directory owned by the host
+    ! incus exec c1 -- setfattr -n trusted.overlay.opaque -v y /dev/incus || false
+
     echo "==> Testing mknod interception"
     ! incus exec c1 -- mknod mknod-test c 1 3 || false
     incus config set c1 security.syscalls.intercept.mknod true
@@ -54,6 +57,14 @@ test_interception() {
     ## Absolute path on rootfs
     incus exec c1 -- mknod /root/mknod-test1 c 1 3
 
+    ## Directory owned by the host
+    ! incus exec c1 --cwd / -- mknod dev/incus/mknod-test c 1 3 || false
+    [ ! -e "${INCUS_DIR}/guestapi/mknod-test" ]
+
+    ## Unprivileged user
+    ! incus exec c1 --user 1000 -- mknod /dev/mknod-user c 1 3 || false
+    ! incus exec c1 --user 1000 -- mknod /dev/../etc/mknod-user c 1 3 || false
+
     echo "==> Testing bpf interception"
     incus config set c1 security.syscalls.intercept.bpf=true security.syscalls.intercept.bpf.devices=true
     incus restart c1 -f
@@ -75,6 +86,9 @@ test_interception() {
     incus exec c1 -- mount /dev/sda /mnt
     [ "$(incus exec c1 -- stat --format=%u:%g /mnt)" = "65534:65534" ]
     incus exec c1 -- umount /mnt
+
+    ## Caller not privileged over its mount namespace
+    ! incus exec c1 -- unshare -U -r mount /dev/sda /mnt || false
 
     incus config set c1 security.syscalls.intercept.mount.shift=true
     incus exec c1 -- mount /dev/sda /mnt

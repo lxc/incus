@@ -283,6 +283,14 @@ migration() {
     incus_remote copy l1:c1 l2:c2
     incus_remote copy l1:c1 l2:c2 --refresh
 
+    # A refresh leaves the target on its own storage pool
+    incus_remote storage create l2:refresh-pool dir
+    incus_remote copy l1:c1 l2:c3 --storage refresh-pool
+    incus_remote copy l1:c1 l2:c3 --refresh
+    [ "$(incus_remote config device get l2:c3 root pool)" = "refresh-pool" ]
+    incus_remote delete l2:c3
+    incus_remote storage delete l2:refresh-pool
+
     incus_remote start l1:c1 l2:c2
 
     # Make sure the testfile doesn't exist
@@ -637,6 +645,23 @@ migration() {
     [ "$(INC_LOCAL='' incus_remote exec l2:c2 -- cat /mnt/vol4/f)" = "before" ]
     incus_remote delete l1:c1 -f
     incus_remote delete l2:c2 -f
+
+    # Refreshing doesn't touch an unrelated volume named like a dependent volume of the source
+    incus_remote storage create l1:dir dir
+    incus_remote storage create l2:dir dir
+    incus_remote init testimage l1:c1
+    incus_remote copy l1:c1 l2:c1
+    incus_remote storage volume create l1:dir vol5
+    incus_remote config device add l1:c1 vol5 disk pool=dir source=vol5 path=/mnt/vol5 dependent=true
+    incus_remote storage volume create l2:dir vol5
+    echo unrelated > "${incus2_dir}/storage-pools/dir/custom/default_vol5/f"
+    ! incus_remote copy l1:c1 l2:c1 --refresh || false
+    [ "$(cat "${incus2_dir}/storage-pools/dir/custom/default_vol5/f")" = "unrelated" ]
+    incus_remote storage volume delete l2:dir vol5
+    incus_remote delete l1:c1 -f
+    incus_remote delete l2:c1 -f
+    incus_remote storage delete l1:dir
+    incus_remote storage delete l2:dir
 
     # Test optimized refresh
     incus_remote init testimage l1:c1

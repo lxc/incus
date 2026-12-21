@@ -12,6 +12,7 @@ test_container_devices_disk() {
     test_container_devices_disk_socket
     test_container_devices_disk_char
     test_container_devices_disk_tmpfs
+    test_container_devices_disk_symlink
     test_container_devices_disk_initial_copy
 
     incus delete -f foo
@@ -79,10 +80,19 @@ test_container_devices_disk_initial_copy() {
     [ "$(incus exec foo-copy3 -- cat /opt/data/file)" = "subpath" ]
     [ "$(incus storage volume get "${POOL}" foo-copy-sub volatile.initial.copied)" = "true" ]
 
+    # Ownership is translated to the container's ID map on an unmapped volume too.
+    incus storage volume create "${POOL}" foo-copy-unmapped security.unmapped=true
+    incus init testimage foo-copy4
+    echo unmapped | incus file push -p --uid 1000 --gid 1000 - foo-copy4/opt/data/file
+    incus config device add foo-copy4 data disk pool="${POOL}" source=foo-copy-unmapped path=/opt/data initial.copy=true
+    incus start foo-copy4
+    [ "$(incus exec foo-copy4 -- stat -c '%u %g' /opt/data/file)" = "1000 1000" ]
+
     # Cleanup.
-    incus delete -f foo-copy foo-copy2 foo-copy3
+    incus delete -f foo-copy foo-copy2 foo-copy3 foo-copy4
     incus storage volume delete "${POOL}" foo-copy
     incus storage volume delete "${POOL}" foo-copy-sub
+    incus storage volume delete "${POOL}" foo-copy-unmapped
 }
 
 test_container_devices_disk_shift() {
@@ -260,6 +270,28 @@ test_container_devices_disk_tmpfs() {
     [ "$(incus exec foo -- stat -f -c '%T' /mnt/tmp)" = "tmpfs" ] || false
     incus stop -f foo
     incus config device remove foo tmp
+}
+
+test_container_devices_disk_symlink() {
+    mkdir -p "${TEST_DIR}/symlink-source"
+    touch "${TEST_DIR}/symlink-source/a"
+
+    incus start foo
+    incus exec foo -- mkdir -p /mnt/real
+
+    # A disk added to a running container gets mounted on its path.
+    incus config device add foo symlink disk source="${TEST_DIR}/symlink-source" path=/mnt/real/sub
+    incus exec foo -- test -e /mnt/real/sub/a
+    incus config device remove foo symlink
+    ! incus exec foo -- test -e /mnt/real/sub/a || false
+
+    # Symlinks in that path aren't followed, same as when starting the container.
+    incus exec foo -- ln -s /mnt/real /mnt/link
+    ! incus config device add foo symlink disk source="${TEST_DIR}/symlink-source" path=/mnt/link/sub || false
+    ! incus exec foo -- test -e /mnt/real/sub/a || false
+
+    incus exec foo -- rm /mnt/link
+    incus stop foo -f
 }
 
 test_container_devices_disk_subpath() {

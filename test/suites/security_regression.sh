@@ -388,6 +388,13 @@ test_security_regression_project_isolation() {
     secreg_cert_forbidden secreg-out "/1.0/profiles?project=secreg-cp" \
         -X POST -d '{"name":"secreg-evilprof"}'
 
+    # The reverse direction: the resource is created with the restrictions of the
+    # requested project, so a client confined to the default project must not create
+    # resources through a project it has no access to. secreg-cp has no networks of
+    # its own and is not restricted, so it would lend that to the default project.
+    secreg_cert_forbidden secreg-def "/1.0/networks?project=secreg-cp" \
+        -X POST -d '{"name":"secreg-br","config":{"ipv4.address":"none","ipv6.address":"none"}}'
+
     incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-out.crt")"
     incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-def.crt")"
     incus delete -f secreg-secretinst --project secreg-secret
@@ -422,6 +429,217 @@ test_security_regression_storage_pool_perms() {
     done
 
     incus storage delete secreg-pool
+}
+
+test_security_regression_vm_devices_perms() {
+    # Variant of GHSA-56mx-8g9f-5crf / CVE-2025-64507: the
+    # devices directory of a running VM was world traversable. The disk shares
+    # of the VM stay mounted in it, so any local user could reach a custom volume
+    # through it and run a setuid binary planted there. The directory must not
+    # be accessible to other users.
+    if [ ! -e /dev/kvm ] || ! command -v "qemu-system-$(uname -m)" > /dev/null 2>&1; then
+        echo "==> SKIP: QEMU and KVM needed to run virtual machines"
+        export TEST_UNMET_REQUIREMENT="QEMU and KVM needed to run virtual machines"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work dir mode
+
+    work="$(mktemp -d -p "${TEST_DIR}" XXX)"
+
+    # A blank VM is enough: its config drive is mounted in the devices directory
+    # at start, the same way a disk share is.
+    printf 'architecture: %s\ncreation_date: 1700000000\nproperties:\n  description: secreg-vmdev\n  os: secreg\n' "$(uname -m)" > "${work}/metadata.yaml"
+    tar cf "${work}/meta.tar" -C "${work}" metadata.yaml
+    qemu-img create -f qcow2 "${work}/rootfs.img" 64M >/dev/null 2>&1
+
+    incus image import "${work}/meta.tar" "${work}/rootfs.img" --alias secreg-vmdev < /dev/null
+    incus init secreg-vmdev secreg-vmdevvm --vm < /dev/null
+    incus start secreg-vmdevvm < /dev/null
+
+    dir="${INCUS_DIR}/devices/secreg-vmdevvm"
+    mode="$(stat -c '%a' "${dir}" 2>/dev/null || true)"
+
+    incus delete -f secreg-vmdevvm
+    incus image delete secreg-vmdev
+    rm -rf "${work}"
+
+    if [ "${mode}" != "700" ]; then
+        echo "FAIL: ${dir} is accessible to other users (mode ${mode})" >&2
+        false
+        return
+    fi
+
+    secreg_assert_alive
+}
+
+test_security_regression_instance_mount_perms() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool mode other
+
+    pool="$(incus storage list --format csv --columns n | head -n1)"
+
+    # Advisory pending: the devices and shared mounts directories of a
+    # container were world traversable, letting any local user reach a custom
+    # volume while it was being attached.
+    incus launch testimage secreg-mnt < /dev/null
+    incus storage volume create "${pool}" secreg-mnt-vol
+    incus storage volume attach "${pool}" secreg-mnt-vol secreg-mnt secreg-mnt-vol /mnt
+    incus exec secreg-mnt -- sh -c "echo ok > /mnt/ok" < /dev/null
+
+    for dir in "${INCUS_DIR}/devices/secreg-mnt" "${INCUS_DIR}/shmounts/secreg-mnt"; do
+        mode="$(stat -c '%a' "${dir}")"
+        other="$(printf '%s' "${mode}" | tail -c1)"
+        if [ "${other}" != "0" ]; then
+            echo "FAIL: ${dir} is accessible to other users (mode ${mode})" >&2
+            false
+        fi
+    done
+
+    incus delete -f secreg-mnt
+    incus storage volume delete "${pool}" secreg-mnt-vol
+}
+
+test_security_regression_inherited_profile_update() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool
+
+    pool="$(incus storage list --format csv --columns n | head -n1)"
+
+    # GHSA-rc2q-6638-4368: a profile of the default project could be changed
+    # without checking the limits of the projects inheriting it.
+    incus profile create secreg-inh
+    incus profile device add secreg-inh root disk path=/ pool="${pool}"
+    incus profile set secreg-inh limits.cpu=1
+    incus project create secreg-inh -c features.profiles=false -c features.images=false -c limits.cpu=1
+    incus init testimage c1 --project secreg-inh --profile secreg-inh
+
+    # The update fails either way, what matters is that it isn't saved.
+    incus profile set secreg-inh limits.cpu=4 || true
+    if [ "$(incus config get c1 limits.cpu --expanded --project secreg-inh)" != "1" ]; then
+        echo "FAIL: a default project profile update bypassed the limits of a project using it" >&2
+        false
+    fi
+
+    # Harmless changes still go through.
+    incus profile set secreg-inh user.secreg=1
+
+    incus delete -f c1 --project secreg-inh
+    incus project delete secreg-inh
+    incus profile delete secreg-inh
+}
+
+test_security_regression_restricted_nic_lists() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool addrs i
+
+    pool="$(incus storage list --format csv --columns n | head -n1)"
+
+    # Advisory pending: routed and ipvlan NICs accepted address lists of any
+    # length, each entry costing host work under a lock shared by all projects.
+    incus project create secreg-nic -c features.images=false -c restricted=true -c restricted.devices.nic=allow
+    incus profile device add default root disk path=/ pool="${pool}" --project secreg-nic
+    incus init testimage c1 --project secreg-nic
+
+    addrs=""
+    i=0
+    while [ "${i}" -le 256 ]; do
+        addrs="${addrs}${addrs:+,}10.99.$((i / 200)).$((i % 200 + 1))"
+        i=$((i + 1))
+    done
+
+    if incus config device add c1 eth0 nic nictype=routed name=eth0 ipv4.address="${addrs}" --project secreg-nic; then
+        echo "FAIL: a restricted project could set 257 addresses on a routed NIC" >&2
+        false
+    fi
+
+    # The limit itself is fine, and so is a longer list outside of restricted projects.
+    incus config device add c1 eth0 nic nictype=routed name=eth0 ipv4.address="${addrs%,*}" --project secreg-nic
+    incus init testimage secreg-nic-c2
+    incus config device add secreg-nic-c2 eth0 nic nictype=routed name=eth0 ipv4.address="${addrs}"
+
+    incus delete -f secreg-nic-c2
+    incus delete -f c1 --project secreg-nic
+    incus project delete secreg-nic
+}
+
+test_security_regression_config_key_limit() {
+    # shellcheck disable=SC2039,3043
+    local pool keys i
+
+    pool="$(incus storage list --format csv --columns n | head -n1)"
+
+    # Advisory pending: objects accepted any number of config keys, each one
+    # an insert in a single database transaction.
+    keys=""
+    i=1
+    while [ "${i}" -le 1001 ]; do
+        keys="${keys} user.k${i}=x"
+        i=$((i + 1))
+    done
+
+    incus profile create secreg-keys
+    # shellcheck disable=SC2086
+    if incus profile set secreg-keys ${keys}; then
+        echo "FAIL: a profile accepted more than 1000 config keys" >&2
+        false
+    fi
+
+    incus storage volume create "${pool}" secreg-keys
+    # shellcheck disable=SC2086
+    if incus storage volume set "${pool}" secreg-keys ${keys}; then
+        echo "FAIL: a storage volume accepted more than 1000 config keys" >&2
+        false
+    fi
+
+    # Staying under the limit keeps working.
+    # shellcheck disable=SC2086
+    incus profile set secreg-keys ${keys% user.k1001=x}
+    incus profile set secreg-keys user.k1=y
+    ! incus profile set secreg-keys user.extra1=x user.extra2=x || false
+
+    incus storage volume delete "${pool}" secreg-keys
+    incus profile delete secreg-keys
+    secreg_assert_alive
+}
+
+test_security_regression_profile_limit_revert() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool
+
+    pool="$(incus storage list --format csv --columns n | head -n1)"
+
+    # Advisory pending: lowering a limit through a profile was recorded even
+    # when a running instance couldn't apply it, freeing project budget.
+    incus project create secreg-lim -c features.images=false
+    incus profile device add default root disk path=/ pool="${pool}" --project secreg-lim
+    incus profile set default limits.memory=512MiB --project secreg-lim
+    incus launch testimage c1 --project secreg-lim -c security.syscalls.deny_compat=true < /dev/null
+
+    # Without a project limit the profile change is saved even if an instance fails to apply it.
+    incus profile set default limits.memory=256MiB security.syscalls.allow=getpid --project secreg-lim || true
+    [ "$(incus profile get default limits.memory --project secreg-lim)" = "256MiB" ]
+    incus profile unset default security.syscalls.allow --project secreg-lim || true
+    incus profile set default limits.memory=512MiB --project secreg-lim
+
+    incus project set secreg-lim limits.memory=1GiB
+    incus profile set default limits.memory=128MiB security.syscalls.allow=getpid --project secreg-lim || true
+    if [ "$(incus profile get default limits.memory --project secreg-lim)" != "512MiB" ]; then
+        echo "FAIL: a lowered profile limit was kept although the instance didn't apply it" >&2
+        false
+    fi
+
+    incus delete -f c1 --project secreg-lim
+    incus project delete secreg-lim
 }
 
 # secreg_import_no_panic TARFILE [IMPORT ARGS...]
@@ -538,6 +756,39 @@ EOF
     tar cf "${work}/hpjh.tar" -C "${d}" backup
     rm -rf "${d}"
     secreg_import_reject "Invalid dependent volume name" "${work}/hpjh.tar"
+    secreg_assert_alive
+
+    # Variant of GHSA-hpjh-q53p-f27r: the name of the device attaching a dependent
+    # volume cancelled the backup prefix and reached tar as an option on import.
+    d="$(mktemp -d "${work}/XXXXXX")"
+    mkdir "${d}/backup"
+    cat > "${d}/backup/index.yaml" <<EOF
+name: secreg-devname
+type: container
+pool: ${pool}
+config:
+  container:
+    type: container
+    expanded_devices:
+      "../--to-command=touch ${work}/devname-pwned #":
+        type: disk
+        dependent: "true"
+        pool: ${pool}
+        source: secreg-devname
+  dependent_volumes:
+    - volume:
+        name: secreg-devname
+        type: custom
+        content_type: filesystem
+        config: {}
+      pool:
+        name: ${pool}
+        driver: dir
+EOF
+    tar cf "${work}/devname.tar" -C "${d}" backup
+    rm -rf "${d}"
+    secreg_import_reject "Invalid dependent volume device name" "${work}/devname.tar"
+    [ ! -e "${work}/devname-pwned" ] || { echo "FAIL: a dependent volume device name ran a command through tar" >&2; false; }
     secreg_assert_alive
 
     # GHSA-4xg6-52mh-fpw8 / CVE-2026-48754: a null dependent volume entry crashed
@@ -780,6 +1031,28 @@ test_security_regression_image_symlink() {
     fi
     incus delete -f secreg-imgrootfsinst 2>/dev/null || true
     incus image delete secreg-img-rootfs
+    secreg_assert_alive
+
+    # GHSA-7fj9-65v4-rp7h / CVE-2026-81494 (follow-up): /etc of an OCI container was
+    # created by host path at start, so an image /etc symlink got resolved on the host
+    # and the start error told whether its target was an existing file.
+    ex="$(mktemp -d "${work}/XXXXXX")"
+    mkdir "${ex}/rootfs"
+    ln -s "${INCUS_DIR}/server.crt" "${ex}/rootfs/etc"
+    printf 'architecture: %s\ncreation_date: 1\nproperties:\n  type: oci\n' "$(uname -m)" > "${ex}/metadata.yaml"
+    printf '{"process":{"args":["/sbin/init"],"cwd":"/","user":{"uid":0,"gid":0}}}\n' > "${ex}/config.json"
+    tar czf "${work}/evil-oci-etc.tar.gz" -C "${ex}" .
+    rm -rf "${ex}"
+    incus image import "${work}/evil-oci-etc.tar.gz" --alias secreg-img-ocietc
+    incus init secreg-img-ocietc secreg-imgocietcinst < /dev/null
+    out="$(incus start secreg-imgocietcinst 2>&1 || true)"
+    incus delete -f secreg-imgocietcinst 2>/dev/null || true
+    incus image delete secreg-img-ocietc
+    if ! printf '%s\n' "${out}" | grep -qF "/etc isn't a directory"; then
+        echo "FAIL: image /etc symlink was not rejected at OCI container start" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+    fi
     secreg_assert_alive
 
     rm -rf "${work}"

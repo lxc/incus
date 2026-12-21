@@ -992,6 +992,10 @@ test_projects_restrictions() {
     ! incus config set c1 "raw.idmap=both 0 0" || false
     ! incus config set c1 volatile.uuid="foo" || false
 
+    # Dropping an unsafe volatile key has no effect
+    incus config unset c1 volatile.uuid
+    [ -n "$(incus config get c1 volatile.uuid)" ]
+
     # It's not possible to attach character devices.
     ! incus profile device add default tty unix-char path=/dev/ttyS0 || false
     ! incus config device add c1 tty unix-char path=/dev/ttyS0 || false

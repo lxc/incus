@@ -8689,3 +8689,2046 @@ test_security_regression_template_device_node() {
 
     [ "${rc}" = 0 ]
 }
+
+# Covers "incusd/storage: Only refresh dependent volumes owned by the instance"
+test_security_regression_dependent_disk_refresh() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool custom out rc refreshed i busy
+
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+    pool="secreg-drf"
+    custom="${INCUS_DIR}/storage-pools/${pool}/custom"
+    rc=0
+
+    # A project with its own volumes stands in for the target server.
+    incus storage create "${pool}" dir
+    incus project create secreg-drf -c features.images=false -c features.storage.volumes=true
+    incus profile device add default root disk path=/ pool="${pool}" --project secreg-drf
+
+    incus init testimage secreg-drf-src -s "${pool}"
+    incus copy secreg-drf-src localhost:secreg-drf-dst --target-project secreg-drf
+
+    # The source gains a dependent disk named like an unrelated volume of the target.
+    incus storage volume create "${pool}" secreg-drf-vol
+    incus config device add secreg-drf-src data disk pool="${pool}" source=secreg-drf-vol path=/mnt/secreg dependent=true
+    echo source > "${custom}/default_secreg-drf-vol/marker"
+    incus storage volume create "${pool}" secreg-drf-vol --project secreg-drf
+    echo unrelated-target > "${custom}/secreg-drf_secreg-drf-vol/marker"
+
+    refreshed=0
+    out="$(incus copy secreg-drf-src localhost:secreg-drf-dst --target-project secreg-drf --refresh 2>&1)" && refreshed=1
+    if [ "$(cat "${custom}/secreg-drf_secreg-drf-vol/marker" 2>/dev/null)" != "unrelated-target" ]; then
+        echo "FAIL: a refresh overwrote an unrelated target volume named like a new dependent volume of the source" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    elif [ "${refreshed}" = 1 ]; then
+        echo "FAIL: a refresh accepted an unrelated target volume as a new dependent volume" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    elif ! { printf '%s\n' "${out}"; cat "${INCUS_DIR}/incus.log"; } | grep -qF "already exists and isn't a dependent volume of the instance"; then
+        # The client may report the source side of the failure instead.
+        echo "FAIL: the refresh was refused but not for the existing target volume" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    # With the name free, the refresh brings the new dependent volume along.
+    if [ "${rc}" = 0 ]; then
+        incus storage volume delete "${pool}" secreg-drf-vol --project secreg-drf
+
+        # The source's migration operation takes a moment to wind down after a refusal.
+        refreshed=0
+        i=0
+        while [ "${i}" -lt 10 ]; do
+            out="$(incus copy secreg-drf-src localhost:secreg-drf-dst --target-project secreg-drf --refresh 2>&1)" && refreshed=1
+            if [ "${refreshed}" = 1 ]; then
+                break
+            fi
+
+            sleep 1
+            i=$((i + 1))
+        done
+
+        if [ "${refreshed}" = 0 ]; then
+            echo "FAIL: a refresh could not bring along a new dependent volume of the source" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif [ "$(cat "${custom}/secreg-drf_secreg-drf-vol/marker" 2>/dev/null)" != "source" ]; then
+            echo "FAIL: a refresh did not transfer the new dependent volume of the source" >&2
+            rc=1
+        fi
+    fi
+
+    # The volume now belongs to the target instance, so later refreshes update it.
+    if [ "${rc}" = 0 ]; then
+        echo source-updated > "${custom}/default_secreg-drf-vol/marker"
+        if ! out="$(incus copy secreg-drf-src localhost:secreg-drf-dst --target-project secreg-drf --refresh 2>&1)"; then
+            echo "FAIL: a refresh of an instance with its own dependent volume failed" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif [ "$(cat "${custom}/secreg-drf_secreg-drf-vol/marker" 2>/dev/null)" != "source-updated" ]; then
+            echo "FAIL: a refresh did not update the instance's own dependent volume" >&2
+            rc=1
+        fi
+    fi
+
+    # A refresh can't point the dependent disk at another existing volume of the target either.
+    if [ "${rc}" = 0 ]; then
+        incus storage volume create "${pool}" secreg-drf-other --project secreg-drf
+        echo unrelated-target > "${custom}/secreg-drf_secreg-drf-other/marker"
+
+        refreshed=0
+        out="$(incus copy secreg-drf-src localhost:secreg-drf-dst --target-project secreg-drf --refresh -d data,source=secreg-drf-other 2>&1)" && refreshed=1
+        if [ "$(cat "${custom}/secreg-drf_secreg-drf-other/marker" 2>/dev/null)" != "unrelated-target" ]; then
+            echo "FAIL: a refresh overwrote an existing target volume its dependent disk was pointed at" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif [ "${refreshed}" = 1 ]; then
+            echo "FAIL: a refresh moved a dependent disk to an existing target volume" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif ! printf '%s\n' "${out}" | grep -qF "Refresh can't move a dependent disk to existing volume"; then
+            echo "FAIL: the refresh was refused but not for the re-pointed dependent disk" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        fi
+    fi
+
+    # Dependent volumes go away with their instance, the others are left behind.
+    incus delete -f secreg-drf-dst --project secreg-drf 2>/dev/null || true
+    i=0
+    busy=1
+    while [ "${i}" -lt 30 ]; do
+        if incus delete -f secreg-drf-src 2>/dev/null; then
+            busy=0
+            break
+        fi
+
+        sleep 1
+        i=$((i + 1))
+    done
+
+    incus storage volume delete "${pool}" secreg-drf-vol 2>/dev/null || true
+    incus storage volume delete "${pool}" secreg-drf-vol --project secreg-drf 2>/dev/null || true
+    incus storage volume delete "${pool}" secreg-drf-other --project secreg-drf 2>/dev/null || true
+    incus profile device remove default root --project secreg-drf || true
+    incus project delete secreg-drf || true
+    incus storage delete "${pool}" || true
+
+    if [ "${busy}" = 1 ]; then
+        echo "FAIL: the source instance stayed busy after the refreshes ended" >&2
+        rc=1
+    fi
+
+    secreg_assert_alive
+    return "${rc}"
+}
+
+# Covers the backup import part of "incusd/profiles: Check project restrictions before validating a new profile"
+test_security_regression_backup_import_order() {
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool work out rc imported
+
+    pool="$(incus profile device get default root pool)"
+    work="${INCUS_DIR}/secreg-bio"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    rc=0
+
+    incus init testimage secreg-bio
+    incus export secreg-bio "${work}/backup.tar" --instance-only --compression none
+    incus delete -f secreg-bio
+
+    # Restricted projects only get disks backed by a pool.
+    incus project create secreg-bio -c features.images=false -c restricted=true
+    incus profile device add default root disk path=/ pool="${pool}" --project secreg-bio
+
+    # A device override adds a host path disk, the refusal must not tell whether that path exists.
+    imported=0
+    out="$(secreg_incus import "${work}/backup.tar" --project secreg-bio -d hostdir,type=disk -d "hostdir,source=${work}/src" -d hostdir,path=/mnt/secreg 2>&1)" && imported=1
+    incus delete -f secreg-bio --project secreg-bio 2>/dev/null || true
+    if [ "${imported}" = 1 ]; then
+        echo "FAIL: a backup import added a host path disk to an instance of a restricted project" >&2
+        rc=1
+    elif printf '%s\n' "${out}" | grep -qF "Missing source path"; then
+        echo "FAIL: a backup import validated a host path before checking the project restrictions" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    elif ! printf '%s\n' "${out}" | grep -qF "Attaching disks not backed by a pool is forbidden"; then
+        echo "FAIL: the backup import was refused but not for the project restrictions" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    # An existing path gets the very same answer.
+    mkdir "${work}/src"
+    imported=0
+    out="$(secreg_incus import "${work}/backup.tar" --project secreg-bio -d hostdir,type=disk -d "hostdir,source=${work}/src" -d hostdir,path=/mnt/secreg 2>&1)" && imported=1
+    incus delete -f secreg-bio --project secreg-bio 2>/dev/null || true
+    if [ "${imported}" = 1 ] || ! printf '%s\n' "${out}" | grep -qF "Attaching disks not backed by a pool is forbidden"; then
+        echo "FAIL: a backup import with an existing host path disk was not refused for the project restrictions" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    # Sanity: the same import is fine outside of restricted projects.
+    if ! out="$(secreg_incus import "${work}/backup.tar" -d hostdir,type=disk -d "hostdir,source=${work}/src" -d hostdir,path=/mnt/secreg 2>&1)"; then
+        echo "FAIL: the backup could not be imported with a device override into an unrestricted project" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    elif [ "$(incus config device get secreg-bio hostdir source)" != "${work}/src" ]; then
+        echo "FAIL: the device override was not applied to the imported instance" >&2
+        rc=1
+    fi
+
+    incus delete -f secreg-bio 2>/dev/null || true
+    incus profile device remove default root --project secreg-bio || true
+    incus project delete secreg-bio || true
+    rm -rf "${work}"
+
+    secreg_assert_alive
+    return "${rc}"
+}
+
+# Covers the snapshot restore part of "incusd/profiles: Validate changed OVN NICs of instances on other cluster members"
+test_security_regression_snapshot_restore_route() {
+    # shellcheck disable=SC2039,3043
+    local rc out restored
+
+    if ! secreg_ovn_supported; then
+        return
+    fi
+
+    ensure_import_testimage
+    rc=0
+    secreg_ovn_uplink
+
+    incus network create secreg-ovn1 --type=ovn network=secreg-up ipv4.address=10.211.0.1/24 ipv4.nat=true ipv6.address=none
+
+    # A snapshot remembers an external route the instance has since given up.
+    incus init testimage secreg-ovnr1
+    incus config device add secreg-ovnr1 eth0 nic network=secreg-ovn1 name=eth0 ipv4.routes.external=10.210.1.64/26
+    incus snapshot create secreg-ovnr1 snap0
+    incus config device unset secreg-ovnr1 eth0 ipv4.routes.external
+
+    # Another instance now holds that route.
+    incus init testimage secreg-ovnr2
+    incus config device add secreg-ovnr2 eth0 nic network=secreg-ovn1 name=eth0 ipv4.routes.external=10.210.1.64/26
+
+    restored=0
+    out="$(incus snapshot restore secreg-ovnr1 snap0 2>&1)" && restored=1
+    if [ "${restored}" = 1 ] || [ "$(incus config device get secreg-ovnr1 eth0 ipv4.routes.external)" = "10.210.1.64/26" ]; then
+        echo "FAIL: a snapshot restore brought back an external route held by another instance" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    elif ! printf '%s\n' "${out}" | grep -qF 'External subnet "10.210.1.64/26" overlaps with another network or NIC'; then
+        echo "FAIL: the snapshot restore was refused but not for the external route" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    # The restore goes through once the route is free again.
+    incus delete -f secreg-ovnr2
+    if [ "${rc}" = 0 ]; then
+        if ! out="$(incus snapshot restore secreg-ovnr1 snap0 2>&1)"; then
+            echo "FAIL: a snapshot with a free external route could not be restored" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif [ "$(incus config device get secreg-ovnr1 eth0 ipv4.routes.external)" != "10.210.1.64/26" ]; then
+            echo "FAIL: the restored snapshot is missing its external route" >&2
+            rc=1
+        fi
+    fi
+
+    incus delete -f secreg-ovnr1
+    incus network delete secreg-ovn1
+    incus network delete secreg-up
+
+    secreg_assert_alive
+    return "${rc}"
+}
+
+# secreg_compressors DIR WANT
+# Waits for WANT stand-in compressors, leaves extra ones time to show up and prints how many run.
+secreg_compressors() {
+    # shellcheck disable=SC2039,3043
+    local i
+
+    i=0
+    while [ "$(find "${1}" -type f | wc -l)" -lt "${2}" ] && [ "${i}" -lt 300 ]; do
+        sleep 0.2
+        i=$((i + 1))
+    done
+
+    sleep 5
+    find "${1}" -type f | wc -l
+}
+
+# Covers "incusd: Limit running compressors and drop stalled direct exports"
+test_security_regression_compressor_limit() {
+    # shellcheck disable=SC2039,3043
+    local work dir oldpath slots count rc i pid pids
+
+    work="${TEST_DIR}/secreg-cmp"
+    rm -rf "${work}"
+    mkdir -p "${work}/bin" "${work}/run" "${work}/out"
+    rc=0
+
+    # Stand-in for lzma which records that it runs and holds its slot until released.
+    cat > "${work}/bin/lzma" << EOF
+#!/bin/sh
+: > "${work}/run/\$\$"
+while [ ! -e "${work}/release" ]; do
+    sleep 0.2
+done
+exec cat
+EOF
+    chmod +x "${work}/bin/lzma"
+
+    dir="$(mktemp -d -p "${TEST_DIR}" XXX)"
+    chmod +x "${dir}"
+    oldpath="${PATH}"
+    PATH="${work}/bin:${PATH}"
+    spawn_incus "${dir}" true
+    PATH="${oldpath}"
+
+    # The daemon runs at most max(4, CPUs / 2) compressors, all but one of them for a single project.
+    slots=$(($(nproc) / 2))
+    if [ "${slots}" -lt 4 ]; then
+        slots=4
+    fi
+
+    INCUS_DIR="${dir}" incus storage create secreg-cmp dir
+    INCUS_DIR="${dir}" incus project create secreg-cmp -c features.storage.volumes=true
+
+    # More exports than there are slots, all from the default project.
+    pids=""
+    i=0
+    while [ "${i}" -le "${slots}" ]; do
+        INCUS_DIR="${dir}" incus storage volume create secreg-cmp "v${i}"
+        INCUS_DIR="${dir}" secreg_incus storage volume export secreg-cmp "v${i}" "${work}/out/v${i}.tar" --compression lzma > "${work}/out/v${i}.log" 2>&1 &
+        pids="${pids} $!"
+        i=$((i + 1))
+    done
+
+    count="$(secreg_compressors "${work}/run" "$((slots - 1))")"
+    echo "==> compressor_limit: ${count} compressors running for one project (${slots} slots)"
+    if [ "${count}" -gt "$((slots - 1))" ]; then
+        echo "FAIL: a single project ran ${count} compressors at once, leaving no slot to other projects" >&2
+        rc=1
+    elif [ "${count}" -lt "$((slots - 1))" ]; then
+        echo "FAIL: only ${count} of the expected $((slots - 1)) compressors started" >&2
+        rc=1
+    fi
+
+    # Another project gets the remaining slot, and no more than that.
+    if [ "${rc}" = 0 ]; then
+        for i in 0 1; do
+            INCUS_DIR="${dir}" incus storage volume create secreg-cmp "w${i}" --project secreg-cmp
+            INCUS_DIR="${dir}" secreg_incus storage volume export secreg-cmp "w${i}" "${work}/out/w${i}.tar" --project secreg-cmp --compression lzma > "${work}/out/w${i}.log" 2>&1 &
+            pids="${pids} $!"
+        done
+
+        count="$(secreg_compressors "${work}/run" "${slots}")"
+        echo "==> compressor_limit: ${count} compressors running for two projects (${slots} slots)"
+        if [ "${count}" -gt "${slots}" ]; then
+            echo "FAIL: ${count} compressors ran at once on a server with ${slots} slots" >&2
+            rc=1
+        elif [ "${count}" -lt "${slots}" ]; then
+            echo "FAIL: a second project did not get the slot left by the first one" >&2
+            rc=1
+        fi
+    fi
+
+    # Queued exports complete once slots free up.
+    : > "${work}/release"
+    for pid in ${pids}; do
+        if ! wait "${pid}"; then
+            echo "FAIL: an export waiting for a compressor slot failed" >&2
+            rc=1
+        fi
+    done
+
+    if [ "${rc}" != 0 ]; then
+        cat "${work}"/out/*.log >&2 || true
+    fi
+
+    i=0
+    while [ "${i}" -le "${slots}" ]; do
+        INCUS_DIR="${dir}" incus storage volume delete secreg-cmp "v${i}" || true
+        i=$((i + 1))
+    done
+
+    INCUS_DIR="${dir}" incus storage volume delete secreg-cmp w0 --project secreg-cmp 2>/dev/null || true
+    INCUS_DIR="${dir}" incus storage volume delete secreg-cmp w1 --project secreg-cmp 2>/dev/null || true
+    INCUS_DIR="${dir}" incus project delete secreg-cmp || true
+    INCUS_DIR="${dir}" incus storage delete secreg-cmp || true
+    kill_incus "${dir}"
+    rm -rf "${work}"
+
+    return "${rc}"
+}
+
+# Covers "incusd/instances: Add discarding dirty bitmaps as a repair action" and the
+# metadata image size limit of "incusd/mirror: Limit the files seeded into a VM's run path"
+test_security_regression_discard_bitmaps_repair() {
+    if [ ! -e /dev/kvm ] || ! command -v "qemu-system-$(uname -m)" > /dev/null 2>&1; then
+        echo "==> SKIP: QEMU and KVM needed to run virtual machines"
+        export TEST_UNMET_REQUIREMENT="QEMU and KVM needed to run virtual machines"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local vm dir img out rc started
+
+    vm="secreg-dbm"
+    rc=0
+    secreg_tiny_vm "${vm}"
+    dir="${INCUS_DIR}/storage-pools/${vm}/virtual-machines/${vm}/image_metadata"
+
+    # A first run leaves the metadata image of the root disk behind.
+    incus start "${vm}" < /dev/null
+    incus stop -f "${vm}"
+
+    # Grow it past anything the dirty bitmaps of such a disk can take.
+    mkdir -p "${dir}"
+    img="$(find "${dir}" -maxdepth 1 -name '*.qcow2' | head -n1)"
+    if [ -z "${img}" ]; then
+        img="${dir}/root.qcow2"
+    fi
+
+    head -c 67108864 /dev/zero | tr '\0' x >> "${img}"
+
+    started=0
+    out="$(secreg_incus start "${vm}" 2>&1 < /dev/null)" && started=1
+    if [ "${started}" = 1 ]; then
+        echo "FAIL: a virtual machine loaded an oversized saved metadata image" >&2
+        rc=1
+    elif ! printf '%s\n' "${out}" | grep -F "larger than expected" | grep -qF "discard-bitmaps"; then
+        echo "FAIL: an oversized metadata image was not refused with a pointer to the discard-bitmaps repair action" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    incus stop -f "${vm}" 2>/dev/null || true
+
+    # The repair action drops the images and lets the instance start again.
+    if [ "${rc}" = 0 ]; then
+        if ! out="$(secreg_incus low-level repair "${vm}" discard-bitmaps 2>&1)"; then
+            echo "FAIL: the discard-bitmaps repair action failed" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif [ -e "${img}" ]; then
+            echo "FAIL: the discard-bitmaps repair action left the saved metadata image behind" >&2
+            rc=1
+        elif ! out="$(secreg_incus start "${vm}" 2>&1 < /dev/null)"; then
+            echo "FAIL: the virtual machine did not start after its dirty bitmaps were discarded" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        elif secreg_incus low-level repair "${vm}" discard-bitmaps > /dev/null 2>&1; then
+            echo "FAIL: the dirty bitmaps of a running virtual machine were discarded" >&2
+            rc=1
+        fi
+    fi
+
+    secreg_tiny_vm_cleanup "${vm}"
+    secreg_assert_alive
+    [ "${rc}" = 0 ]
+}
+
+# secreg_index_header_err SIZE
+# Sends an index header frame of SIZE bytes to a push-mode migration target and prints the operation error.
+secreg_index_header_err() {
+    # shellcheck disable=SC2039,3043
+    local out opID control fs
+
+    out="$(secreg_incus query -X POST --data "{\"name\":\"secreg-g07idx\",\"architecture\":\"$(uname -m)\",\"source\":{\"type\":\"migration\",\"mode\":\"push\"}}" /1.0/instances)"
+    opID="$(printf '%s\n' "${out}" | jq -r '.id')"
+    control="$(printf '%s\n' "${out}" | jq -r '.metadata.control')"
+    fs="$(printf '%s\n' "${out}" | jq -r '.metadata.fs')"
+
+    if [ "${control}" = "null" ] || [ "${fs}" = "null" ]; then
+        echo "FAIL: the push migration operation did not return its secrets" >&2
+        printf '  got: %s\n' "${out}" >&2
+        return 1
+    fi
+
+    secreg-ws/secreg-ws "wss://${INCUS_ADDR}/1.0/operations/${opID}/websocket" "index=${1}" "${control}" "${fs}" >&2 || true
+    curl -s --unix-socket "${INCUS_DIR}/unix.socket" "incus/1.0/operations/${opID}/wait" | jq -r '.metadata.err'
+    incus delete -f secreg-g07idx >/dev/null 2>&1 || true
+}
+
+# Covers "incusd/storage: Limit the size of migration header frames"
+test_security_regression_migration_header_size() {
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    # shellcheck disable=SC2039,3043
+    local err rc
+
+    rc=0
+
+    # The index header sent on the filesystem websocket was read into memory without a bound.
+    (
+        cd secreg-ws || return
+        go build -tags netgo -buildvcs=false ./...
+    )
+
+    # A small frame reaches the index header parser, so the offer does negotiate it.
+    err="$(secreg_index_header_err 16)"
+    if printf '%s\n' "${err}" | grep -qF "exceeds the maximum size"; then
+        echo "FAIL: a small migration index header was refused as oversized" >&2
+        printf '  got: %s\n' "${err}" >&2
+        rc=1
+    elif ! printf '%s\n' "${err}" | grep -qF "migration index header"; then
+        echo "FAIL: the migration target did not read an index header, test inconclusive" >&2
+        printf '  got: %s\n' "${err}" >&2
+        rc=1
+    fi
+
+    # One frame past the protocol maximum.
+    if [ "${rc}" = 0 ]; then
+        err="$(secreg_index_header_err $((40 * 1024 * 1024)))"
+        if ! printf '%s\n' "${err}" | grep -F "migration index header" | grep -qF "exceeds the maximum size"; then
+            echo "FAIL: an oversized migration index header was not refused" >&2
+            printf '  got: %s\n' "${err}" >&2
+            rc=1
+        fi
+    fi
+
+    rm -f secreg-ws/secreg-ws
+    secreg_assert_alive
+    [ "${rc}" = 0 ]
+}
+
+# Covers "incusd: Filter the used_by of projects, address sets and network peers"
+test_security_regression_used_by_filter() {
+    # shellcheck disable=SC2039,3043
+    local poolName out rc
+
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    poolName="$(incus profile device get default root pool)"
+    rc=0
+
+    # The used_by of address sets and projects listed entities the caller can't view.
+    incus network address-set create secreg-g07set
+    incus network address-set add secreg-g07set 192.0.2.9
+    incus network acl create secreg-g07hidacl
+    incus network acl rule add secreg-g07hidacl ingress action=allow "source=\\\$secreg-g07set"
+
+    incus project create secreg-g07ubp -c features.images=false
+    incus profile create secreg-g07hidprof --project secreg-g07ubp
+    incus init --empty secreg-g07hidinst --project secreg-g07ubp -s "${poolName}"
+
+    # The user may view the address set and the project, not what uses them.
+    cat << EOF | secreg_authz_start
+def authorize(details, object, entitlement):
+  if details.Username == 'secreg-g01':
+    return entitlement == 'can_view' and object in ['server:incus', 'project:secreg-g07ubp', 'network_address_set:default/secreg-g07set']
+  return True
+EOF
+
+    out="$(secreg_bearer GET /1.0/network-address-sets/secreg-g07set)"
+    if printf '%s\n' "${out}" | grep -q "secreg-g07hid"; then
+        echo "FAIL: an address set's used_by shows a network ACL the user can't view" >&2
+        rc=1
+    fi
+
+    # The address set itself is visible, so the above isn't a blanket refusal.
+    if ! printf '%s\n' "${out}" | grep -q '"name":"secreg-g07set"'; then
+        echo "FAIL: the user can't view the address set, test inconclusive" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    out="$(secreg_bearer GET "/1.0/network-address-sets?recursion=1")"
+    if printf '%s\n' "${out}" | grep -q "secreg-g07hid"; then
+        echo "FAIL: the address set list's used_by shows a network ACL the user can't view" >&2
+        rc=1
+    fi
+
+    if ! printf '%s\n' "${out}" | grep -q '"name":"secreg-g07set"'; then
+        echo "FAIL: the user can't list the address set, test inconclusive" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    out="$(secreg_bearer GET /1.0/projects/secreg-g07ubp)"
+    if printf '%s\n' "${out}" | grep -q "secreg-g07hid"; then
+        echo "FAIL: a project's used_by shows entities the user can't view" >&2
+        rc=1
+    fi
+
+    if ! printf '%s\n' "${out}" | grep -q '"name":"secreg-g07ubp"'; then
+        echo "FAIL: the user can't view the project, test inconclusive" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    out="$(secreg_bearer GET "/1.0/projects?recursion=1")"
+    if printf '%s\n' "${out}" | grep -q "secreg-g07hid"; then
+        echo "FAIL: the project list's used_by shows entities the user can't view" >&2
+        rc=1
+    fi
+
+    if ! printf '%s\n' "${out}" | grep -q '"name":"secreg-g07ubp"'; then
+        echo "FAIL: the user can't list the project, test inconclusive" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    # The administrator still sees them.
+    out="$(incus query /1.0/network-address-sets/secreg-g07set)"
+    if ! printf '%s\n' "${out}" | grep -q "/1.0/network-acls/secreg-g07hidacl"; then
+        echo "FAIL: the administrator doesn't see the network ACL using the address set" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    out="$(incus query /1.0/projects/secreg-g07ubp)"
+    if ! printf '%s\n' "${out}" | grep -q "/1.0/instances/secreg-g07hidinst" || ! printf '%s\n' "${out}" | grep -q "/1.0/profiles/secreg-g07hidprof"; then
+        echo "FAIL: the administrator doesn't see the instance and profile using the project" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    secreg_authz_stop
+    incus delete -f secreg-g07hidinst --project secreg-g07ubp
+    incus profile delete secreg-g07hidprof --project secreg-g07ubp
+    incus project delete secreg-g07ubp
+    incus network acl delete secreg-g07hidacl
+    incus network address-set delete secreg-g07set
+
+    [ "${rc}" = "0" ]
+}
+
+# Covers "client/oci: Limit the size of the image copied from the registry"
+test_security_regression_oci_staged_budget() {
+    if ! command -v skopeo > /dev/null 2>&1 || ! command -v umoci > /dev/null 2>&1; then
+        echo "==> SKIP: skopeo and umoci needed for OCI images"
+        export TEST_UNMET_REQUIREMENT="skopeo and umoci needed for OCI images"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local work port req out rc arch i registry sent
+
+    rc=0
+    work="${TEST_DIR}/secreg-g108-ocistaged"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    port="$(local_tcp_port)"
+
+    case "$(uname -m)" in
+        x86_64) arch="amd64" ;;
+        aarch64) arch="arm64" ;;
+        *) arch="$(uname -m)" ;;
+    esac
+
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -nodes \
+        -keyout "${work}/server.key" -out "${work}/server.crt" -days 1 -subj "/CN=secreg-g108" \
+        -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1
+
+    # A registry declaring a 1kB layer and sending 256MiB for it, at about 80MiB/s.
+    # The data is random as skopeo compresses what isn't already.
+    python3 - "${work}" "${port}" "${arch}" <<'EOF' 9>&- &
+import hashlib, http.server, json, os, socketserver, ssl, sys, time
+work, port, arch = sys.argv[1:4]
+blobs = {}
+
+def put(data):
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    blobs[digest] = data
+    return digest
+
+layer_digest = "sha256:" + hashlib.sha256(b"secreg").hexdigest()
+config = json.dumps({
+    "architecture": arch, "os": "linux", "created": "2026-01-01T00:00:00Z",
+    "config": {"Cmd": ["/big"]},
+    "rootfs": {"type": "layers", "diff_ids": [layer_digest]},
+    "history": [{"created": "2026-01-01T00:00:00Z", "created_by": "secreg"}],
+}).encode()
+config_digest = put(config)
+mtype = "application/vnd.oci.image.manifest.v1+json"
+manifest = json.dumps({
+    "schemaVersion": 2, "mediaType": mtype,
+    "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": config_digest, "size": len(config)},
+    "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", "digest": layer_digest, "size": 1024}],
+}).encode()
+manifest_digest = put(manifest)
+total = 256 * 1024 * 1024
+chunk = os.urandom(4 * 1024 * 1024)
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, ctype, body, digest=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Docker-Distribution-API-Version", "registry/2.0")
+        if digest:
+            self.send_header("Docker-Content-Digest", digest)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _big(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(total))
+        self.send_header("Docker-Distribution-API-Version", "registry/2.0")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        sent = 0
+        try:
+            while sent < total:
+                self.wfile.write(chunk)
+                sent += len(chunk)
+                time.sleep(0.05)
+        except OSError:
+            pass
+        with open(os.path.join(work, "sent"), "w") as f:
+            f.write(str(sent))
+
+    def do_GET(self):
+        parts = self.path.split("?")[0].strip("/").split("/")
+        if parts == ["v2"]:
+            self._send(200, "application/json", b"{}")
+        elif len(parts) >= 4 and parts[-2] == "manifests":
+            self._send(200, mtype, manifest, manifest_digest)
+        elif len(parts) >= 4 and parts[-2] == "blobs" and parts[-1] == layer_digest:
+            self._big()
+        elif len(parts) >= 4 and parts[-2] == "blobs" and parts[-1] in blobs:
+            self._send(200, "application/octet-stream", blobs[parts[-1]], parts[-1])
+        else:
+            self._send(404, "application/json", b'{"errors":[{"code":"NAME_UNKNOWN"}]}')
+
+    do_HEAD = do_GET
+
+class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+httpd = S(("127.0.0.1", int(port)), H)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(os.path.join(work, "server.crt"), os.path.join(work, "server.key"))
+httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+open(os.path.join(work, "ready"), "w").close()
+httpd.serve_forever()
+EOF
+    registry=$!
+
+    i=0
+    while [ ! -e "${work}/ready" ] && [ "${i}" -lt 300 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    secreg_oci_trust "${work}/server.crt"
+
+    req="{\"source\":{\"type\":\"image\",\"mode\":\"pull\",\"protocol\":\"oci\",\"server\":\"https://127.0.0.1:${port}\",\"alias\":\"secreg\"}}"
+
+    incus project create secreg-g108ocia -c features.profiles=false
+    incus project create secreg-g108ocib -c features.profiles=false -c limits.disk=32MiB
+
+    # Without a limit the whole layer is fetched before the pull fails.
+    if out="$(secreg_incus query --wait -X POST --data "${req}" "/1.0/images?project=secreg-g108ocia" 2>&1)"; then
+        echo "FAIL: an OCI image with a mismatched layer was accepted, test inconclusive" >&2
+        rc=1
+    fi
+
+    # The registry records what it sent once the connection is done.
+    i=0
+    while [ ! -s "${work}/sent" ] && [ "${i}" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    sent="$(cat "${work}/sent" 2>/dev/null || echo 0)"
+    if [ "${sent}" -lt $((256 * 1024 * 1024)) ]; then
+        echo "FAIL: the test registry's layer wasn't fetched without a limit, test inconclusive" >&2
+        printf '  got: %s (%s bytes sent)\n' "${out}" "${sent}" >&2
+        rc=1
+    fi
+
+    rm -f "${work}/sent"
+
+    # With a 32MiB limit the copy must stop well before the end of the layer.
+    if [ "${rc}" = 0 ]; then
+        if out="$(secreg_incus query --wait -X POST --data "${req}" "/1.0/images?project=secreg-g108ocib" 2>&1)"; then
+            echo "FAIL: an OCI image with a mismatched layer was accepted in a project limited to 32MiB" >&2
+            rc=1
+        elif ! printf '%s\n' "${out}" | grep -q "OCI image exceeds the allowed size"; then
+            echo "FAIL: a project limited to 32MiB had an OCI layer of 256MiB copied to the host" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        fi
+
+        # Give the registry a moment to notice the closed connection.
+        i=0
+        while [ ! -s "${work}/sent" ] && [ "${i}" -lt 100 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+
+        sent="$(cat "${work}/sent" 2>/dev/null || echo $((256 * 1024 * 1024)))"
+        if [ "${sent}" -ge $((128 * 1024 * 1024)) ]; then
+            echo "FAIL: ${sent} bytes of an OCI layer were fetched for a project limited to 32MiB" >&2
+            rc=1
+        fi
+    fi
+
+    incus project delete secreg-g108ocia
+    incus project delete secreg-g108ocib
+    kill "${registry}" 2>/dev/null || true
+    wait "${registry}" 2>/dev/null || true
+    secreg_oci_trust
+    rm -rf "${work}"
+
+    [ "${rc}" = 0 ]
+}
+
+# Covers "incusd/storage: Check the config of dependent volumes received through migration"
+test_security_regression_dependent_volume_config() {
+    if ! command -v lvcreate > /dev/null 2>&1; then
+        echo "==> SKIP: LVM needed for volumes taking block.create_options"
+        export TEST_UNMET_REQUIREMENT="LVM needed for volumes taking block.create_options"
+        return
+    fi
+
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool out rc
+
+    # shellcheck disable=SC2153
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+    pool="secreg-dvc"
+    rc=0
+
+    # A restricted project with its own volumes stands in for the target server (pull mode is refused there).
+    incus storage create "${pool}" lvm size=2GiB volume.size=64MiB
+    incus project create secreg-dvc -c features.images=false -c features.storage.volumes=true
+    incus profile device add default root disk path=/ pool="${pool}" --project secreg-dvc
+    incus project set secreg-dvc restricted=true
+
+    incus init testimage secreg-dvc-src -s "${pool}"
+    incus storage volume create "${pool}" secreg-dvc-vol
+    incus config device add secreg-dvc-src data disk pool="${pool}" source=secreg-dvc-vol path=/mnt/secreg dependent=true
+
+    # An instance with a plain dependent volume can be received.
+    if ! out="$(incus copy secreg-dvc-src localhost:secreg-dvc-ok --target-project secreg-dvc --mode push 2>&1)"; then
+        echo "FAIL: an instance with a dependent volume couldn't be copied to a restricted project, test inconclusive" >&2
+        printf '  got: %s\n' "${out}" >&2
+        rc=1
+    fi
+
+    incus delete -f secreg-dvc-ok --project secreg-dvc 2>/dev/null || true
+    incus storage volume delete "${pool}" secreg-dvc-vol --project secreg-dvc 2>/dev/null || true
+
+    # The source's volume config must go through the restrictions of the target project.
+    incus storage volume set "${pool}" secreg-dvc-vol block.create_options="-L secreg"
+
+    if [ "${rc}" = 0 ]; then
+        if out="$(incus copy secreg-dvc-src localhost:secreg-dvc-dst --target-project secreg-dvc --mode push 2>&1)"; then
+            echo "FAIL: a restricted project received a dependent volume with block.create_options set" >&2
+            rc=1
+        elif ! printf '%s\n' "${out}" | grep -qF '"block.create_options" cannot be set in a restricted project'; then
+            echo "FAIL: the copy was refused but not for the dependent volume's config" >&2
+            printf '  got: %s\n' "${out}" >&2
+            rc=1
+        fi
+
+        if [ "$(incus storage volume get "${pool}" secreg-dvc-vol block.create_options --project secreg-dvc 2>/dev/null)" != "" ]; then
+            echo "FAIL: a volume of a restricted project has block.create_options set" >&2
+            rc=1
+        fi
+    fi
+
+    incus delete -f secreg-dvc-dst --project secreg-dvc 2>/dev/null || true
+    incus storage volume delete "${pool}" secreg-dvc-vol --project secreg-dvc 2>/dev/null || true
+    incus delete -f secreg-dvc-src
+    incus storage volume delete "${pool}" secreg-dvc-vol 2>/dev/null || true
+    incus project set secreg-dvc restricted=false
+    incus profile device remove default root --project secreg-dvc
+    incus project delete secreg-dvc
+    incus storage delete "${pool}"
+
+    [ "${rc}" = 0 ]
+}
+
+# secreg_tls_peer <work> <port> <cert name> [<cert name after the first /1.0>]
+# Generates a CA and certificates (a and b self-signed, l from the CA) in <work> if
+# missing, then starts a minimal API server logging its requests to <work>/requests.
+secreg_tls_peer() {
+    # shellcheck disable=SC2039,3043
+    local work port i n
+
+    work="${1}"
+    port="${2}"
+
+    if [ ! -e "${work}/ca.crt" ]; then
+        printf 'subjectAltName=DNS:secreg.test,IP:127.0.0.1\n' > "${work}/ext"
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -nodes \
+            -keyout "${work}/ca.key" -out "${work}/ca.crt" -days 1 -subj "/CN=secreg-peer-ca" >/dev/null 2>&1
+        for n in a b; do
+            openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 -nodes \
+                -keyout "${work}/${n}.key" -out "${work}/${n}.crt" -days 1 -subj "/CN=secreg.test" \
+                -addext "subjectAltName=DNS:secreg.test,IP:127.0.0.1" >/dev/null 2>&1
+        done
+
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes \
+            -keyout "${work}/l.key" -out "${work}/l.csr" -subj "/CN=secreg.test" >/dev/null 2>&1
+        openssl x509 -req -in "${work}/l.csr" -CA "${work}/ca.crt" -CAkey "${work}/ca.key" -CAcreateserial \
+            -out "${work}/l.crt" -days 1 -sha384 -extfile "${work}/ext" >/dev/null 2>&1
+    fi
+
+    rm -f "${work}/ready" "${work}/requests"
+    touch "${work}/requests"
+
+    python3 - "${work}" "${port}" "${3}" "${4:-${3}}" <<'PYEOF' &
+import http.server
+import json
+import os
+import socketserver
+import ssl
+import sys
+
+work, port, first, second = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+state = {"name": first}
+
+def ctx(name):
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    c.load_cert_chain(os.path.join(work, name + ".crt"), os.path.join(work, name + ".key"))
+    return c
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _reply(self, metadata):
+        body = json.dumps({"type": "sync", "status": "Success", "status_code": 200, "metadata": metadata}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        with open(os.path.join(work, "requests"), "a") as f:
+            f.write("%s %s %s %s\n" % (state["name"], self.command, self.path, body.decode(errors="replace")))
+
+        path = self.path.split("?")[0]
+        if path == "/1.0":
+            self._reply({"api_extensions": [], "api_status": "stable", "api_version": "1.0", "auth": "untrusted", "public": False, "auth_methods": ["tls"], "environment": {}})
+            state["name"] = second
+        elif path == "/1.0/images":
+            images = []
+            for i, alias in enumerate(["secreg-plain", "victim;touch${IFS}pwned;one", "victim;touch${IFS}pwned;two"]):
+                images.append({"fingerprint": "%064x" % (i + 1), "public": True, "aliases": [{"name": alias, "description": ""}], "properties": {}, "architecture": "x86_64", "type": "container"})
+
+            self._reply(images)
+        else:
+            self._reply({})
+
+    do_GET = _handle
+    do_POST = _handle
+
+class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def get_request(self):
+        sock, addr = self.socket.accept()
+        return ctx(state["name"]).wrap_socket(sock, server_side=True), addr
+
+    def handle_error(self, request, client_address):
+        pass
+
+httpd = S(("127.0.0.1", port), H)
+open(os.path.join(work, "ready"), "w").close()
+httpd.serve_forever()
+PYEOF
+    secreg_peer_pid=$!
+
+    i=0
+    while [ ! -e "${work}/ready" ] && [ "${i}" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+}
+
+# secreg_tls_peer_stop
+secreg_tls_peer_stop() {
+    kill "${secreg_peer_pid}" 2> /dev/null || true
+    wait "${secreg_peer_pid}" 2> /dev/null || true
+}
+
+# Covers "shared/tls: Only trust the pinned server certificate"
+test_security_regression_pinned_server_cert() {
+    # shellcheck disable=SC2039,3043
+    local work port secreg_peer_pid rc
+
+    work="${TEST_DIR}/secreg-pin"
+    rm -rf "${work}"
+    mkdir -p "${work}/conf/servercerts"
+    port="$(local_tcp_port)"
+    rc=0
+
+    # The server presents a certificate from a system CA, the client pinned another one.
+    secreg_tls_peer "${work}" "${port}" l
+    cp "${work}/a.crt" "${work}/conf/servercerts/secreg.crt"
+    printf 'default-remote: local\nremotes:\n  secreg:\n    addr: https://127.0.0.1:%s\n    protocol: incus\n    public: true\n' "${port}" > "${work}/conf/config.yml"
+
+    SSL_CERT_FILE="${work}/ca.crt" INCUS_CONF="${work}/conf" incus image list secreg: > "${work}/out" 2>&1 || true
+    if grep -q "GET /1.0" "${work}/requests"; then
+        echo "FAIL: a CA-signed certificate was accepted in place of the pinned one" >&2
+        rc=1
+    fi
+
+    secreg_tls_peer_stop
+
+    # The pinned certificate itself still works.
+    secreg_tls_peer "${work}" "${port}" a
+    INCUS_CONF="${work}/conf" incus image list secreg: > "${work}/out" 2>&1 || true
+    if ! grep -q "GET /1.0/images" "${work}/requests"; then
+        echo "FAIL: the pinned certificate was refused" >&2
+        cat "${work}/out" >&2
+        rc=1
+    fi
+
+    secreg_tls_peer_stop
+    rm -rf "${work}"
+
+    [ "${rc}" = 0 ]
+}
+
+# Covers "incus/remote: Always check the server certificate against the token"
+test_security_regression_remote_token_fingerprint() {
+    # shellcheck disable=SC2039,3043
+    local work port secreg_peer_pid rc token fp
+
+    work="${TEST_DIR}/secreg-tok"
+    rm -rf "${work}"
+    mkdir -p "${work}/conf"
+    port="$(local_tcp_port)"
+    rc=0
+
+    # A token for certificate a used against a CA-valid server presenting another one.
+    secreg_tls_peer "${work}" "${port}" l
+    fp="$(cert_fingerprint "${work}/a.crt")"
+    token="$(printf '{"client_name":"secreg","fingerprint":"%s","addresses":["127.0.0.1:%s"],"secret":"secreg-token-secret","expires_at":"0001-01-01T00:00:00Z"}' "${fp}" "${port}" | base64 -w0)"
+
+    SSL_CERT_FILE="${work}/ca.crt" INCUS_CONF="${work}/conf" incus remote add secreg "${token}" > "${work}/out" 2>&1 < /dev/null || true
+    if grep -q "POST /1.0/certificates" "${work}/requests"; then
+        echo "FAIL: the token was sent to a server with a different certificate" >&2
+        rc=1
+    fi
+
+    secreg_tls_peer_stop
+
+    # The matching server still gets it.
+    rm -rf "${work}/conf"
+    mkdir -p "${work}/conf"
+    secreg_tls_peer "${work}" "${port}" a
+    INCUS_CONF="${work}/conf" incus remote add secreg "${token}" > "${work}/out" 2>&1 < /dev/null || true
+    if ! grep -q "POST /1.0/certificates" "${work}/requests"; then
+        echo "FAIL: the token wasn't sent to the server it was issued for" >&2
+        cat "${work}/out" >&2
+        rc=1
+    fi
+
+    secreg_tls_peer_stop
+    rm -rf "${work}"
+
+    [ "${rc}" = 0 ]
+}
+
+# secreg_migrate_token <work> <port> <log>
+# Runs incus-migrate against the peer, approving its certificate and providing a token.
+secreg_migrate_token() {
+    # shellcheck disable=SC2039,3043
+    local work port token pid prompt i
+
+    work="${1}"
+    port="${2}"
+    token="$(printf '{"client_name":"secreg","fingerprint":"%s","addresses":["127.0.0.1:%s"],"secret":"secreg-token-secret","expires_at":"0001-01-01T00:00:00Z"}' "$(cert_fingerprint "${work}/a.crt")" "${port}" | base64 -w0)"
+
+    rm -f "${work}/in" "${3}"
+    mkfifo "${work}/in"
+    exec 8<> "${work}/in"
+    INCUS_DIR="${work}/none" incus-migrate < "${work}/in" > "${3}" 2>&1 &
+    pid=$!
+
+    # The prompts don't share a reader, so only answer once asked.
+    for prompt in "server URL:https://127.0.0.1:${port}" "ok (y/n):y" "authentication mechanism:1" "certificate token:${token}"; do
+        i=0
+        while ! grep -qF "${prompt%%:*}" "${3}" && kill -0 "${pid}" 2> /dev/null && [ "${i}" -lt 300 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+
+        echo "${prompt#*:}" >&8
+    done
+
+    i=0
+    while kill -0 "${pid}" 2> /dev/null && [ "${i}" -lt 100 ]; do
+        if grep -q "POST /1.0/certificates" "${work}/requests" || grep -qF "What would you like to create" "${3}"; then
+            break
+        fi
+
+        sleep 0.1
+        i=$((i + 1))
+    done
+
+    kill "${pid}" 2> /dev/null || true
+    wait "${pid}" 2> /dev/null || true
+    exec 8>&-
+}
+
+# Covers "incus-migrate: Only talk to the approved server certificate"
+test_security_regression_migrate_approved_cert() {
+    # shellcheck disable=SC2039,3043
+    local work port secreg_peer_pid rc
+
+    if ! command -v incus-migrate > /dev/null 2>&1; then
+        echo "==> SKIP: incus-migrate not available"
+        export TEST_UNMET_REQUIREMENT="incus-migrate not available"
+        return
+    fi
+
+    work="${TEST_DIR}/secreg-mig"
+    rm -rf "${work}"
+    mkdir -p "${work}"
+    port="$(local_tcp_port)"
+    rc=0
+
+    # The server swaps its certificate once the first one got approved.
+    secreg_tls_peer "${work}" "${port}" a b
+    secreg_migrate_token "${work}" "${port}" "${work}/out"
+    if grep -q "POST /1.0/certificates" "${work}/requests"; then
+        echo "FAIL: the token was sent to a certificate that was never approved" >&2
+        rc=1
+    fi
+
+    secreg_tls_peer_stop
+
+    # A server keeping its certificate still gets it.
+    secreg_tls_peer "${work}" "${port}" a
+    secreg_migrate_token "${work}" "${port}" "${work}/out"
+    if ! grep -q "POST /1.0/certificates" "${work}/requests"; then
+        echo "FAIL: the token wasn't sent to the approved server" >&2
+        cat "${work}/out" >&2
+        rc=1
+    fi
+
+    secreg_tls_peer_stop
+    rm -rf "${work}"
+
+    [ "${rc}" = 0 ]
+}
+
+# Covers "incusd/util: Reject CA signed certificates when the CRL isn't current"
+test_security_regression_pki_expired_crl() {
+    # shellcheck disable=SC2039,3043
+    local pki_dir pki_addr pki_work stale current
+
+    secreg_pki_up
+
+    (
+        cd "${pki_work}"
+        touch index.txt
+        echo 01 > crlnumber
+        printf '[ca]\ndefault_ca=ca_default\n[ca_default]\ndatabase=index.txt\ncrlnumber=crlnumber\ndefault_md=sha384\ndefault_crl_days=1\n' > ca.cnf
+        openssl ca -config ca.cnf -keyfile ca.key -cert ca.crt -gencrl -crlsec 1 -out stale.pem >/dev/null 2>&1
+        openssl ca -config ca.cnf -keyfile ca.key -cert ca.crt -gencrl -out current.pem >/dev/null 2>&1
+    )
+
+    # A revocation list that's past its next update says nothing about the certificate.
+    sleep 2
+    shutdown_incus "${pki_dir}"
+    cp "${pki_work}/stale.pem" "${pki_dir}/ca.crl"
+    respawn_incus "${pki_dir}" true
+    stale="$(curl -k -s --cert "${pki_work}/c1.crt" --key "${pki_work}/c1.key" "https://${pki_addr}/1.0" | jq -r '.metadata.auth')"
+
+    shutdown_incus "${pki_dir}"
+    cp "${pki_work}/current.pem" "${pki_dir}/ca.crl"
+    respawn_incus "${pki_dir}" true
+    current="$(curl -k -s --cert "${pki_work}/c1.crt" --key "${pki_work}/c1.key" "https://${pki_addr}/1.0" | jq -r '.metadata.auth')"
+
+    kill_incus "${pki_dir}"
+    rm -rf "${pki_work}"
+
+    if [ "${stale}" = "trusted" ]; then
+        echo "FAIL: a CA-signed certificate was trusted on an expired revocation list" >&2
+        false
+        return
+    fi
+
+    if [ "${current}" != "trusted" ]; then
+        echo "FAIL: a CA-signed certificate was refused on a current revocation list" >&2
+        printf '  got: %s\n' "${current}" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incus: Filter shell syntax out of completions"
+test_security_regression_completion_syntax() {
+    # shellcheck disable=SC2039,3043
+    local work port secreg_peer_pid out
+
+    work="${TEST_DIR}/secreg-cmp"
+    rm -rf "${work}"
+    mkdir -p "${work}/conf/servercerts"
+    port="$(local_tcp_port)"
+
+    # A public image server offering aliases carrying shell syntax.
+    secreg_tls_peer "${work}" "${port}" a
+    cp "${work}/a.crt" "${work}/conf/servercerts/secreg.crt"
+    printf 'default-remote: local\nremotes:\n  secreg:\n    addr: https://127.0.0.1:%s\n    protocol: incus\n    public: true\n' "${port}" > "${work}/conf/config.yml"
+
+    # The wrapper appends flags, which would get completed instead.
+    out="$(INCUS_CONF="${work}/conf" "$(unset -f incus; command -v incus)" __complete image copy secreg: 2> /dev/null || true)"
+
+    secreg_tls_peer_stop
+    rm -rf "${work}"
+
+    if ! printf '%s\n' "${out}" | grep -qxF "secreg:secreg-plain"; then
+        echo "FAIL: the image aliases weren't offered as completions" >&2
+        printf '  got: %s\n' "${out}" >&2
+        false
+        return
+    fi
+
+    if printf '%s\n' "${out}" | grep -qF "victim;"; then
+        echo "FAIL: an alias carrying shell syntax was offered as a completion" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd/cluster: Keep the original requestor when relaying to a further member"
+test_security_regression_cluster_second_relay() {
+    if ! command -v iptables >/dev/null 2>&1; then
+        echo "==> SKIP: iptables needed for the clustering bridge"
+        export TEST_UNMET_REQUIREMENT="iptables needed for the clustering bridge"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local INCUS_DIR INCUS_ONE_DIR INCUS_TWO_DIR INCUS_THREE_DIR cert fp body bad control i res
+
+    secreg_cluster_up
+
+    cert="$(sed ':a;N;$!ba;s/\n/\n\n/g' "${INCUS_ONE_DIR}/cluster.crt")"
+    setup_clustering_netns 3
+    INCUS_THREE_DIR="$(mktemp -d -p "${TEST_DIR}" XXX)"
+    chmod +x "${INCUS_THREE_DIR}"
+    spawn_incus_and_join_cluster "inc$$3" "inc$$" "${cert}" 3 1 "${INCUS_THREE_DIR}" "${INCUS_ONE_DIR}"
+
+    # Source on the third member, its copy in another project on the second.
+    INCUS_DIR="${INCUS_ONE_DIR}" ensure_import_testimage
+    INCUS_DIR="${INCUS_ONE_DIR}" incus project create secreg-g06tgt -c features.images=false -c features.profiles=false
+    INCUS_DIR="${INCUS_ONE_DIR}" incus init testimage secreg-g06src --target node3
+    INCUS_DIR="${INCUS_ONE_DIR}" incus copy secreg-g06src secreg-g06dst --target-project secreg-g06tgt --target node2
+
+    # Two restricted clients, the first one isn't allowed to edit the source.
+    for i in a b; do
+        gen_cert_and_key "${TEST_DIR}/secreg-g06${i}.key" "${TEST_DIR}/secreg-g06${i}.crt" "secreg-g06${i}.local"
+        INCUS_DIR="${INCUS_ONE_DIR}" incus config trust add-certificate "${TEST_DIR}/secreg-g06${i}.crt" --restricted --projects default,secreg-g06tgt
+    done
+
+    fp="$(openssl x509 -in "${TEST_DIR}/secreg-g06a.crt" -outform der | sha256sum | cut -d' ' -f1)"
+    cat << EOF2 | INCUS_DIR="${INCUS_ONE_DIR}" incus config set authorization.scriptlet=-
+def authorize(details, object, entitlement):
+  if details.Username == "${fp}" and entitlement == "can_edit" and "secreg-g06src" in object:
+    return False
+  return True
+EOF2
+    INCUS_DIR="${INCUS_ONE_DIR}" incus config set authorization.client.tls-restricted=scriptlet
+
+    body="{\"name\":\"secreg-g06dst\",\"type\":\"container\",\"architecture\":\"$(uname -m)\",\"source\":{\"type\":\"copy\",\"source\":\"secreg-g06src\",\"project\":\"default\",\"refresh\":true}}"
+
+    # Refresh through a member, returns "ok" if it went through.
+    secreg_g06_refresh() {
+        # shellcheck disable=SC2039,3043
+        local out op
+
+        out="$(curl -k -s --cert "${TEST_DIR}/secreg-g06${1}.crt" --key "${TEST_DIR}/secreg-g06${1}.key" -X POST -d "${body}" "https://100.64.1.10${2}:8443/1.0/instances?project=secreg-g06tgt&target=node2")"
+        op="$(printf '%s\n' "${out}" | jq -r '.operation // empty')"
+        if [ -z "${op}" ]; then
+            printf '%s\n' "${out}" | jq -r '.error' >&2
+            echo denied
+            return
+        fi
+
+        out="$(curl -k -s --cert "${TEST_DIR}/secreg-g06${1}.crt" --key "${TEST_DIR}/secreg-g06${1}.key" "https://100.64.1.10${2}:8443${op}/wait?timeout=120")"
+        if [ "$(printf '%s\n' "${out}" | jq -r '.metadata.status')" = "Success" ]; then
+            echo ok
+            return
+        fi
+
+        printf '%s\n' "${out}" | jq -r '.metadata.err // .error' >&2
+        echo denied
+    }
+
+    # Directly, then through one and two more members.
+    bad=""
+    for i in 2 1 3; do
+        res="$(secreg_g06_refresh a "${i}")"
+        if [ "${res}" != "denied" ]; then
+            bad="${bad} node${i}"
+        fi
+    done
+
+    control="$(secreg_g06_refresh b 1)"
+
+    INCUS_DIR="${INCUS_ONE_DIR}" incus config unset authorization.client.tls-restricted || true
+    INCUS_DIR="${INCUS_ONE_DIR}" incus config unset authorization.scriptlet || true
+    INCUS_DIR="${INCUS_ONE_DIR}" incus delete -f secreg-g06dst --project secreg-g06tgt 2>/dev/null || true
+    INCUS_DIR="${INCUS_ONE_DIR}" incus delete -f secreg-g06src 2>/dev/null || true
+
+    if [ -e "${INCUS_THREE_DIR}/incus.pid" ]; then
+        kill -9 "$(cat "${INCUS_THREE_DIR}/incus.pid")" 2>/dev/null || true
+    fi
+
+    find "${INCUS_THREE_DIR}" -name shmounts -exec umount -l {} \; 2>/dev/null || true
+    find "${INCUS_THREE_DIR}" -name dev_incus -exec umount -l {} \; 2>/dev/null || true
+    sed "\\|^${INCUS_THREE_DIR}|d" -i "${TEST_DIR}/daemons" 2>/dev/null || true
+    secreg_cluster_down
+    rm -f "${TEST_DIR}"/secreg-g06?.crt "${TEST_DIR}"/secreg-g06?.key
+
+    if [ "${control}" != "ok" ]; then
+        echo "FAIL: a client allowed to edit the source couldn't refresh from it, test inconclusive" >&2
+        false
+        return
+    fi
+
+    if [ -n "${bad}" ]; then
+        echo "FAIL: a client not allowed to edit the source refreshed from it through:${bad}" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd: Only accept the cluster joiner client type on the local socket"
+test_security_regression_joiner_client_type() {
+    # shellcheck disable=SC2039,3043
+    local brName poolName plain joiner
+
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    brName="secregjn$$"
+    poolName="$(incus profile device get default root pool)"
+
+    incus network create "${brName}" ipv4.address=10.239.55.1/24 ipv4.nat=false ipv6.address=none
+    incus project create secreg-jn -c restricted=true -c features.networks=false -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-jn
+    secreg_trust_restricted secreg-jn secreg-jn
+
+    incus init --empty secreg-jn-secret
+    incus config device add secreg-jn-secret eth1 nic network="${brName}" ipv4.address=10.239.55.50
+    incus init --empty secreg-jn-own --project secreg-jn
+    incus config device add secreg-jn-own eth0 nic network="${brName}" ipv4.address=10.239.55.60 --project secreg-jn
+
+    # A dynamic lease held by something outside of the project.
+    echo "$(($(date +%s) + 3600)) 10:66:6a:5e:c0:01 10.239.55.77 secreg-jn-dyn *" >> "${INCUS_DIR}/networks/${brName}/dnsmasq.leases"
+
+    # The leases of the project, as a regular client and claiming to be a joining cluster member.
+    plain="$(curl -k -s --cert "${INCUS_CONF}/secreg-jn.crt" --key "${INCUS_CONF}/secreg-jn.key" "https://${INCUS_ADDR}/1.0/networks/${brName}/leases?project=secreg-jn")"
+    joiner="$(curl -k -s -A incus-cluster-joiner --cert "${INCUS_CONF}/secreg-jn.crt" --key "${INCUS_CONF}/secreg-jn.key" "https://${INCUS_ADDR}/1.0/networks/${brName}/leases?project=secreg-jn")"
+
+    incus delete secreg-jn-own --project secreg-jn
+    incus delete secreg-jn-secret
+    incus config trust remove "$(cert_fingerprint "${INCUS_CONF}/secreg-jn.crt")"
+    rm -f "${INCUS_CONF}/secreg-jn.crt" "${INCUS_CONF}/secreg-jn.key"
+    incus project delete secreg-jn
+    incus network delete "${brName}"
+
+    if ! printf '%s\n' "${plain}" | grep -q "10.239.55.60" || printf '%s\n' "${plain}" | grep -q "10.239.55.77"; then
+        echo "FAIL: the leases of a restricted project aren't its own, test inconclusive" >&2
+        printf '  got: %s\n' "${plain}" >&2
+        false
+        return
+    fi
+
+    if printf '%s\n' "${joiner}" | grep -q "10.239.55.77"; then
+        echo "FAIL: a client claiming the cluster joiner type got another project's leases" >&2
+        printf '  got: %s\n' "${joiner}" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd: Check edit access ahead of a clustered refresh"
+test_security_regression_cluster_refresh_edit() {
+    if ! command -v iptables >/dev/null 2>&1; then
+        echo "==> SKIP: iptables needed for the clustering bridge"
+        export TEST_UNMET_REQUIREMENT="iptables needed for the clustering bridge"
+        return
+    fi
+
+    # shellcheck disable=SC2039,3043
+    local INCUS_ONE_DIR INCUS_TWO_DIR fp denied control i
+
+    secreg_cluster_up
+
+    # Two restricted clients with an instance each, the first one isn't allowed to edit its own.
+    for i in a b; do
+        INCUS_DIR="${INCUS_ONE_DIR}" incus init --empty "secreg-rfv${i}" --target node1
+        gen_cert_and_key "${TEST_DIR}/secreg-rf${i}.key" "${TEST_DIR}/secreg-rf${i}.crt" "secreg-rf${i}.local"
+        INCUS_DIR="${INCUS_ONE_DIR}" incus config trust add-certificate "${TEST_DIR}/secreg-rf${i}.crt" --restricted --projects default
+    done
+
+    fp="$(openssl x509 -in "${TEST_DIR}/secreg-rfa.crt" -outform der | sha256sum | cut -d' ' -f1)"
+    cat << EOF2 | INCUS_DIR="${INCUS_ONE_DIR}" incus config set authorization.scriptlet=-
+def authorize(details, object, entitlement):
+  if details.Username == "${fp}" and entitlement == "can_edit" and "secreg-rfva" in object:
+    return False
+  return True
+EOF2
+    INCUS_DIR="${INCUS_ONE_DIR}" incus config set authorization.client.tls-restricted=scriptlet
+
+    # A migration refresh of the existing instance, sent to the member holding it.
+    secreg_rf_refresh() {
+        curl -k -s --cert "${TEST_DIR}/secreg-rf${1}.crt" --key "${TEST_DIR}/secreg-rf${1}.key" -X POST -d "{\"name\":\"secreg-rfv${1}\",\"type\":\"container\",\"architecture\":\"$(uname -m)\",\"source\":{\"type\":\"migration\",\"mode\":\"push\",\"refresh\":true}}" "https://100.64.1.101:8443/1.0/instances"
+    }
+
+    denied="$(secreg_rf_refresh a)"
+    control="$(secreg_rf_refresh b)"
+
+    secreg_cluster_down
+    rm -f "${TEST_DIR}"/secreg-rf?.crt "${TEST_DIR}"/secreg-rf?.key
+
+    if [ "$(printf '%s\n' "${control}" | jq -r '.status_code')" != "100" ]; then
+        echo "FAIL: a client allowed to edit the instance couldn't start a refresh, test inconclusive" >&2
+        printf '  got: %s\n' "${control}" >&2
+        false
+        return
+    fi
+
+    if [ "$(printf '%s\n' "${denied}" | jq -r '.error_code')" != "403" ]; then
+        echo "FAIL: a client not allowed to edit an instance could start a migration refresh of it" >&2
+        printf '  got: %s\n' "${denied}" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd: Check access to the profiles and volumes attached by an instance move"
+test_security_regression_move_attached_access() {
+    # shellcheck disable=SC2039,3043
+    local poolName fp i res bad control extra
+
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    poolName="$(incus profile device get default root pool)"
+
+    incus project create secreg-mvt -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-mvt
+    incus profile create secreg-mvhid --project secreg-mvt
+    incus storage volume create "${poolName}" secreg-mvvol --project secreg-mvt
+    incus profile create secreg-mvsame --project secreg-mvt
+    incus profile create secreg-mvsame
+
+    for i in a b; do
+        incus init --empty "secreg-mv${i}"
+    done
+
+    for i in c d; do
+        incus init --empty "secreg-mv${i}" -p default -p secreg-mvsame
+    done
+
+    # Two restricted clients, the first one can't see the profile and the volume.
+    for i in a b; do
+        gen_cert_and_key "${TEST_DIR}/secreg-mv${i}.key" "${TEST_DIR}/secreg-mv${i}.crt" "secreg-mv${i}.local"
+        incus config trust add-certificate "${TEST_DIR}/secreg-mv${i}.crt" --restricted --projects default,secreg-mvt
+    done
+
+    fp="$(openssl x509 -in "${TEST_DIR}/secreg-mva.crt" -outform der | sha256sum | cut -d' ' -f1)"
+    cat << EOF2 | incus config set authorization.scriptlet=-
+def authorize(details, object, entitlement):
+  if details.Username == "${fp}" and "secreg-mvt" in object and ("secreg-mvhid" in object or "secreg-mvvol" in object or "secreg-mvsame" in object):
+    return False
+  return True
+EOF2
+    incus config set authorization.client.tls-restricted=scriptlet
+
+    # Move an instance to the other project, returns "ok" if it went through.
+    secreg_mv_move() {
+        # shellcheck disable=SC2039,3043
+        local out op
+
+        out="$(curl -k -s --cert "${TEST_DIR}/secreg-mv${1}.crt" --key "${TEST_DIR}/secreg-mv${1}.key" -X POST -d "{\"name\":\"${2}\",\"project\":\"secreg-mvt\",\"migration\":true${3}}" "https://${INCUS_ADDR}/1.0/instances/${2}")"
+        op="$(printf '%s\n' "${out}" | jq -r '.operation // empty')"
+        if [ -z "${op}" ]; then
+            printf '%s\n' "${out}" | jq -r '.error' >&2
+            echo denied
+            return
+        fi
+
+        out="$(curl -k -s --cert "${TEST_DIR}/secreg-mv${1}.crt" --key "${TEST_DIR}/secreg-mv${1}.key" "https://${INCUS_ADDR}${op}/wait?timeout=120")"
+        if [ "$(printf '%s\n' "${out}" | jq -r '.metadata.status')" = "Success" ]; then
+            echo ok
+            return
+        fi
+
+        printf '%s\n' "${out}" | jq -r '.metadata.err // .error' >&2
+        echo denied
+    }
+
+    # A profile of the same name in the target project.
+    bad=""
+    res="$(secreg_mv_move a secreg-mvc "")"
+    if [ "${res}" != "denied" ]; then
+        bad="${bad} same-name-profile"
+    fi
+
+    # Profiles and devices set by the move itself.
+    extra=""
+    if incus query /1.0 | jq -e '.api_extensions | index("instance_move_config")' > /dev/null; then
+        res="$(secreg_mv_move a secreg-mva ',"profiles":["default","secreg-mvhid"]')"
+        if [ "${res}" != "denied" ]; then
+            bad="${bad} profile"
+        fi
+
+        extra=",\"devices\":{\"vol\":{\"type\":\"disk\",\"pool\":\"${poolName}\",\"source\":\"secreg-mvvol\",\"path\":\"/mnt\"}}"
+        res="$(secreg_mv_move a secreg-mvb "${extra}")"
+        if [ "${res}" != "denied" ]; then
+            bad="${bad} volume"
+        fi
+
+        extra=",\"profiles\":[\"default\",\"secreg-mvsame\",\"secreg-mvhid\"]${extra}"
+    fi
+
+    control="$(secreg_mv_move b secreg-mvd "${extra}")"
+
+    incus config unset authorization.client.tls-restricted
+    incus config unset authorization.scriptlet
+    for i in a b c d; do
+        incus delete -f "secreg-mv${i}" 2>/dev/null || true
+        incus delete -f "secreg-mv${i}" --project secreg-mvt 2>/dev/null || true
+        incus config trust remove "$(cert_fingerprint "${TEST_DIR}/secreg-mv${i}.crt")" 2>/dev/null || true
+    done
+
+    rm -f "${TEST_DIR}"/secreg-mv?.crt "${TEST_DIR}"/secreg-mv?.key
+    incus storage volume delete "${poolName}" secreg-mvvol --project secreg-mvt
+    incus profile delete secreg-mvhid --project secreg-mvt
+    incus profile delete secreg-mvsame --project secreg-mvt
+    incus profile delete secreg-mvsame
+    incus project delete secreg-mvt
+
+    if [ "${control}" != "ok" ]; then
+        echo "FAIL: a client allowed to see the profile and volume couldn't move with them, test inconclusive" >&2
+        false
+        return
+    fi
+
+    if [ -n "${bad}" ]; then
+        echo "FAIL: a client attached something it can't see through an instance move:${bad}" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd: Only accept changes from the server's own pages in browsers"
+test_security_regression_fetch_site_none() {
+    # shellcheck disable=SC2039,3043
+    local view denied control
+
+    secreg_fs_req() {
+        # shellcheck disable=SC2039,3043
+        local site
+
+        site="${1}"
+        shift
+        curl -s --unix-socket "${INCUS_DIR}/unix.socket" -o /dev/null -w "%{http_code}" -H "Sec-Fetch-Site: ${site}" -H "Content-Type: text/plain" "$@"
+    }
+
+    # A browser request that didn't come from one of the server's pages.
+    view="$(secreg_fs_req none incus/1.0/projects)"
+    denied="$(secreg_fs_req none -X POST -d '{"name":"secreg-fsbad"}' incus/1.0/projects)"
+    control="$(secreg_fs_req same-origin -X POST -d '{"name":"secreg-fsok"}' incus/1.0/projects)"
+
+    incus project delete secreg-fsok 2>/dev/null || true
+
+    if [ "${view}" != "200" ] || [ "${control#20}" = "${control}" ]; then
+        echo "FAIL: regular browser requests were refused (${view}, ${control}), test inconclusive" >&2
+        incus project delete secreg-fsbad 2>/dev/null || true
+        false
+        return
+    fi
+
+    if [ "${denied}" != "403" ] || incus project delete secreg-fsbad 2>/dev/null; then
+        echo "FAIL: a browser request from outside of the server's pages made a change (${denied})" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd/forksyscall: Run sched_setscheduler from within the caller's PID namespace"
+# and "incusd/forksyscall: Don't block on the target of an intercepted setxattr"
+test_security_regression_intercept_helpers() {
+    # shellcheck disable=SC2039,3043
+    local work hostpid leaked rc
+
+    ensure_import_testimage
+
+    if [ "$(awk '/^Seccomp:/ {print $2}' "/proc/self/status")" -ne "0" ]; then
+        echo "==> SKIP: syscall interception (seccomp filtering is externally enabled)"
+        return
+    fi
+
+    work="$(mktemp -d -p "${TEST_DIR}" secreg-ich.XXXXXX)"
+    cat > "${work}/sys.c" << 'CEOF'
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/xattr.h>
+
+int main(int argc, char **argv)
+{
+    struct sched_param param = { .sched_priority = 1 };
+
+    if (argc != 3)
+        return 2;
+
+    if (strcmp(argv[1], "sched") == 0)
+        return sched_setscheduler(atoi(argv[2]), SCHED_FIFO, &param) ? 1 : 0;
+
+    if (strcmp(argv[1], "get") == 0) {
+        printf("%d\n", sched_getscheduler(atoi(argv[2])));
+        return 0;
+    }
+
+    if (strcmp(argv[1], "xattr") == 0)
+        return setxattr(argv[2], "trusted.overlay.opaque", "y", 1, 0) ? 1 : 0;
+
+    return 2;
+}
+CEOF
+    cc -static -o "${work}/secreg-sys" "${work}/sys.c"
+
+    incus init testimage secreg-ich
+    incus config set secreg-ich security.syscalls.intercept.sched_setscheduler=true security.syscalls.intercept.setxattr=true
+    incus start secreg-ich
+    incus file push "${work}/secreg-sys" secreg-ich/root/secreg-sys --mode 0755
+
+    # A process outside of the instance, addressed by its host PID.
+    sleep 600 &
+    hostpid=$!
+
+    incus exec secreg-ich -- /root/secreg-sys sched "${hostpid}" || true
+    if chrt -p "${hostpid}" | grep -q SCHED_FIFO; then
+        echo "FAIL: an instance changed the scheduling of a host process" >&2
+        kill -9 "${hostpid}" 2>/dev/null || true
+        incus delete -f secreg-ich
+        false
+        return
+    fi
+
+    kill -9 "${hostpid}" 2>/dev/null || true
+
+    # The same call on one of the instance's own processes.
+    if ! incus exec secreg-ich -- /root/secreg-sys sched 1 || [ "$(incus exec secreg-ich -- /root/secreg-sys get 1)" != "1" ]; then
+        echo "FAIL: intercepted sched_setscheduler didn't work within the instance, test inconclusive" >&2
+        incus delete -f secreg-ich
+        false
+        return
+    fi
+
+    # An intercepted setxattr on a directory, then on a FIFO nobody writes to.
+    incus exec secreg-ich -- mkdir /root/secreg-dir
+    if ! incus exec secreg-ich -- /root/secreg-sys xattr /root/secreg-dir; then
+        echo "FAIL: intercepted setxattr didn't work on a directory, test inconclusive" >&2
+        incus delete -f secreg-ich
+        false
+        return
+    fi
+
+    incus exec secreg-ich -- mkfifo /root/secreg-fifo
+    rc=0
+    timeout 60 incus exec secreg-ich -- /root/secreg-sys xattr /root/secreg-fifo || rc=$?
+
+    leaked="$(pgrep -f 'forksyscall setxattr' || true)"
+    if [ -n "${leaked}" ]; then
+        # shellcheck disable=SC2086
+        kill -9 ${leaked} 2>/dev/null || true
+    fi
+
+    incus delete -f secreg-ich
+
+    if [ "${rc}" = "124" ] || [ -n "${leaked}" ]; then
+        echo "FAIL: an intercepted setxattr on a FIFO left a helper behind (rc=${rc}, pids=${leaked})" >&2
+        false
+        return
+    fi
+}
+
+# Covers "incusd/forksyscall: Confine the intercepted mount.fuse like its caller"
+test_security_regression_mount_fuse_confinement() {
+    # shellcheck disable=SC2039,3043
+    local work execpid hostpid initpid label_helper label_init
+
+    ensure_import_testimage
+
+    if [ "$(awk '/^Seccomp:/ {print $2}' "/proc/self/status")" -ne "0" ]; then
+        echo "==> SKIP: syscall interception (seccomp filtering is externally enabled)"
+        return
+    fi
+
+    work="$(mktemp -d -p "${TEST_DIR}" secreg-fusens.XXXXXX)"
+
+    # GHSA-9m59-v4c5-g8vx: the instance's own mount.fuse was left in the
+    # daemon's network, IPC, UTS and cgroup namespaces, in its cgroup, with
+    # its resource limits and outside of the instance's AppArmor profile.
+    incus launch testimage secreg-fusens -c security.syscalls.intercept.mount=true -c security.syscalls.intercept.mount.fuse=ext4=secreg
+
+    cat > "${work}/report" << 'EOF'
+#!/bin/sh
+for ns in cgroup ipc mnt net pid user uts; do
+    echo "ns-${ns} $(readlink "/proc/self/ns/${ns}")"
+done
+
+echo "cgroup $(cat /proc/self/cgroup)"
+echo "label $(cat /proc/self/attr/current 2>/dev/null)"
+echo "nofile $(ulimit -n)"
+echo "oom $(cat /proc/self/oom_score_adj)"
+grep CapBnd /proc/self/status
+EOF
+    cat > "${work}/mount.fuse" << 'EOF'
+#!/bin/sh
+/secreg-report > /secreg-helper.tmp
+mv /secreg-helper.tmp /secreg-helper
+exec sleep 61717
+EOF
+    incus file push --mode 0755 "${work}/report" secreg-fusens/secreg-report
+    incus file push --mode 0755 "${work}/mount.fuse" secreg-fusens/sbin/mount.fuse
+
+    incus exec secreg-fusens -- sh -c 'ulimit -n 512; /secreg-report > /secreg-caller; mount -t ext4 none /mnt' < /dev/null > /dev/null 2>&1 &
+    execpid=$!
+
+    # Sanity: the instance's helper ran.
+    for _ in $(seq 30); do
+        incus exec secreg-fusens -- test -s /secreg-helper && break
+        sleep 1
+    done
+
+    incus exec secreg-fusens -- test -s /secreg-helper
+
+    # The AppArmor label only shows from outside of the instance.
+    hostpid="$(pgrep -f 'sleep 61717' | head -n1)"
+    initpid="$(incus query /1.0/instances/secreg-fusens/state | jq -r .pid)"
+    label_helper="$(cat "/proc/${hostpid}/attr/current" 2>/dev/null || true)"
+    label_init="$(cat "/proc/${initpid}/attr/current" 2>/dev/null || true)"
+    kill -9 "${hostpid}"
+    wait "${execpid}" || true
+
+    if [ "${label_helper}" != "${label_init}" ]; then
+        echo "FAIL: the instance's mount.fuse runs as \"${label_helper}\" rather than \"${label_init}\"" >&2
+        incus delete -f secreg-fusens
+        false
+        return
+    fi
+
+    if ! incus exec secreg-fusens -- cmp /secreg-caller /secreg-helper; then
+        echo "FAIL: the instance's mount.fuse isn't confined like its caller" >&2
+        incus exec secreg-fusens -- cat /secreg-caller /secreg-helper >&2
+        incus delete -f secreg-fusens
+        false
+        return
+    fi
+
+    incus delete -f secreg-fusens
+    rm -rf "${work}"
+}
+
+# Covers "incusd/project: Fix restricted.containers.interception=full"
+test_security_regression_restricted_interception_full() {
+    # shellcheck disable=SC2039,3043
+    local poolName
+
+    ensure_import_testimage
+    poolName=$(incus profile device get default root pool)
+
+    incus project create secreg-icf -c restricted=true -c features.images=false
+    incus init testimage secreg-icf1 --project secreg-icf --no-profiles -s "${poolName}" < /dev/null
+
+    # Nothing by default.
+    ! incus config set secreg-icf1 security.syscalls.intercept.mknod=true --project secreg-icf || false
+
+    # The usual set, without kernel file systems.
+    incus project set secreg-icf restricted.containers.interception=allow
+    incus config set secreg-icf1 security.syscalls.intercept.mknod=true --project secreg-icf
+    ! incus config set secreg-icf1 security.syscalls.intercept.mount.allowed=ext4 --project secreg-icf || false
+
+    # Everything.
+    incus project set secreg-icf restricted.containers.interception=full
+    incus config set secreg-icf1 security.syscalls.intercept.mount=true security.syscalls.intercept.mount.allowed=ext4 --project secreg-icf
+
+    incus delete secreg-icf1 --project secreg-icf
+    incus project delete secreg-icf
+}
+
+# Covers "incusd/storage: Validate custom volume snapshot names"
+test_security_regression_volume_snapshot_dotdot() {
+    # shellcheck disable=SC2039,3043
+    local poolName snapDir volDir
+
+    if [ "$(storage_backend "${INCUS_DIR}")" != "dir" ]; then
+        echo "==> SKIP: custom volume snapshot paths are only checked on dir"
+        return
+    fi
+
+    poolName=$(incus profile device get default root pool)
+    snapDir="${INCUS_DIR}/storage-pools/${poolName}/custom-snapshots"
+    volDir="${INCUS_DIR}/storage-pools/${poolName}/custom"
+
+    # GHSA-fvh3-qwvv-2wm6: a snapshot name of ".." pointed at the directory
+    # holding every custom volume snapshot of the pool.
+    incus storage volume create "${poolName}" secreg-vic
+    echo secret > "${volDir}/default_secreg-vic/secret"
+    incus storage volume snapshot create "${poolName}" secreg-vic snap0
+    incus storage volume create "${poolName}" secreg-atk
+
+    # Restoring it copied all of them into the volume.
+    ! incus query -X PUT -d '{\"restore\": \"..\"}' "/1.0/storage-pools/${poolName}/volumes/custom/secreg-atk" || false
+    if [ -n "$(ls -A "${volDir}/default_secreg-atk")" ]; then
+        echo "FAIL: restoring \"..\" copied other volumes' snapshots" >&2
+        false
+    fi
+
+    # Using it as the scheduled snapshot name replaced all of them.
+    incus storage volume set "${poolName}" secreg-atk snapshots.pattern=.. snapshots.schedule="* * * * *"
+    incus storage volume set "${poolName}" secreg-vic snapshots.pattern=auto snapshots.schedule="* * * * *"
+
+    # Wait for the scheduler to have gone through the volumes.
+    for _ in $(seq 150); do
+        [ -e "${snapDir}/default_secreg-vic/auto" ] && break
+        [ -e "${snapDir}/default_secreg-vic/snap0" ] || break
+        sleep 1
+    done
+
+    sleep 5
+
+    if [ ! -e "${snapDir}/default_secreg-vic/snap0/secret" ] || [ "$(incus query "/1.0/storage-pools/${poolName}/volumes/custom/secreg-atk/snapshots" | jq -r length)" != "0" ]; then
+        echo "FAIL: a scheduled snapshot named \"..\" was created" >&2
+        false
+    fi
+
+    # Sanity: the scheduler ran.
+    [ -e "${snapDir}/default_secreg-vic/auto" ]
+
+    incus storage volume delete "${poolName}" secreg-atk
+    incus storage volume delete "${poolName}" secreg-vic
+}
+
+# Covers "incusd/operations: Check the requestor on operations without resources"
+test_security_regression_operation_no_resources() {
+    # shellcheck disable=SC2039,3043
+    local port srvpid crt key base opA opB code failed
+
+    ensure_has_localhost_remote "${INCUS_ADDR}"
+
+    crt="${TEST_DIR}/secreg-opres.crt"
+    key="${TEST_DIR}/secreg-opres.key"
+    base="https://${INCUS_ADDR}"
+    failed=0
+
+    incus project create secreg-opres-a
+    incus project create secreg-opres-b
+    gen_cert_and_key "${key}" "${crt}" "secreg-opres.local"
+    incus config trust add-certificate "${crt}" --restricted --projects secreg-opres-b
+
+    # A server that accepts connections and never answers keeps the downloads running.
+    port="$(local_tcp_port)"
+    python3 -c 'import socket,sys,time
+s=socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(16)
+c=[]
+while True:
+    c.append(s.accept())' "${port}" &
+    srvpid=$!
+    sleep 1
+
+    # An image download has no resources.
+    opA="$(secreg_incus query -X POST --data "{\"source\":{\"type\":\"url\",\"url\":\"http://127.0.0.1:${port}/a\"}}" "/1.0/images?project=secreg-opres-a" | jq -r .id)"
+    opB="$(curl -k -s --cert "${crt}" --key "${key}" -X POST -d "{\"source\":{\"type\":\"url\",\"url\":\"http://127.0.0.1:${port}/b\"}}" "${base}/1.0/images?project=secreg-opres-b" | jq -r .metadata.id)"
+
+    # The other project's operation can't be viewed, waited on or cancelled.
+    code="$(curl -k -s -o /dev/null -w '%{http_code}' --cert "${crt}" --key "${key}" "${base}/1.0/operations/${opA}?project=secreg-opres-a")"
+    if [ "${code}" = "200" ]; then
+        echo "FAIL: an operation of another project could be viewed" >&2
+        failed=1
+    fi
+
+    code="$(curl -k -s -o /dev/null -w '%{http_code}' --cert "${crt}" --key "${key}" "${base}/1.0/operations/${opA}/wait?timeout=0")"
+    if [ "${code}" = "200" ]; then
+        echo "FAIL: an operation of another project could be waited on" >&2
+        failed=1
+    fi
+
+    code="$(curl -k -s -o /dev/null -w '%{http_code}' --cert "${crt}" --key "${key}" -X DELETE "${base}/1.0/operations/${opA}?project=secreg-opres-a")"
+    if [ "${code}" = "200" ] || [ "$(secreg_incus query "/1.0/operations/${opA}" | jq -r .status)" != "Running" ]; then
+        echo "FAIL: an operation of another project could be cancelled" >&2
+        failed=1
+    fi
+
+    # The requestor can still follow its own operation.
+    code="$(curl -k -s -o /dev/null -w '%{http_code}' --cert "${crt}" --key "${key}" "${base}/1.0/operations/${opB}?project=secreg-opres-b")"
+    if [ "${code}" != "200" ]; then
+        echo "FAIL: the requestor could not view its own operation (${code})" >&2
+        failed=1
+    fi
+
+    # Ending the server fails both downloads.
+    kill "${srvpid}" 2>/dev/null || true
+    wait "${srvpid}" 2>/dev/null || true
+    secreg_incus query "/1.0/operations/${opA}/wait?timeout=30" >/dev/null 2>&1 || true
+    secreg_incus query "/1.0/operations/${opB}/wait?timeout=30" >/dev/null 2>&1 || true
+
+    incus config trust remove "$(cert_fingerprint "${crt}")"
+    rm -f "${crt}" "${key}"
+    incus project delete secreg-opres-a
+    incus project delete secreg-opres-b
+
+    [ "${failed}" = "0" ]
+}
+
+# Covers "incusd: Check access to profiles and volumes attached through a backup import"
+test_security_regression_backup_import_attached() {
+    if ! command -v openfga > /dev/null 2>&1 || ! command -v fga > /dev/null 2>&1; then
+        echo "==> SKIP: Missing OpenFGA"
+        export TEST_UNMET_REQUIREMENT="Missing OpenFGA"
+        return
+    fi
+
+    ensure_import_testimage
+
+    # shellcheck disable=SC2039,3043
+    local pool tarball op status failed name
+
+    pool="$(incus profile device get default root pool)"
+    tarball="${TEST_DIR}/secreg-bia.tar.gz"
+    failed=0
+
+    incus storage volume create "${pool}" secreg-bia-v1
+    incus storage volume create "${pool}" secreg-bia-v2
+
+    incus init testimage secreg-bia-src
+    incus export secreg-bia-src "${tarball}" --instance-only
+    incus delete secreg-bia-src
+
+    # The user may create instances but has no access to the volumes.
+    secreg_openfga_setup
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:secreg-g05-fga can_create_instances project:default
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:secreg-g05-fga can_view profile:default/default
+
+    # secreg_bia_import NAME [DEVICES]: imports the backup as the user, prints the final status.
+    secreg_bia_import() {
+        op="$(secreg_fga_curl -X POST -H 'Content-Type: application/octet-stream' -H "X-Incus-name: ${1}" -H "X-Incus-devices: ${2:-}" \
+            --data-binary "@${tarball}" "https://${INCUS_ADDR}/1.0/instances" | jq -r .metadata.id)"
+        secreg_incus query "/1.0/operations/${op}/wait?timeout=120" | jq -r .status
+    }
+
+    # A plain import works.
+    status="$(secreg_bia_import secreg-bia-ok)"
+    if [ "${status}" != "Success" ]; then
+        echo "FAIL: the user could not import a backup (${status})" >&2
+        failed=1
+    fi
+
+    # A volume the user has no access to can't be attached through the import.
+    status="$(secreg_bia_import secreg-bia-att "d,type=disk d,pool=${pool} d,source=secreg-bia-v1 d,path=/mnt/d")"
+    if [ "${status}" = "Success" ] || incus info secreg-bia-att >/dev/null 2>&1; then
+        echo "FAIL: a volume was attached through a backup import without access to it" >&2
+        failed=1
+    fi
+
+    # The same goes for a dependent disk, which would have the volume deleted with the instance.
+    status="$(secreg_bia_import secreg-bia-dep "d,type=disk d,pool=${pool} d,source=secreg-bia-v2 d,path=/mnt/d d,dependent=true")"
+    if [ "${status}" = "Success" ]; then
+        echo "FAIL: a volume was attached as a dependent disk through a backup import without access to it" >&2
+        failed=1
+    fi
+
+    for name in secreg-bia-ok secreg-bia-att secreg-bia-dep; do
+        incus delete -f "${name}" 2>/dev/null || true
+    done
+
+    if ! incus storage volume show "${pool}" secreg-bia-v2 >/dev/null 2>&1; then
+        echo "FAIL: a volume was deleted through a backup import without access to it" >&2
+        failed=1
+    fi
+
+    secreg_openfga_teardown
+
+    incus storage volume delete "${pool}" secreg-bia-v1 2>/dev/null || true
+    incus storage volume delete "${pool}" secreg-bia-v2 2>/dev/null || true
+    rm -f "${tarball}"
+
+    [ "${failed}" = "0" ]
+}
+
+test_security_regression_nic_vlan_restricted() {
+    # shellcheck disable=SC2039,3043
+    local brName poolName mac
+
+    ensure_import_testimage
+
+    brName="secregnv$$"
+    poolName="$(incus profile device get default root pool)"
+
+    # GHSA pending: the address conflict check skips NICs on another VLAN and
+    # compared the raw vlan option. A restricted project could set the default
+    # VLAN explicitly, or join it as a tagged VLAN, and reuse the addresses of
+    # a running instance from another project on the same bridge.
+    incus network create "${brName}" ipv4.address=10.239.52.1/24 ipv4.nat=false ipv6.address=none
+    incus init testimage secreg-nv-victim
+    incus config device add secreg-nv-victim nv0 nic network="${brName}" name=nv0
+    incus start secreg-nv-victim
+    mac="$(incus config get secreg-nv-victim volatile.nv0.hwaddr)"
+
+    incus project create secreg-nv -c restricted=true -c features.images=false
+    incus profile device add default root disk pool="${poolName}" path=/ --project secreg-nv
+    incus init --empty secreg-nv1 --project secreg-nv
+
+    # The addresses of the running instance can't be reused.
+    secreg_expect_fail "already defined on another NIC" incus config device add secreg-nv1 eth0 nic network="${brName}" hwaddr="${mac}" --project secreg-nv
+
+    # A restricted project can't pick its VLANs.
+    secreg_expect_fail "on network devices is forbidden" incus config device add secreg-nv1 eth0 nic network="${brName}" hwaddr="${mac}" vlan=1 --project secreg-nv
+    secreg_expect_fail "on network devices is forbidden" incus config device add secreg-nv1 eth0 nic network="${brName}" hwaddr="${mac}" vlan=none vlan.tagged=1 --project secreg-nv
+    secreg_expect_fail "on network devices is forbidden" incus init --empty secreg-nv2 --project secreg-nv --network "${brName}" -d eth0,vlan=1
+
+    # Unless it is allowed all network devices.
+    incus project set secreg-nv restricted.devices.nic=allow
+    incus config device add secreg-nv1 eth0 nic network="${brName}" vlan=5 --project secreg-nv
+    incus config device remove secreg-nv1 eth0 --project secreg-nv
+    incus project unset secreg-nv restricted.devices.nic
+
+    # NICs without VLANs keep working.
+    incus config device add secreg-nv1 eth0 nic network="${brName}" --project secreg-nv
+
+    incus delete secreg-nv1 --project secreg-nv
+    incus project delete secreg-nv
+    incus delete -f secreg-nv-victim
+    incus network delete "${brName}"
+}

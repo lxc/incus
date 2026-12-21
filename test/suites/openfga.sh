@@ -80,6 +80,7 @@ test_openfga() {
     user_is_project_operator
     user_can_view_inherited_storage_volume
     user_cannot_read_bucket_keys
+    user_cannot_export_viewed_instance
 
     # Shared networks need OVN for features.networks projects.
     if command -v ovn-nbctl > /dev/null 2>&1 && ovn-nbctl --timeout=10 show > /dev/null 2>&1; then
@@ -340,6 +341,42 @@ user_cannot_read_bucket_keys() {
     deconfigure_loop_device "${loop_file_1}" "${loop_device_1}"
 }
 
+# A client that can view an instance but not access its content must not get that
+# content by publishing or copying it. Needs a fine-grained authorizer, so it lives
+# here rather than in the TLS-only security_regression suite.
+user_cannot_export_viewed_instance() {
+    publish_req='{\"source\": {\"type\": \"instance\", \"name\": \"export-foo\"}}'
+    copy_req='{\"name\": \"export-bar\", \"source\": {\"type\": \"copy\", \"source\": \"export-foo\"}}'
+
+    incus init testimage export-foo
+
+    # Make user1 a project viewer who may still create images and instances.
+    fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 operator project:default
+    for relation in viewer can_create_images can_create_instances; do
+        fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 "${relation}" project:default
+    done
+
+    # The viewer can see the instance...
+    incus config show oidc-openfga:export-foo > /dev/null
+
+    # ...but can_view is not enough to publish or copy it.
+    ! incus query -X POST -d "${publish_req}" oidc-openfga:/1.0/images || false
+    ! incus query -X POST -d "${copy_req}" oidc-openfga:/1.0/instances || false
+
+    # Sanity: an operator (can_manage_backups) gets the same requests through, proving
+    # the above is the entitlement being withheld and not an unrelated failure.
+    for relation in viewer can_create_images can_create_instances; do
+        fga tuple delete --store-id "${OPENFGA_STORE_ID}" user:user1 "${relation}" project:default
+    done
+    fga tuple write --store-id "${OPENFGA_STORE_ID}" user:user1 operator project:default
+    fingerprint="$(incus query --wait -X POST -d "${publish_req}" oidc-openfga:/1.0/images | jq -r '.metadata.fingerprint')"
+    incus query --wait -X POST -d "${copy_req}" oidc-openfga:/1.0/instances > /dev/null
+
+    incus image delete "${fingerprint}"
+    incus delete export-bar
+    incus delete export-foo
+}
+
 user_can_view_shared_network() {
     project_name="openfga-shared-network"
     network_name="openfga-net"
@@ -359,6 +396,14 @@ user_can_view_shared_network() {
     incus network show "oidc-openfga:${network_name}" --project "${project_name}"
     ! incus network set "oidc-openfga:${network_name}" --project "${project_name}" user.foo=bar || false
     ! incus network delete "oidc-openfga:${network_name}" --project "${project_name}" || false
+
+    # The share only applies when going through the project that the network is shared with.
+    [ "$(fga query check --store-id "${OPENFGA_STORE_ID}" user:user1 can_view "network:default/${network_name}" | jq -r '.allowed')" = "false" ]
+    ! incus network list oidc-openfga: -f csv | grep -qF "${network_name}" || false
+    ! incus network list oidc-openfga: --all-projects -f csv | grep -qF "${network_name}" || false
+    ! incus network show "oidc-openfga:${network_name}" || false
+    ! incus network list-leases "oidc-openfga:${network_name}" || false
+    ! incus network list-allocations oidc-openfga: -f csv | grep -qF "${network_name}" || false
 
     # Removing the share also removes visibility.
     incus project unset "${project_name}" restricted.networks.access

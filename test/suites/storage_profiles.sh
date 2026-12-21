@@ -108,6 +108,13 @@ test_storage_profiles() {
         incus launch testimage cOnDefault
         ! incus profile assign cOnDefault default testDup testNoDup || false
 
+        # Check that we cannot add a root disk device on another pool to a profile
+        # that overrides the one the container relies on.
+        incus profile create testEmpty
+        incus profile assign cOnDefault default testEmpty
+        ! incus profile device add testEmpty root disk path="/" pool="incustest-$(basename "${INCUS_DIR}")-pool2" || false
+        incus profile show testEmpty | grep -F "devices: {}"
+
         # Verify that we can create a container with two profiles that specify the
         # same root disk device.
         incus launch testimage cNonConflictingProfiles -p test -p testDup
