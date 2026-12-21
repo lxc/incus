@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-19 19:24-0500\n"
+"POT-Creation-Date: 2026-12-23 10:19-0500\n"
 "PO-Revision-Date: 2026-12-17 20:50+0000\n"
 "Last-Translator: Benjamin Somers <bensmrs@users.noreply.hosted.weblate.org>\n"
 "Language-Team: French <https://hosted.weblate.org/projects/incus/cli/fr/>\n"
@@ -774,6 +774,16 @@ msgstr "- Partition %d"
 msgid "- Port %d (%s)"
 msgstr "- Port %d (%s)"
 
+#: cmd/incus/remote.go:598
+#, fuzzy
+msgid "--agent can only be used with TLS authentication"
+msgstr "--target ne peut être utilisé que sur un cluster"
+
+#: cmd/incus/remote.go:594
+#, fuzzy
+msgid "--agent can't be used with a TLS client keypair"
+msgstr "--target ne peut pas être utilisé avec des instances"
+
 #: cmd/incus/warning.go:270
 msgid "--all cannot be used together with other arguments"
 msgstr "--all ne peut pas être utilisé avec d’autres arguments"
@@ -889,11 +899,11 @@ msgstr "--target ne peut pas être utilisé avec des instances"
 msgid "--timestamp cannot be used with --format=%s"
 msgstr "--timestamp ne peut pas être utilisé avec --format=%s"
 
-#: cmd/incus/remote.go:551 cmd/incus/remote.go:901
+#: cmd/incus/remote.go:569 cmd/incus/remote.go:940
 msgid "--tls-cert and --tls-key must be used together"
 msgstr "--tls-cert et --tls-key doivent être utilisés simultanément"
 
-#: cmd/incus/remote.go:547
+#: cmd/incus/remote.go:565
 msgid "--tls-p12 can't be used with --tls-cert or --tls-key"
 msgstr "--tls-p12 ne peut pas être utilisé avec --tls-cert ou --tls-key"
 
@@ -909,7 +919,14 @@ msgstr ""
 "Un certificat PK est déjà enrôlé ; veuillez le retirer avant d’en enrôler un "
 "autre"
 
-#: cmd/incus/remote.go:913
+#: cmd/incus/remote.go:1130
+#, c-format
+msgid ""
+"A certificate already exists for an SSH agent key, remove %s to use another "
+"key"
+msgstr ""
+
+#: cmd/incus/remote.go:952
 msgid "A client certificate is already present"
 msgstr "Un certificat client est déjà présent"
 
@@ -961,11 +978,11 @@ msgstr "ARCHITECTURE"
 msgid "ATTRIBUTES"
 msgstr "ATTRIBUTS"
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:1333
 msgid "AUTH TYPE"
 msgstr "TYPE D’AUTH"
 
-#: cmd/incus/remote.go:155
+#: cmd/incus/remote.go:156
 msgid "Accept certificate"
 msgstr "Accepter le certificat"
 
@@ -1040,11 +1057,11 @@ msgstr "Ajoutez des membres à un groupe"
 msgid "Add new aliases"
 msgstr "Ajouter de nouveaux alias"
 
-#: cmd/incus/remote.go:138
+#: cmd/incus/remote.go:139
 msgid "Add new remote servers"
 msgstr "Ajouter de nouveaux serveurs distants"
 
-#: cmd/incus/remote.go:139
+#: cmd/incus/remote.go:140
 #, fuzzy
 msgid ""
 "Add new remote servers\n"
@@ -1171,7 +1188,7 @@ msgstr "Addresse : %v"
 msgid "Addresses"
 msgstr "Adresses"
 
-#: cmd/incus/remote.go:439
+#: cmd/incus/remote.go:457
 msgid "Addresses cannot be empty"
 msgstr "Les adresses ne peuvent pas être laissées vides"
 
@@ -1237,7 +1254,7 @@ msgstr "Tous les profils ont été retirés de %s"
 msgid "All projects"
 msgstr "Tous les projets"
 
-#: cmd/incus/remote.go:335
+#: cmd/incus/remote.go:353
 msgid "All server addresses are unavailable"
 msgstr "Toutes les adresses serveurs sont indisponibles"
 
@@ -1358,11 +1375,15 @@ msgstr ""
 msgid "Attributes"
 msgstr "Attributs"
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:167
+msgid "Authenticate with a key held by the SSH agent"
+msgstr ""
+
+#: cmd/incus/remote.go:1333
 msgid "Authentication type"
 msgstr "Type d’authentification"
 
-#: cmd/incus/remote.go:785
+#: cmd/incus/remote.go:816
 #, c-format
 msgid "Authentication type '%s' not supported by server"
 msgstr "Le type d'authentification '%s' n'est pas supporté par le serveur"
@@ -1390,7 +1411,7 @@ msgstr "Mode automatique (non-interactif)"
 msgid "Available Commands"
 msgstr "Commandes disponibles"
 
-#: cmd/incus/remote.go:195
+#: cmd/incus/remote.go:197
 msgid "Available projects:"
 msgstr "Projets disponibles :"
 
@@ -1470,7 +1491,7 @@ msgstr "Empreinte de l’image (longue)"
 msgid "Base image fingerprint (short)"
 msgstr "Empreinte de l’image (courte)"
 
-#: cmd/incus/remote.go:162
+#: cmd/incus/remote.go:163
 msgid "Binary helper for retrieving credentials"
 msgstr "Outil à utiliser pour récupérer les identifiants"
 
@@ -1606,7 +1627,7 @@ msgstr "Impossible de lire depuis le fichier d'environnement : %w"
 msgid "Can't read from stdin: %w"
 msgstr "Impossible de lire depuis stdin : %w"
 
-#: cmd/incus/remote.go:1577
+#: cmd/incus/remote.go:1645
 msgid "Can't remove the default remote"
 msgstr "Impossible de supprimer le serveur distant par défaut"
 
@@ -1677,7 +1698,7 @@ msgstr "impossible de copier vers le même nom de conteneur"
 msgid "Cannot copy within the same volume %s"
 msgstr "Copie du volume de stockage : %s"
 
-#: cmd/incus/remote.go:618
+#: cmd/incus/remote.go:652
 msgid "Cannot mix HTTPS and Unix URLs"
 msgstr "Impossible de mélanger des URL HTTPS et UNIX"
 
@@ -1742,7 +1763,7 @@ msgstr "Jeton d’ajout de certificat pour « %s » supprimé"
 msgid "Certificate description"
 msgstr "Description du certificat"
 
-#: cmd/incus/remote.go:394
+#: cmd/incus/remote.go:412
 #, c-format
 msgid ""
 "Certificate fingerprint mismatch between certificate token and server %q"
@@ -1757,7 +1778,7 @@ msgstr ""
 "Incompatibilité d'empreinte de certificat entre le jeton et le membre du "
 "cluster %q"
 
-#: cmd/incus/remote.go:696
+#: cmd/incus/remote.go:727
 #, c-format
 msgid "Certificate fingerprint: %s"
 msgstr "Empreinte du certificat : %s"
@@ -1785,7 +1806,7 @@ msgstr "Choisir %s :"
 msgid "Client %s certificate add token:"
 msgstr "Jeton d'ajout du certificat pour le client %s  :"
 
-#: cmd/incus/remote.go:842
+#: cmd/incus/remote.go:881
 msgid "Client certificate now trusted by server:"
 msgstr "Certificat client approuvé par le serveur :"
 
@@ -2186,7 +2207,7 @@ msgstr ""
 "Impossible d'écrire un nouveau certificat pour le serveur distant '%s' suite "
 "à l'erreur : %v"
 
-#: cmd/incus/remote.go:718
+#: cmd/incus/remote.go:749
 #, c-format
 msgid "Could not write server cert file %q: %w"
 msgstr "Impossible d'écrire le fichier de certificat serveur %q : %w"
@@ -3075,7 +3096,7 @@ msgstr ""
 "définir une valeur\n"
 "  pour l'adresse si elle n'est pas encore paramétrée."
 
-#: cmd/incus/remote.go:882
+#: cmd/incus/remote.go:921
 msgid "Encrypt the private key with a password"
 msgstr "Chiffrer la clef privée avec un mot de passe"
 
@@ -3643,7 +3664,7 @@ msgstr "Échec du démarrage de sshfs : %w"
 msgid "Failed to accept incoming connection: %w"
 msgstr "Échec de l'acceptation de la connexion entrante : %w"
 
-#: cmd/incus/remote.go:345
+#: cmd/incus/remote.go:363
 msgid "Failed to add remote"
 msgstr "Échec de l'ajout d'un serveur distant"
 
@@ -3704,7 +3725,7 @@ msgstr "Échec de la création de la sauvegarde : %v"
 msgid "Failed to create bitmap: %w"
 msgstr "Impossible de créer la bitmap : %w"
 
-#: cmd/incus/remote.go:416
+#: cmd/incus/remote.go:434
 #, c-format
 msgid "Failed to create certificate: %w"
 msgstr "Échec de la création du certificat : %w"
@@ -3764,7 +3785,7 @@ msgid "Failed to fetch storage volume backup file: %w"
 msgstr ""
 "Échec de la récupération du fichier de sauvegarde du volume de stockage : %w"
 
-#: cmd/incus/remote.go:428
+#: cmd/incus/remote.go:446
 #, c-format
 msgid "Failed to find project: %w"
 msgstr "Échec de la recherche du projet : %w"
@@ -3773,6 +3794,11 @@ msgstr "Échec de la recherche du projet : %w"
 #, c-format
 msgid "Failed to get bitmap: %w"
 msgstr "Impossible de récupérer la bitmap : %w"
+
+#: cmd/incus/remote.go:1136 cmd/incus/remote.go:1154
+#, fuzzy, c-format
+msgid "Failed to get certificate: %w"
+msgstr "Échec de la création du certificat : %w"
 
 #: cmd/incus/low_level.go:599 cmd/incus/low_level.go:624
 #, c-format
@@ -3976,7 +4002,7 @@ msgstr "Échec de la mise à jour de l'état du membre du cluster : %w"
 msgid "Failed to walk path for %s: %s"
 msgstr "Échec du parcours des fichiers du répertoire %s : %s"
 
-#: cmd/incus/remote.go:402
+#: cmd/incus/remote.go:420
 #, c-format
 msgid "Failed to write server cert file %q: %w"
 msgstr "Échec de l'écriture du fichier de certificat serveur %q : %w"
@@ -4017,6 +4043,10 @@ msgstr "Empreinte (longue)"
 #: cmd/incus/image_alias.go:184 cmd/incus/low_level.go:1521
 msgid "Fingerprint (short)"
 msgstr "Empreinte (courte)"
+
+#: cmd/incus/remote.go:1092
+msgid "Fingerprint or comment of the SSH agent key to use"
+msgstr ""
 
 #: cmd/incus/image.go:985
 #, c-format
@@ -4189,7 +4219,7 @@ msgstr "Format (json|pretty|yaml)"
 msgid "Format (man|md|rest|yaml)"
 msgstr "Format (man|md|rest|yaml)"
 
-#: cmd/incus/remote.go:1049
+#: cmd/incus/remote.go:1090
 msgid "Format (pem|pfx)"
 msgstr "Format (pem|pfx)"
 
@@ -4272,7 +4302,7 @@ msgstr "GID"
 msgid "GID: %d"
 msgstr "Identifiant : %d"
 
-#: cmd/incus/remote.go:1268
+#: cmd/incus/remote.go:1336
 msgid "GLOBAL"
 msgstr "GLOBAL"
 
@@ -4296,11 +4326,11 @@ msgstr "GUID"
 msgid "GUID NAME"
 msgstr "NOM DU GUID"
 
-#: cmd/incus/remote.go:1155
+#: cmd/incus/remote.go:1223
 msgid "Generate a client token derived from the client certificate"
 msgstr "Générer un jeton client dérivé du certificat client"
 
-#: cmd/incus/remote.go:1156
+#: cmd/incus/remote.go:1224
 msgid ""
 "Generate a client trust token derived from the existing client certificate "
 "and private key.\n"
@@ -4353,12 +4383,12 @@ msgstr ""
 msgid "Generate manpages for all commands"
 msgstr "Générer les pages de manuel pour toutes les commandes"
 
-#: cmd/incus/remote.go:874
+#: cmd/incus/remote.go:913
 msgid "Generate the client certificate"
 msgstr "Générer le certificat client"
 
-#: cmd/incus/remote.go:314 cmd/incus/remote.go:625 cmd/incus/remote.go:931
-#: cmd/incus/remote.go:1075 cmd/incus/remote.go:1181
+#: cmd/incus/remote.go:328 cmd/incus/remote.go:970 cmd/incus/remote.go:1142
+#: cmd/incus/remote.go:1249
 msgid "Generating a client certificate. This may take a minute..."
 msgstr "Génération d'un certificat client. Ceci peut prendre une minute…"
 
@@ -4673,7 +4703,7 @@ msgstr "Adresses IP"
 msgid "IP addresses:"
 msgstr "Adresses IP :"
 
-#: cmd/incus/remote.go:133 cmd/incus/remote.go:1647
+#: cmd/incus/remote.go:134 cmd/incus/remote.go:1715
 msgid "IP/FQDN/URL"
 msgstr "IP/FQDN/URL"
 
@@ -4990,7 +5020,7 @@ msgstr "GUID invalide : %s"
 msgid "Invalid IP address or DNS name"
 msgstr "Adresse IP ou nom DNS invalide"
 
-#: cmd/incus/remote.go:276
+#: cmd/incus/remote.go:278
 #, c-format
 msgid "Invalid TLS client keypair: %w"
 msgstr "Paire de clés client TLS non valide : %w"
@@ -5001,7 +5031,7 @@ msgstr "Paire de clés client TLS non valide : %w"
 msgid "Invalid URL %q: %w"
 msgstr "URL invalide %q : %w"
 
-#: cmd/incus/remote.go:461
+#: cmd/incus/remote.go:479
 #, c-format
 msgid "Invalid URL scheme \"%s\" in \"%s\""
 msgstr "Schéma d'URL invalide \"%s\" in \"%s\""
@@ -5031,7 +5061,7 @@ msgstr "Valeur booléenne invalide : %s"
 msgid "Invalid certificate"
 msgstr "Certificat invalide"
 
-#: cmd/incus/remote.go:1065
+#: cmd/incus/remote.go:1108
 #, c-format
 msgid "Invalid certificate format %q"
 msgstr "Format de certificat invalide %q"
@@ -5120,7 +5150,7 @@ msgstr "Type de pair invalide"
 msgid "Invalid port %q"
 msgstr "Port invalide : %q"
 
-#: cmd/incus/remote.go:597
+#: cmd/incus/remote.go:631
 #, c-format
 msgid "Invalid protocol: %s"
 msgstr "Protocole invalide : %s"
@@ -5182,7 +5212,7 @@ msgstr "Rejoindre un cluster existant nécessite d'être root"
 msgid "Keep the image up to date after initial copy"
 msgstr "Garder l'image à jour après la copie initiale"
 
-#: cmd/incus/remote.go:1753 cmd/incus/remote.go:1757
+#: cmd/incus/remote.go:1821 cmd/incus/remote.go:1825
 msgid "Keepalive timeouts must be positive integers"
 msgstr "Le délai de maintien de connexion doit être un entier positif"
 
@@ -5653,11 +5683,11 @@ msgid ""
 "volumes"
 msgstr ""
 
-#: cmd/incus/remote.go:1240
+#: cmd/incus/remote.go:1308
 msgid "List the available remotes"
 msgstr "Lister les serveurs distants disponibles"
 
-#: cmd/incus/remote.go:1241
+#: cmd/incus/remote.go:1309
 #, fuzzy
 msgid ""
 "List the available remotes\n"
@@ -5851,7 +5881,7 @@ msgstr "MTU"
 msgid "MTU: %d"
 msgstr "MTU : %d"
 
-#: cmd/incus/remote.go:161
+#: cmd/incus/remote.go:162
 msgid "Maintain remote connection for faster commands"
 msgstr ""
 "Maintenir la connexion à distance pour une exécution plus rapide des "
@@ -6098,7 +6128,7 @@ msgstr "Gérer les clients de confiance"
 msgid "Manage warnings"
 msgstr "Gérer les avertissements"
 
-#: cmd/incus/remote.go:875
+#: cmd/incus/remote.go:914
 msgid ""
 "Manually trigger the generation of a client certificate\n"
 "\n"
@@ -6372,7 +6402,7 @@ msgstr "L’import de répertoire doit se faire en tant que root"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1262 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1330 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
@@ -6484,7 +6514,7 @@ msgstr "Version NVRM : %v"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1262 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1330 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1496
 #: cmd/incus/storage_volume.go:1546 cmd/incus/storage_volume.go:1590
@@ -6528,7 +6558,7 @@ msgstr "Nom du bridge ou de l’interface hôte existant :"
 msgid "Name of the new storage pool"
 msgstr "Nom du nouveau pool de stockage"
 
-#: cmd/incus/remote.go:200
+#: cmd/incus/remote.go:202
 msgid "Name of the project to use for this remote:"
 msgstr "Nom du projet à utiliser pour ce serveur distant :"
 
@@ -6907,7 +6937,7 @@ msgstr ""
 msgid "Only \"custom\" volumes can be rebuilt"
 msgstr "Seuls les volumes auxiliaires peuvent être reconstruits"
 
-#: cmd/incus/remote.go:583
+#: cmd/incus/remote.go:617
 #, fuzzy
 msgid "Only https URLs are supported for oci and simplestreams"
 msgstr "Seules les URLs https sont supportées par simplestreams"
@@ -6999,6 +7029,10 @@ msgstr "PAIR"
 msgid "PERSISTENT"
 msgstr "PERSISTANT"
 
+#: cmd/incus/remote.go:1120
+msgid "PFX export isn't possible for SSH agent keys"
+msgstr ""
+
 #: cmd/incus/list.go:108
 msgid "PID"
 msgstr "PID"
@@ -7032,11 +7066,11 @@ msgstr "PROJET"
 msgid "PROJECTS"
 msgstr "PROJETS"
 
-#: cmd/incus/remote.go:1264
+#: cmd/incus/remote.go:1332
 msgid "PROTOCOL"
 msgstr "PROTOCOLE"
 
-#: cmd/incus/image.go:1079 cmd/incus/remote.go:1266
+#: cmd/incus/image.go:1079 cmd/incus/remote.go:1334
 msgid "PUBLIC"
 msgstr "PUBLIC"
 
@@ -7052,8 +7086,8 @@ msgstr "Paquets émis"
 msgid "Partitions:"
 msgstr "Partitions :"
 
-#: cmd/incus/main.go:585 cmd/incus/remote.go:233 cmd/incus/remote.go:923
-#: cmd/incus/remote.go:1114
+#: cmd/incus/main.go:585 cmd/incus/remote.go:235 cmd/incus/remote.go:962
+#: cmd/incus/remote.go:1182
 #, c-format
 msgid "Password for %s: "
 msgstr "Mot de passe pour %s : "
@@ -7077,12 +7111,12 @@ msgstr "Chemin vers un dossier de configuration serveur alternatif"
 msgid "Path to the existing block device:"
 msgstr "Chemin vers le périphérique bloc existant :"
 
-#: cmd/incus/remote.go:883
+#: cmd/incus/remote.go:922
 #, fuzzy
 msgid "Path to the generated TLS client certificate"
 msgstr "Générer le certificat client"
 
-#: cmd/incus/remote.go:884
+#: cmd/incus/remote.go:923
 msgid "Path to the generated TLS client key"
 msgstr "Chemin vers la clef TLS client générée"
 
@@ -7106,7 +7140,7 @@ msgstr "Effectuer une copie incrémentielle"
 msgid "Please create those missing entries and then hit ENTER:"
 msgstr "Veuillez créer les entrées suivantes puis presser Entrée :"
 
-#: cmd/incus/remote.go:336
+#: cmd/incus/remote.go:354
 #, fuzzy
 msgid ""
 "Please provide alternate server addresses separated with commas (empty to "
@@ -7119,7 +7153,7 @@ msgstr ""
 msgid "Please provide join token:"
 msgstr "Veuillez fournir le jeton d’association :"
 
-#: cmd/incus/remote.go:708
+#: cmd/incus/remote.go:739
 msgid "Please type 'y', 'n' or the fingerprint:"
 msgstr "Veuillez entrer 'o', 'n' ou l'empreinte :"
 
@@ -7217,7 +7251,7 @@ msgstr "Affichage stylisé (raccourci pour --format=pretty)"
 msgid "Print help"
 msgstr "Afficher l’aide"
 
-#: cmd/incus/remote.go:1046
+#: cmd/incus/remote.go:1087
 msgid "Print or retrieve the client certificate used by this Incus client"
 msgstr "Afficher ou récupérer le certificat client utilisé par ce client Incus"
 
@@ -7357,7 +7391,7 @@ msgstr "Description du projet"
 msgid "Project of the network"
 msgstr "Projet du réseau"
 
-#: cmd/incus/remote.go:160
+#: cmd/incus/remote.go:161
 msgid "Project to use for the remote"
 msgstr "Projet à utiliser pour le serveur distant"
 
@@ -7373,7 +7407,7 @@ msgstr "Propriétés :"
 msgid "Property not found"
 msgstr "Propriété non trouvée"
 
-#: cmd/incus/remote.go:1264
+#: cmd/incus/remote.go:1332
 msgid "Protocol"
 msgstr "Protocole"
 
@@ -7391,7 +7425,7 @@ msgstr "Le chemin du certificat fourni n’existe pas : %s"
 msgid "Proxy timeout (exits when no connections)"
 msgstr "Délai d’expiration du proxy (arrêt si aucune connexion)"
 
-#: cmd/incus/remote.go:159
+#: cmd/incus/remote.go:160
 msgid "Public image server"
 msgstr "Serveur d'images public"
 
@@ -7558,23 +7592,23 @@ msgstr "Rafraîchissement de l’instance « %s »"
 msgid "Refreshing the image: %s"
 msgstr "Rafraîchissement de l'image : %s"
 
-#: cmd/incus/remote.go:537 cmd/incus/remote.go:1470
+#: cmd/incus/remote.go:555 cmd/incus/remote.go:1538
 #, c-format
 msgid "Remote %s already exists"
 msgstr "Le serveur distant %s existe déjà"
 
-#: cmd/incus/remote.go:1461 cmd/incus/remote.go:1565 cmd/incus/remote.go:1633
-#: cmd/incus/remote.go:1682 cmd/incus/remote.go:1763
+#: cmd/incus/remote.go:1529 cmd/incus/remote.go:1633 cmd/incus/remote.go:1701
+#: cmd/incus/remote.go:1750 cmd/incus/remote.go:1831
 #, c-format
 msgid "Remote %s doesn't exist"
 msgstr "Le serveur distant %s n'existe pas"
 
-#: cmd/incus/remote.go:1573
+#: cmd/incus/remote.go:1641
 #, c-format
 msgid "Remote %s is global and cannot be removed"
 msgstr "Le serveur distant « %s » est global et ne peut donc pas être supprimé"
 
-#: cmd/incus/remote.go:1465 cmd/incus/remote.go:1569 cmd/incus/remote.go:1686
+#: cmd/incus/remote.go:1533 cmd/incus/remote.go:1637 cmd/incus/remote.go:1754
 #, c-format
 msgid "Remote %s is static and cannot be modified"
 msgstr "Le serveur distant %s est statique et ne peut pas être modifié"
@@ -7583,31 +7617,31 @@ msgstr "Le serveur distant %s est statique et ne peut pas être modifié"
 msgid "Remote name"
 msgstr "Nom du serveur distant"
 
-#: cmd/incus/remote.go:526
+#: cmd/incus/remote.go:544
 msgid "Remote names may not contain colons"
 msgstr "Le nom d’un serveur distant ne peut pas contenir de deux-points"
 
-#: cmd/incus/remote.go:523
+#: cmd/incus/remote.go:541
 #, fuzzy
 msgid "Remote names may not contain colons; please provide an explicit one"
 msgstr "Le nom d’un serveur distant ne peut pas contenir de deux-points"
 
-#: cmd/incus/remote.go:156
+#: cmd/incus/remote.go:157
 #, fuzzy
 msgid "Remote trust token"
 msgstr "Ajouter de nouveaux clients de confiance"
 
-#: cmd/incus/remote.go:163
+#: cmd/incus/remote.go:164
 #, fuzzy
 msgid "Remote-specific TLS client certificate (PEM)"
 msgstr "Générer le certificat client"
 
-#: cmd/incus/remote.go:164
+#: cmd/incus/remote.go:165
 #, fuzzy
 msgid "Remote-specific TLS client key (PEM or encrypted OpenSSH)"
 msgstr "Clef TLS du client spécifique au serveur distant (PEM)"
 
-#: cmd/incus/remote.go:165
+#: cmd/incus/remote.go:166
 msgid "Remote-specific TLS client keypair (PKCS#12)"
 msgstr "Paire TLS du client spécifique au serveur distant (PKCS#12)"
 
@@ -7703,7 +7737,7 @@ msgstr "Enlever des ports d’un équilibreur de charge"
 msgid "Remove profiles from instances"
 msgstr "Enlever des profils d’une instance"
 
-#: cmd/incus/remote.go:1537 cmd/incus/remote.go:1538
+#: cmd/incus/remote.go:1605 cmd/incus/remote.go:1606
 msgid "Remove remotes"
 msgstr "Enlever un serveur distant"
 
@@ -7773,7 +7807,7 @@ msgstr "Renommer un profil"
 msgid "Rename projects"
 msgstr "Renommer un projet"
 
-#: cmd/incus/remote.go:1426 cmd/incus/remote.go:1427
+#: cmd/incus/remote.go:1494 cmd/incus/remote.go:1495
 msgid "Rename remotes"
 msgstr "Renommer un serveur distant"
 
@@ -7988,7 +8022,7 @@ msgstr "ÉTAT"
 msgid "STATEFUL"
 msgstr "AVEC ÉTAT"
 
-#: cmd/incus/remote.go:1267
+#: cmd/incus/remote.go:1335
 msgid "STATIC"
 msgstr "STATIQUE"
 
@@ -8060,15 +8094,15 @@ msgstr "Numéro de série : %v"
 msgid "Serial: %s"
 msgstr "Numéro de série : %s"
 
-#: cmd/incus/remote.go:158
+#: cmd/incus/remote.go:159
 msgid "Server authentication type (tls or oidc)"
 msgstr "Type d’authentification du serveur (« tls » ou « oidc »)"
 
-#: cmd/incus/remote.go:706
+#: cmd/incus/remote.go:737
 msgid "Server certificate NACKed by user"
 msgstr "Certificat serveur rejeté par l'utilisateur"
 
-#: cmd/incus/remote.go:838
+#: cmd/incus/remote.go:877
 msgid "Server doesn't trust us after authentication"
 msgstr "Le serveur ne nous fait pas confiance après authentification"
 
@@ -8081,7 +8115,7 @@ msgstr "Le serveur ne fait pas partie d’un cluster"
 msgid "Server name"
 msgstr "Nom du serveur"
 
-#: cmd/incus/remote.go:157
+#: cmd/incus/remote.go:158
 msgid "Server protocol (incus, oci or simplestreams)"
 msgstr "Protocole du serveur (« incus », « oci » ou « simplestreams »)"
 
@@ -8103,7 +8137,7 @@ msgstr "Définir des clefs de configuration sur un groupe de serveurs"
 msgid "Set a cluster member's configuration keys"
 msgstr "Définir des clefs de configuration sur un membre du cluster"
 
-#: cmd/incus/remote.go:1725 cmd/incus/remote.go:1726
+#: cmd/incus/remote.go:1793 cmd/incus/remote.go:1794
 msgid "Set a keepalive timeout for a remote"
 msgstr "Définir un délai de maintien de connexion pour un serveur distant"
 
@@ -8211,7 +8245,7 @@ msgstr ""
 "Si le type n’est pas spécifié, Incus considère le type « custom ».\n"
 "Les types reconnus sont « custom », « container » et « virtual-machine »."
 
-#: cmd/incus/remote.go:1653 cmd/incus/remote.go:1654
+#: cmd/incus/remote.go:1721 cmd/incus/remote.go:1722
 msgid "Set the URL(s) for the remote"
 msgstr "Définir l’URL (ou les URL) du serveur distant"
 
@@ -8580,7 +8614,7 @@ msgstr ""
 msgid "Show the current project"
 msgstr "Afficher le projet courant"
 
-#: cmd/incus/remote.go:1013 cmd/incus/remote.go:1014
+#: cmd/incus/remote.go:1052 cmd/incus/remote.go:1053
 msgid "Show the default remote"
 msgstr "Afficher le serveur distant par défaut"
 
@@ -8937,7 +8971,7 @@ msgstr "Swap (pointe)"
 msgid "Switch the current project"
 msgstr "Changer le projet courant"
 
-#: cmd/incus/remote.go:1605 cmd/incus/remote.go:1606
+#: cmd/incus/remote.go:1673 cmd/incus/remote.go:1674
 msgid "Switch the default remote"
 msgstr "Changer le serveur distant par défaut"
 
@@ -8961,7 +8995,7 @@ msgstr "CIBLE"
 msgid "TIMESTAMP"
 msgstr "HORODATAGE"
 
-#: cmd/incus/remote.go:556
+#: cmd/incus/remote.go:574
 #, fuzzy
 msgid "TLS client certificates can only be used with the incus protocol"
 msgstr "--refresh ne peut être utilisé qu'avec des instances"
@@ -9268,7 +9302,7 @@ msgid "The recovery process will be scanning the following storage pools:"
 msgstr ""
 "Le processus de récupération va scanner les pools de stockage suivants :"
 
-#: cmd/incus/remote.go:803
+#: cmd/incus/remote.go:842
 #, c-format
 msgid ""
 "The remote server doesn't trust our client certificate (fingerprint: %s)"
@@ -9503,7 +9537,7 @@ msgstr "Transfert de l’instance : %s"
 msgid "Transmit policy"
 msgstr ""
 
-#: cmd/incus/remote.go:810
+#: cmd/incus/remote.go:849
 #, c-format
 msgid "Trust token for %s: "
 msgstr "Jeton de confiance pour %s : "
@@ -9573,7 +9607,7 @@ msgstr "ILLIMITÉ"
 msgid "UPLOAD DATE"
 msgstr "DATE DE PUBLICATION"
 
-#: cmd/incus/cluster.go:147 cmd/incus/remote.go:1263
+#: cmd/incus/cluster.go:147 cmd/incus/remote.go:1331
 #: cmd/incus/usage/usage.go:873
 msgid "URL"
 msgstr "URL"
@@ -9646,7 +9680,7 @@ msgstr ""
 msgid "Unable to parse owner %s: %w"
 msgstr "Impossible de traiter le propriétaire %s : %w"
 
-#: cmd/incus/remote.go:389 cmd/incus/remote.go:407
+#: cmd/incus/remote.go:407 cmd/incus/remote.go:425
 msgid "Unavailable remote server"
 msgstr "Serveur distant indisponible"
 
@@ -9712,7 +9746,7 @@ msgstr "Type de console inconnu : %q"
 msgid "Unknown file type '%s'"
 msgstr "Type de fichier inconnu : %s"
 
-#: cmd/incus/remote.go:1352
+#: cmd/incus/remote.go:1420
 #, c-format
 msgid "Unknown filter key %q"
 msgstr "Filtre %q inconnu"
@@ -10004,6 +10038,10 @@ msgid ""
 "ignored for ISO storage volumes)"
 msgstr ""
 
+#: cmd/incus/remote.go:1091
+msgid "Use the certificate of the key held by the SSH agent"
+msgstr ""
+
 #: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Utiliser avec help ou --help pour voir les sous-commandes"
@@ -10275,15 +10313,15 @@ msgstr "Si le projet utilise un ensemble de buckets de stockage dédié ou non"
 msgid "Whether the project uses a dedicated set of storage volumes"
 msgstr "Si le projet utilise un ensemble de volumes de stockage dédié ou non"
 
-#: cmd/incus/remote.go:1268
+#: cmd/incus/remote.go:1336
 msgid "Whether the remote is global to the system"
 msgstr "Si le serveur distant est défini au niveau du système ou non"
 
-#: cmd/incus/remote.go:1266
+#: cmd/incus/remote.go:1334
 msgid "Whether the remote is public"
 msgstr "Si le serveur distant est public ou non"
 
-#: cmd/incus/remote.go:1267
+#: cmd/incus/remote.go:1335
 msgid "Whether the remote is statically defined"
 msgstr "Si le serveur distant est défini de manière statique ou non"
 
@@ -10485,7 +10523,7 @@ msgstr "argument de ligne de commande"
 msgid "condition"
 msgstr "condition"
 
-#: cmd/incus/project.go:527 cmd/incus/remote.go:1281
+#: cmd/incus/project.go:527 cmd/incus/remote.go:1349
 msgid "current"
 msgstr "courant"
 
@@ -11095,7 +11133,7 @@ msgid ""
 "    Upload a file to local instance \"c1\"."
 msgstr ""
 
-#: cmd/incus/remote.go:1727
+#: cmd/incus/remote.go:1795
 msgid ""
 "incus remote set-keepalive my-remote 30\n"
 "    Set a keepalive with 30 seconds timeout for my-remote\n"
@@ -11382,7 +11420,7 @@ msgstr "délai de maintien de connexion"
 msgid "key"
 msgstr "clef"
 
-#: cmd/incus/remote.go:1291
+#: cmd/incus/remote.go:1359
 msgid "last"
 msgstr "dernière utilisée"
 
@@ -11398,7 +11436,7 @@ msgstr "port d’écoute"
 msgid "member"
 msgstr "membre"
 
-#: cmd/incus/remote.go:705
+#: cmd/incus/remote.go:736
 msgid "n"
 msgstr "n"
 
@@ -11436,7 +11474,7 @@ msgstr "no_color doit être un booléen"
 msgid "not enough arguments; expected a value for %s"
 msgstr "pas assez d’arguments ; valeur attendue pour %s"
 
-#: cmd/incus/remote.go:697
+#: cmd/incus/remote.go:728
 msgid "ok (y/n/[fingerprint])?"
 msgstr "ok (o/n/[empreinte]) ?"
 
@@ -11549,7 +11587,7 @@ msgstr "%s cible"
 msgid "template"
 msgstr "modèle"
 
-#: cmd/incus/remote.go:133 cmd/incus/usage/usage.go:871
+#: cmd/incus/remote.go:134 cmd/incus/usage/usage.go:871
 msgid "token"
 msgstr "jeton"
 
@@ -11624,7 +11662,7 @@ msgstr "avec --all-remotes"
 msgid "with --expanded"
 msgstr "avec --expanded"
 
-#: cmd/incus/remote.go:707
+#: cmd/incus/remote.go:738
 msgid "y"
 msgstr "o"
 
