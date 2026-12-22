@@ -2734,7 +2734,8 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		}
 	}
 
-	if !isRemoteClusterMove {
+	// Only clean up the root volume when this migration created it.
+	if !args.Refresh && !isRemoteClusterMove {
 		reverter.Add(func() { _ = b.DeleteInstance(inst, op) })
 	}
 
