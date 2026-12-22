@@ -2972,25 +2972,25 @@ func (d *zfs) DelegateVolume(vol Volume, pid int) error {
 
 // MigrateVolume sends a volume for migration.
 func (d *zfs) MigrateVolume(vol Volume, conn io.ReadWriteCloser, volSrcArgs *localMigration.VolumeSourceArgs, op *operations.Operation) error {
-	if !volSrcArgs.AllowInconsistent && vol.contentType == ContentTypeFS && vol.IsBlockBacked() {
-		// When migrating using zfs volumes (not datasets), ensure that the filesystem is synced
-		// otherwise the source and target volumes may differ. Tests have shown that only calling
-		// os.SyncFS() doesn't suffice. A freeze and unfreeze is needed.
-		err := vol.MountTask(func(mountPath string, op *operations.Operation) error {
-			unfreezeFS, err := d.filesystemFreeze(mountPath)
+	// Handle simple rsync and block_and_rsync through generic.
+	if volSrcArgs.MigrationType.FSType == migration.MigrationFSType_RSYNC || volSrcArgs.MigrationType.FSType == migration.MigrationFSType_BLOCK_AND_RSYNC {
+		if !volSrcArgs.AllowInconsistent && vol.contentType == ContentTypeFS && vol.IsBlockBacked() {
+			// When migrating using zfs volumes (not datasets), ensure that the filesystem is synced
+			// otherwise the source and target volumes may differ. Tests have shown that only calling
+			// os.SyncFS() doesn't suffice. A freeze and unfreeze is needed.
+			err := vol.MountTask(func(mountPath string, op *operations.Operation) error {
+				unfreezeFS, err := d.filesystemFreeze(mountPath)
+				if err != nil {
+					return err
+				}
+
+				return unfreezeFS()
+			}, op)
 			if err != nil {
 				return err
 			}
-
-			return unfreezeFS()
-		}, op)
-		if err != nil {
-			return err
 		}
-	}
 
-	// Handle simple rsync and block_and_rsync through generic.
-	if volSrcArgs.MigrationType.FSType == migration.MigrationFSType_RSYNC || volSrcArgs.MigrationType.FSType == migration.MigrationFSType_BLOCK_AND_RSYNC {
 		// If volume is filesystem type, create a fast snapshot to ensure migration is consistent.
 		// TODO add support for temporary snapshots of block volumes here.
 		if vol.contentType == ContentTypeFS && !vol.IsSnapshot() && linux.IsMountPoint(vol.MountPath()) {
@@ -3176,7 +3176,13 @@ func (d *zfs) migrateVolumeOptimized(vol Volume, conn io.ReadWriteCloser, volSrc
 	if !vol.IsSnapshot() {
 		// Create a temporary read-only snapshot.
 		srcSnapshot = fmt.Sprintf("%s@migration-%s", d.dataset(vol, false), uuid.New().String())
-		_, err := subprocess.RunCommand("zfs", "snapshot", "-r", srcSnapshot)
+		unfreezeFS, err := d.freezeBlockFilesystem(vol, vol.MountPath(), volSrcArgs.AllowInconsistent)
+		if err != nil {
+			return err
+		}
+
+		_, err = subprocess.RunCommand("zfs", "snapshot", "-r", srcSnapshot)
+		errUnfreeze := unfreezeFS()
 		if err != nil {
 			return err
 		}
@@ -3188,6 +3194,10 @@ func (d *zfs) migrateVolumeOptimized(vol Volume, conn io.ReadWriteCloser, volSrc
 				d.logger.Warn("Failed deleting temporary snapshot for migration", logger.Ctx{"snapshot": srcSnapshot, "err": err})
 			}
 		}()
+
+		if errUnfreeze != nil {
+			return errUnfreeze
+		}
 	}
 
 	// Get parent snapshot of the main volume which can then be used to send an incremental stream.
@@ -3368,7 +3378,13 @@ func (d *zfs) BackupVolume(vol Volume, writer instancewriter.InstanceWriter, bas
 
 	// Create a temporary read-only snapshot.
 	srcSnapshot := fmt.Sprintf("%s@backup-%s", d.dataset(vol, false), uuid.New().String())
-	_, err := subprocess.RunCommand("zfs", "snapshot", "-r", srcSnapshot)
+	unfreezeFS, err := d.freezeBlockFilesystem(vol, vol.MountPath(), false)
+	if err != nil {
+		return err
+	}
+
+	_, err = subprocess.RunCommand("zfs", "snapshot", "-r", srcSnapshot)
+	errUnfreeze := unfreezeFS()
 	if err != nil {
 		return err
 	}
@@ -3380,6 +3396,10 @@ func (d *zfs) BackupVolume(vol Volume, writer instancewriter.InstanceWriter, bas
 			d.logger.Warn("Failed deleting temporary snapshot for backup", logger.Ctx{"snapshot": srcSnapshot, "err": err})
 		}
 	}()
+
+	if errUnfreeze != nil {
+		return errUnfreeze
+	}
 
 	// Dump the container to a file.
 	fileName := "container.bin"
@@ -3408,6 +3428,15 @@ func (d *zfs) CreateVolumeSnapshot(vol Volume, op *operations.Operation) error {
 	return d.createVolumeSnapshot(vol, false, op)
 }
 
+// freezeBlockFilesystem syncs and freezes a filesystem on a ZFS volume mounted at mountPath and returns its unfreeze function.
+func (d *zfs) freezeBlockFilesystem(vol Volume, mountPath string, allowInconsistent bool) (func() error, error) {
+	if allowInconsistent || vol.contentType != ContentTypeFS || !d.isBlockBacked(vol) || !linux.IsMountPoint(mountPath) {
+		return func() error { return nil }, nil
+	}
+
+	return d.filesystemFreeze(mountPath)
+}
+
 // createVolumeSnapshot creates a snapshot of a volume, freezing a mounted filesystem on a ZFS volume unless allowInconsistent.
 func (d *zfs) createVolumeSnapshot(vol Volume, allowInconsistent bool, op *operations.Operation) error {
 	parentName, _, _ := api.GetParentAndSnapshotName(vol.name)
@@ -3429,13 +3458,9 @@ func (d *zfs) createVolumeSnapshot(vol Volume, allowInconsistent bool, op *opera
 	}
 
 	// The ZFS volume only holds what the filesystem on it has written.
-	unfreezeFS := func() error { return nil }
-	parentMountPath := GetVolumeMountPath(d.name, vol.volType, parentName)
-	if !allowInconsistent && vol.contentType == ContentTypeFS && d.isBlockBacked(vol) && linux.IsMountPoint(parentMountPath) {
-		unfreezeFS, err = d.filesystemFreeze(parentMountPath)
-		if err != nil {
-			return err
-		}
+	unfreezeFS, err := d.freezeBlockFilesystem(vol, GetVolumeMountPath(d.name, vol.volType, parentName), allowInconsistent)
+	if err != nil {
+		return err
 	}
 
 	// Make the snapshot.
