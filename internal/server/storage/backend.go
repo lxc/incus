@@ -10326,6 +10326,19 @@ func (b *backend) qcow2DeleteSnapshot(vol drivers.Volume, snapVol drivers.Volume
 			backingFilename = diskPath
 		}
 
+		childPath := backingFilename
+		if childPath == "" {
+			childPath, err = b.driver.GetQcow2BackingFilePath(vol)
+			if err != nil {
+				return err
+			}
+		}
+
+		err = b.qcow2GrowForCommit(vol, snapVol, childPath, op)
+		if err != nil {
+			return err
+		}
+
 		err = inst.DeleteQcow2Snapshot(devName, snapIndex, backingFilename)
 		if err != nil {
 			return err
@@ -10390,6 +10403,11 @@ func (b *backend) qcow2DeleteSnapshot(vol drivers.Volume, snapVol drivers.Volume
 				}
 			}
 
+			err = b.qcow2GrowForCommit(vol, snapVol, destinationVol, op)
+			if err != nil {
+				return err
+			}
+
 			// Move the data from the deleted snapshot to temporary volume.
 			err = drivers.Qcow2Commit(destinationVol)
 			if err != nil {
@@ -10416,6 +10434,22 @@ func (b *backend) qcow2DeleteSnapshot(vol drivers.Volume, snapVol drivers.Volume
 	err = b.driver.Qcow2DeletionCleanup(snapVol, childName)
 	if err != nil {
 		return err
+	}
+
+	return nil
+}
+
+// qcow2GrowForCommit grows a snapshot's volume to hold its child's layer, as the disk may have been grown since the snapshot.
+func (b *backend) qcow2GrowForCommit(vol drivers.Volume, snapVol drivers.Volume, childPath string, op *operations.Operation) error {
+	imgInfo, err := drivers.Qcow2Info(childPath)
+	if err != nil {
+		return fmt.Errorf("Failed getting the size of %q: %w", childPath, err)
+	}
+
+	targetVol := b.GetVolume(vol.Type(), vol.ContentType(), snapVol.Name(), vol.Config())
+	err = b.driver.SetVolumeQuota(targetVol, fmt.Sprintf("%d", imgInfo.VirtualSize), false, op)
+	if err != nil && !errors.Is(err, drivers.ErrCannotBeShrunk) {
+		return fmt.Errorf("Failed growing the volume of snapshot %q: %w", snapVol.Name(), err)
 	}
 
 	return nil
