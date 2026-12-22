@@ -207,6 +207,11 @@ func ConnectIfVolumeIsRemote(s *state.State, poolName string, projectName string
 			return nil, err
 		}
 
+		// Instances reference a snapshot through its parent volume.
+		if volumeType == db.StoragePoolVolumeTypeCustom {
+			dbVolume.Name, _, _ = strings.Cut(dbVolume.Name, "/")
+		}
+
 		// Find if volume is attached to a remote instance.
 		var remoteInstance *db.InstanceArgs
 		err = storagePools.VolumeUsedByInstanceDevices(s, poolName, projectName, &dbVolume.StorageVolume, true, func(dbInst db.InstanceArgs, project api.Project, usedByDevices []string) error {
