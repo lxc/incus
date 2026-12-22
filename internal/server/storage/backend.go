@@ -2554,6 +2554,11 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		}
 	}
 
+	// A failed refresh may leave received data behind, so strip it once the new snapshot records are gone.
+	if args.Refresh && !isRemoteClusterMove {
+		reverter.Add(func() { _ = b.stripInstanceMetadata(inst, op) })
+	}
+
 	// Create new volume database records when the storage pool is changed or
 	// when it is not a remote cluster move.
 	if !isRemoteClusterMove || args.StoragePool != "" {
@@ -2717,15 +2722,25 @@ func (b *backend) CreateInstanceFromMigration(inst instance.Instance, conn io.Re
 		}
 	}
 
-	// A failed refresh can't be reverted, so strip what it left behind.
-	if args.Refresh && !isRemoteClusterMove {
-		reverter.Add(func() { _ = b.stripInstanceMetadata(inst, op) })
-	}
-
 	if b.driver.Info().TargetFormat == drivers.BlockVolumeTypeQcow2 && inst.Type() == instancetype.VM && (!b.driver.Info().Remote || args.ClusterMoveSourceName == "" || args.StoragePool != "") {
 		err = b.qcow2CreateVolumeFromMigration(vol, inst.Project().Name, conn, args, &preFiller, op)
 		if err != nil {
 			return err
+		}
+
+		// A later failure undoes the refresh too.
+		if args.Refresh {
+			snapNames := make([]string, 0, len(args.Snapshots))
+			for _, snap := range args.Snapshots {
+				snapNames = append(snapNames, snap.GetName())
+			}
+
+			reverter.Add(func() {
+				err := b.qcow2DiscardSnapshots(vol, snapNames, op)
+				if err != nil {
+					l.Warn("Failed undoing the refresh", logger.Ctx{"snapshots": snapNames, "err": err})
+				}
+			})
 		}
 	} else {
 		err = b.driver.CreateVolumeFromMigration(vol, conn, args, &preFiller, op)
@@ -10810,7 +10825,7 @@ func (b *backend) qcow2MigrateVolume(s *state.State, vol drivers.Volume, project
 }
 
 // qcow2CreateVolumeFromMigration creates a QCOW2 volume from a migration.
-func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName string, conn io.ReadWriteCloser, volTargetArgs localMigration.VolumeTargetArgs, preFiller *drivers.VolumeFiller, op *operations.Operation) error {
+func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName string, conn io.ReadWriteCloser, volTargetArgs localMigration.VolumeTargetArgs, preFiller *drivers.VolumeFiller, op *operations.Operation) (err error) {
 	l := b.logger.AddContext(nil)
 	l.Debug("qcow2CreateVolumeFromMigration started")
 	defer l.Debug("qcow2CreateVolumeFromMigration finished")
@@ -10823,9 +10838,6 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 	} else if volTargetArgs.MigrationType.FSType != migration.MigrationFSType_RSYNC {
 		return drivers.ErrNotSupported
 	}
-
-	reverter := revert.New()
-	defer reverter.Fail()
 
 	// Convert the volume type name to our internal integer representation.
 	volumeDbType, err := VolumeTypeToDBType(vol.Type())
@@ -10848,6 +10860,26 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 
 		defer unlock()
 	}
+
+	// Each layer is received into the head, so a failed refresh resets it onto the newest snapshot it had before.
+	// This runs after the reverter, which may first make an incomplete snapshot the head again.
+	var headWritten bool
+	receivedSnapshots := []string{}
+	if volTargetArgs.Refresh {
+		defer func() {
+			if err == nil || !headWritten {
+				return
+			}
+
+			discardErr := b.qcow2DiscardSnapshots(vol, receivedSnapshots, op)
+			if discardErr != nil {
+				err = fmt.Errorf("%w (also failed undoing the refresh: %v)", err, discardErr)
+			}
+		}()
+	}
+
+	reverter := revert.New()
+	defer reverter.Fail()
 
 	// Create the main volume if not refreshing.
 	if !volTargetArgs.Refresh {
@@ -10878,7 +10910,7 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 	// Furthest point written by the previous layers of this image.
 	var written int64
 
-	recvBlockVol := func(volName string, conn io.ReadWriteCloser, path string) error {
+	recvBlockVol := func(volName string, conn io.ReadWriteCloser, path string) (err error) {
 		var wrapper *ioprogress.ProgressTracker
 		if volTargetArgs.TrackProgress {
 			wrapper = localMigration.ProgressTracker(op, "block_progress", volName)
@@ -10889,8 +10921,14 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 			return err
 		}
 
+		headWritten = true
+
+		// The head is only reused once qemu-nbd has released it.
 		defer func() {
-			_ = drivers.DisconnectQemuNbd(nbdPath)
+			disconnectErr := drivers.DisconnectQemuNbdWait(nbdPath)
+			if err == nil {
+				err = disconnectErr
+			}
 		}()
 
 		// Only a sparse write needs a reset, a full one stores zeroes as qcow2 zero clusters.
@@ -10997,15 +11035,31 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 				return err
 			}
 
+			// Until the new head is set up, a revert makes the snapshot the head again.
+			created := false
+			reverter.Add(func() {
+				if !created {
+					err := b.driver.Qcow2DeletionCleanup(snapVol, vol.Name())
+					if err != nil {
+						l.Warn("Failed making the incomplete snapshot the head again", logger.Ctx{"volName": vol.Name(), "snapshot": snapVol.Name(), "err": err})
+					}
+				}
+			})
+
 			_, err = b.qcow2CreateSnapshot(vol, snapVol, projectName, nil, "", false, nil, op)
 			if err != nil {
 				return err
 			}
 
-			// Setup the revert.
-			reverter.Add(func() {
-				_ = b.driver.DeleteVolumeSnapshot(snapVol, op)
-			})
+			created = true
+
+			// A failed refresh discards this snapshot along with the head.
+			if volTargetArgs.Refresh {
+				receivedSnapshots = append(receivedSnapshots, snapshot.GetName())
+				return nil
+			}
+
+			reverter.Add(func() { _ = b.driver.DeleteVolumeSnapshot(snapVol, op) })
 			return nil
 		}, op)
 		if err != nil {
@@ -11067,6 +11121,128 @@ func (b *backend) qcow2CreateVolumeFromMigration(vol drivers.Volume, projectName
 	}
 
 	reverter.Success()
+	return nil
+}
+
+// qcow2DiscardSnapshots makes the head of a qcow2 volume an empty overlay of its own size on its newest snapshot not in snapNames, then removes those.
+func (b *backend) qcow2DiscardSnapshots(vol drivers.Volume, snapNames []string, op *operations.Operation) error {
+	discardPaths := map[string]bool{}
+	for _, snapName := range snapNames {
+		snapVol, err := vol.NewSnapshot(snapName)
+		if err != nil {
+			return err
+		}
+
+		snapPath, err := b.driver.GetQcow2BackingFilePath(snapVol)
+		if err != nil {
+			return err
+		}
+
+		discardPaths[snapPath] = true
+	}
+
+	var backingSnap *drivers.Volume
+
+	err := vol.MountWithSnapshotsTask(func(_ string, _ map[string]string, op *operations.Operation) error {
+		diskPath, err := b.driver.GetVolumeDiskPath(vol)
+		if err != nil {
+			return err
+		}
+
+		chain, err := drivers.Qcow2BackingChain(diskPath)
+		if err != nil {
+			return err
+		}
+
+		// Without a snapshot there is no earlier state to return to.
+		if len(chain) == 0 {
+			if len(snapNames) > 0 {
+				return fmt.Errorf("Volume %q isn't backed by its received snapshots", vol.Name())
+			}
+
+			return nil
+		}
+
+		// Without a snapshot to keep, the head takes over the data of the newest one.
+		backingPath := chain[0]
+		flatten := true
+		for _, path := range chain {
+			if !discardPaths[path] {
+				backingPath = path
+				flatten = false
+				break
+			}
+		}
+
+		snapshots, err := vol.Snapshots(op)
+		if err != nil {
+			return err
+		}
+
+		for i := range snapshots {
+			snapPath, err := b.driver.GetQcow2BackingFilePath(snapshots[i])
+			if err != nil {
+				return err
+			}
+
+			if snapPath == backingPath {
+				backingSnap = &snapshots[i]
+				break
+			}
+		}
+
+		if backingSnap == nil {
+			return fmt.Errorf("No snapshot of %q matches its backing file %q", vol.Name(), backingPath)
+		}
+
+		// The head may have been grown past its snapshot.
+		imgInfo, err := drivers.Qcow2Info(diskPath)
+		if err != nil {
+			return err
+		}
+
+		err = drivers.Qcow2Create(diskPath, backingPath, int64(imgInfo.VirtualSize))
+		if err != nil {
+			return err
+		}
+
+		if flatten {
+			return drivers.Qcow2Flatten(diskPath)
+		}
+
+		return nil
+	}, op)
+	if err != nil {
+		return err
+	}
+
+	if backingSnap != nil && vol.IsVMBlock() {
+		err = drivers.Qcow2RestoreConfigSnapshot(vol.NewVMBlockFilesystemVolume(), backingSnap.NewVMBlockFilesystemVolume(), op)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Nothing is backed by these snapshots anymore.
+	for _, snapName := range snapNames {
+		snapVol, err := vol.NewSnapshot(snapName)
+		if err != nil {
+			return err
+		}
+
+		if vol.IsVMBlock() {
+			err = drivers.Qcow2DeleteConfigSnapshot(vol.NewVMBlockFilesystemVolume(), snapVol.NewVMBlockFilesystemVolume(), op)
+			if err != nil {
+				return err
+			}
+		}
+
+		err = b.driver.DeleteVolumeSnapshot(snapVol, op)
+		if err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
