@@ -13191,6 +13191,9 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		args.Disconnect()
 	}()
 
+	// Set once a refresh has received all its volumes, which then stay together with the new snapshot records.
+	var refreshReceived bool
+
 	// Start filesystem transfer routine and initialize a channel that is closed when the routine finishes.
 	// The error is recorded before closing as errgroup only cancels the context after the routine returns.
 	var fsTransferErr error
@@ -13331,7 +13334,12 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 						return fmt.Errorf("Failed creating instance snapshot record %q: %w", snapArgs.Name, err)
 					}
 
-					reverter.Add(cleanup)
+					reverter.Add(func() {
+						if !refreshReceived {
+							cleanup()
+						}
+					})
+
 					defer snapInstOp.Done(err)
 				}
 			}
@@ -13346,10 +13354,12 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			return fmt.Errorf("Failed creating instance on target: %w", err)
 		}
 
+		refreshReceived = volTargetArgs.Refresh
+
 		isRemoteClusterMove := clusterMove && poolInfo.Remote
 		reverter.Add(func() {
-			// Delete the instance unless it is moved within the same cluster on a shared pool.
-			if (!isRemoteClusterMove && !storageMove) || storageMove {
+			// Delete the instance unless it is refreshed in place or moved within the same cluster on a shared pool.
+			if !volTargetArgs.Refresh && ((!isRemoteClusterMove && !storageMove) || storageMove) {
 				_ = pool.DeleteInstance(d, d.op)
 			}
 		})
