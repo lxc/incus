@@ -7493,6 +7493,9 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		args.Disconnect()
 	}()
 
+	// Set once a refresh has received all its volumes, which then stay together with the new snapshot records.
+	var refreshReceived bool
+
 	// Start filesystem transfer routine and initialize a channel that is closed when the routine finishes.
 	// The error is recorded before closing as errgroup only cancels the context after the routine returns.
 	var fsTransferErr error
@@ -7640,7 +7643,12 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 						return fmt.Errorf("Failed creating instance snapshot record %q: %w", snapArgs.Name, err)
 					}
 
-					reverter.Add(cleanup)
+					reverter.Add(func() {
+						if !refreshReceived {
+							cleanup()
+						}
+					})
+
 					defer snapInstOp.Done(err)
 				}
 			}
@@ -7654,6 +7662,8 @@ func (d *lxc) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		if err != nil {
 			return fmt.Errorf("Failed creating instance on target: %w", err)
 		}
+
+		refreshReceived = volTargetArgs.Refresh
 
 		isRemoteClusterMove := clusterMove && pool.Driver().Info().Remote
 
