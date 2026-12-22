@@ -1860,13 +1860,15 @@ func (m *Monitor) blockJobWait(jobID string, waitReady bool, exitOnNotFound bool
 }
 
 // BlockCommit merges a snapshot device back into its parent device.
+// An intermediate commit needs backingFilename, which the layer above top records for the merged layer.
 // With pause set, a running guest is paused for the final step so the job doesn't have to chase its writes.
-func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string, pause bool) error {
+func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string, backingFilename string, pause bool) error {
 	var args struct {
 		Device      string `json:"device"`
 		JobID       string `json:"job-id"`
 		Top         string `json:"top-node,omitempty"`
 		Base        string `json:"base-node,omitempty"`
+		BackingFile string `json:"backing-file,omitempty"`
 		AutoDismiss bool   `json:"auto-dismiss"`
 	}
 
@@ -1874,6 +1876,7 @@ func (m *Monitor) BlockCommit(deviceNodeName string, top string, base string, pa
 	args.JobID = args.Device
 	args.Top = top
 	args.Base = base
+	args.BackingFile = backingFilename
 
 	// Keep failed jobs around so their actual error can be retrieved,
 	// blockJobWait takes care of dismissing them.
