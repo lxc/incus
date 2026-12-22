@@ -11762,7 +11762,7 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 			time.Sleep(time.Second)
 		}
 
-		err = monitor.BlockCommit(overlayNode, "", "", true)
+		err = monitor.BlockCommit(overlayNode, "", "", "", true)
 		if err == nil {
 			break
 		}
@@ -16058,7 +16058,7 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 		return fmt.Errorf("Failed taking storage snapshot: %w", err)
 	}
 
-	reverter.Add(func() { _ = monitor.BlockCommit(nextOverlayName, "", "", false) })
+	reverter.Add(func() { _ = monitor.BlockCommit(nextOverlayName, "", "", "", false) })
 
 	// Update metadata of the backing file.
 	// Use the Qcow2Rebase method when performing stateful snapshots.
@@ -16156,13 +16156,18 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	snapChildDevName := blockDevs[snapshotIndex+1]
 	snapDevName := blockDevs[snapshotIndex]
 
+	// A snapshot created since the caller listed them adds a layer it gave no path for.
+	if snapChildDevName != rootDevName && backingFilename == "" {
+		return errors.New("Snapshot not deleted as the running disk has more layers than the instance has snapshots")
+	}
+
 	// Let the commit write to a base holding persistent bitmaps.
 	err = d.unlockPersistentBitmaps(monitor, snapDevName)
 	if err != nil {
 		return err
 	}
 
-	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName, false)
+	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName, backingFilename, false)
 	if err != nil {
 		return err
 	}
@@ -16220,20 +16225,6 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	if err != nil {
 		d.logger.Error("Remove fd from fd set", logger.Ctx{"err": err})
 		return err
-	}
-
-	if backingFilename == "" {
-		return nil
-	}
-
-	if snapshotIndex+2 >= len(blockDevs) {
-		return fmt.Errorf("Incorrect snapshot index for backing file update: %d", snapshotIndex)
-	}
-
-	// Update metadata of the backing file.
-	err = monitor.ChangeBackingFile(rootDevName, blockDevs[snapshotIndex+2], backingFilename)
-	if err != nil {
-		return fmt.Errorf("Failed changing backing file: %w", err)
 	}
 
 	return nil
