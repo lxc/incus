@@ -11745,14 +11745,17 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 		d.logger.Warn("Failed resuming instance", logger.Ctx{"err": err})
 	}
 
-	// Let the merge write to a base holding persistent bitmaps.
+	// Without a base QEMU would merge into the deepest node, collapsing the disk's snapshot layers.
 	_, children, err := monitor.BlockNodeChildren(overlayNode)
-	if err == nil && children["backing"] != "" {
-		err = d.unlockPersistentBitmaps(monitor, children["backing"])
-	}
-
-	if err != nil {
-		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
+	baseNode := children["backing"]
+	if baseNode == "" {
+		d.logger.Warn("Base of temporary storage snapshot unknown, merging into the deepest node", logger.Ctx{"overlay": overlayNode, "err": err})
+	} else {
+		// Let the merge write to a base holding persistent bitmaps.
+		err = d.unlockPersistentBitmaps(monitor, baseNode)
+		if err != nil {
+			d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
+		}
 	}
 
 	// Merge the snapshot back into the source disk so we don't lose writes,
@@ -11762,7 +11765,7 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 			time.Sleep(time.Second)
 		}
 
-		err = monitor.BlockCommit(overlayNode, "", "", "", true)
+		err = monitor.BlockCommit(overlayNode, "", baseNode, "", true)
 		if err == nil {
 			break
 		}
@@ -16058,7 +16061,10 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 		return fmt.Errorf("Failed taking storage snapshot: %w", err)
 	}
 
-	reverter.Add(func() { _ = monitor.BlockCommit(nextOverlayName, "", "", "", false) })
+	reverter.Add(func() {
+		_ = d.unlockPersistentBitmaps(monitor, currentRootNode)
+		_ = monitor.BlockCommit(nextOverlayName, "", currentRootNode, "", false)
+	})
 
 	// Update metadata of the backing file.
 	// Use the Qcow2Rebase method when performing stateful snapshots.
