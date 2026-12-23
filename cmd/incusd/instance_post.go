@@ -246,6 +246,12 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 		curDevices = nil
 	}
 
+	// Dependent volumes created by the move don't exist yet.
+	attachedDevices, err = checkCreatedDependentVolumes(s, r, inst, instProject, attachedDevices)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	err = checkAttachedAccess(s, r, instProject, attachedProfiles, curProfiles, attachedDevices, curDevices)
 	if err != nil {
 		return response.SmartError(err)

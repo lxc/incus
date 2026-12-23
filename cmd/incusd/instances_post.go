@@ -244,6 +244,58 @@ func checkDependentVolumesAccess(s *state.State, r *http.Request, projectName st
 	return s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(volProjectName), auth.EntitlementCanCreateStorageVolumes)
 }
 
+// checkCreatedDependentVolumes checks access for the dependent volumes a move or copy creates and returns the other devices.
+func checkCreatedDependentVolumes(s *state.State, r *http.Request, inst instance.Instance, projectName string, devices map[string]map[string]string) (map[string]map[string]string, error) {
+	volProjectName, err := project.StorageVolumeProject(s.DB.Cluster, projectName, db.StoragePoolVolumeTypeCustom)
+	if err != nil {
+		return nil, err
+	}
+
+	remaining := maps.Clone(devices)
+
+	err = inst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
+		device, ok := devices[dev.Name]
+		if !ok || device["pool"] == "" || device["source"] == "" {
+			return nil
+		}
+
+		// An unknown pool is left to the attach check.
+		pool, err := storagePools.LoadByName(s, device["pool"])
+		if err != nil {
+			return nil
+		}
+
+		volName, _ := internalInstance.SplitVolumeSource(device["source"])
+
+		_, err = storagePools.VolumeDBGet(pool, volProjectName, volName, storageDrivers.VolumeTypeCustom)
+		if err == nil {
+			return nil
+		}
+
+		if !response.IsNotFoundError(err) {
+			return err
+		}
+
+		delete(remaining, dev.Name)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(remaining) == len(devices) {
+		return devices, nil
+	}
+
+	err = s.Authorizer.CheckPermission(r.Context(), r, auth.ObjectProject(volProjectName), auth.EntitlementCanCreateStorageVolumes)
+	if err != nil {
+		return nil, err
+	}
+
+	return remaining, nil
+}
+
 // refreshRepointedVolume returns the pool and volume a refresh request moves a dependent disk to, if any.
 func refreshRepointedVolume(device map[string]string, reqDevice map[string]string) (string, string, bool) {
 	newDevice := maps.Clone(device)
@@ -2026,7 +2078,21 @@ func instancesPost(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
-	err = checkAttachedAccess(s, r, targetProjectName, nil, nil, req.Devices, nil)
+	// Dependent volumes created by a copy don't exist yet.
+	attachedDevices := req.Devices
+	if req.Source.Type == "copy" && len(req.Devices) > 0 {
+		source, err := instance.LoadByProjectAndName(s, req.Source.Project, req.Source.Source)
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		attachedDevices, err = checkCreatedDependentVolumes(s, r, source, targetProjectName, req.Devices)
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
+
+	err = checkAttachedAccess(s, r, targetProjectName, nil, nil, attachedDevices, nil)
 	if err != nil {
 		return response.SmartError(err)
 	}
