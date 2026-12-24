@@ -6,6 +6,7 @@
 package tls
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -308,21 +309,15 @@ func GenCert(certf string, keyf string, certtype bool, addHosts bool) error {
 	return nil
 }
 
-// GenerateMemCert creates client or server certificate and key pair,
-// returning them as byte arrays in memory.
-func GenerateMemCert(client bool, addHosts bool) ([]byte, []byte, error) {
-	privk, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	if err != nil {
-		return nil, nil, fmt.Errorf("Failed to generate key: %w", err)
-	}
-
+// certTemplate returns the template used for self-signed certificates.
+func certTemplate(client bool, addHosts bool) (*x509.Certificate, error) {
 	validFrom := time.Now()
 	validTo := validFrom.Add(10 * 365 * 24 * time.Hour)
 
 	serialNumberLimit := new(big.Int).Lsh(big.NewInt(1), 128)
 	serialNumber, err := rand.Int(rand.Reader, serialNumberLimit)
 	if err != nil {
-		return nil, nil, fmt.Errorf("Failed to generate serial number: %w", err)
+		return nil, fmt.Errorf("Failed to generate serial number: %w", err)
 	}
 
 	userEntry, err := user.Current()
@@ -363,7 +358,7 @@ func GenerateMemCert(client bool, addHosts bool) ([]byte, []byte, error) {
 	if addHosts {
 		hosts, err := mynames()
 		if err != nil {
-			return nil, nil, fmt.Errorf("Failed to get my hostname: %w", err)
+			return nil, fmt.Errorf("Failed to get my hostname: %w", err)
 		}
 
 		for _, h := range hosts {
@@ -380,7 +375,38 @@ func GenerateMemCert(client bool, addHosts bool) ([]byte, []byte, error) {
 		template.DNSNames = []string{"unspecified"}
 	}
 
-	derBytes, err := x509.CreateCertificate(rand.Reader, &template, &template, &privk.PublicKey, privk)
+	return &template, nil
+}
+
+// GenerateSignerCert creates a self-signed client certificate for an existing key.
+func GenerateSignerCert(signer crypto.Signer) ([]byte, error) {
+	template, err := certTemplate(true, false)
+	if err != nil {
+		return nil, err
+	}
+
+	derBytes, err := x509.CreateCertificate(rand.Reader, template, template, signer.Public(), signer)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to create certificate: %w", err)
+	}
+
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes}), nil
+}
+
+// GenerateMemCert creates client or server certificate and key pair,
+// returning them as byte arrays in memory.
+func GenerateMemCert(client bool, addHosts bool) ([]byte, []byte, error) {
+	privk, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return nil, nil, fmt.Errorf("Failed to generate key: %w", err)
+	}
+
+	template, err := certTemplate(client, addHosts)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	derBytes, err := x509.CreateCertificate(rand.Reader, template, template, &privk.PublicKey, privk)
 	if err != nil {
 		return nil, nil, fmt.Errorf("Failed to create certificate: %w", err)
 	}

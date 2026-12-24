@@ -2,6 +2,7 @@ package incus
 
 import (
 	"context"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -21,11 +22,21 @@ import (
 // It takes in parameters for client certificates, keys, Certificate Authority, server certificates,
 // a boolean for skipping verification, a proxy function, and a transport wrapper function.
 // It returns the HTTP client with the provided configurations and handles any errors that might occur during the setup process.
-func tlsHTTPClient(client *http.Client, tlsClientCert string, tlsClientKey string, tlsCA string, tlsServerCert string, insecureSkipVerify bool, identicalCertificate bool, proxyFunc func(req *http.Request) (*url.URL, error), transportWrapper func(t *http.Transport) HTTPTransporter) (*http.Client, error) {
+func tlsHTTPClient(client *http.Client, tlsClientCert string, tlsClientKey string, tlsClientSigner crypto.Signer, tlsCA string, tlsServerCert string, insecureSkipVerify bool, identicalCertificate bool, proxyFunc func(req *http.Request) (*url.URL, error), transportWrapper func(t *http.Transport) HTTPTransporter) (*http.Client, error) {
 	// Get the TLS configuration
 	tlsConfig, err := localtls.GetTLSConfigMem(tlsClientCert, tlsClientKey, tlsCA, tlsServerCert, insecureSkipVerify)
 	if err != nil {
 		return nil, err
+	}
+
+	// Authenticate through the signer when there's no key.
+	if tlsClientCert != "" && tlsClientKey == "" && tlsClientSigner != nil {
+		certBlock, _ := pem.Decode([]byte(tlsClientCert))
+		if certBlock == nil {
+			return nil, errors.New("Invalid client certificate")
+		}
+
+		tlsConfig.Certificates = []tls.Certificate{{Certificate: [][]byte{certBlock.Bytes}, PrivateKey: tlsClientSigner}}
 	}
 
 	// If asked for an exact match, skip normal validation.

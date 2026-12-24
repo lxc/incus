@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-19 19:24-0500\n"
+"POT-Creation-Date: 2026-12-23 10:19-0500\n"
 "PO-Revision-Date: 2026-11-24 19:14+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Swedish <https://hosted.weblate.org/projects/incus/cli/sv/>\n"
@@ -768,6 +768,16 @@ msgstr "- Partition %d"
 msgid "- Port %d (%s)"
 msgstr "- Port %d (%s)"
 
+#: cmd/incus/remote.go:598
+#, fuzzy
+msgid "--agent can only be used with TLS authentication"
+msgstr "--target kan endast användas med kluster"
+
+#: cmd/incus/remote.go:594
+#, fuzzy
+msgid "--agent can't be used with a TLS client keypair"
+msgstr "--target kan inte användas med instanser"
+
 #: cmd/incus/warning.go:270
 msgid "--all cannot be used together with other arguments"
 msgstr "--all kan inte användas tillsammans med andra argument"
@@ -882,12 +892,12 @@ msgstr "--target kan inte användas med instanser"
 msgid "--timestamp cannot be used with --format=%s"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
 
-#: cmd/incus/remote.go:551 cmd/incus/remote.go:901
+#: cmd/incus/remote.go:569 cmd/incus/remote.go:940
 #, fuzzy
 msgid "--tls-cert and --tls-key must be used together"
 msgstr "Målsökvägen och flaggan --listen kan inte användas tillsammans"
 
-#: cmd/incus/remote.go:547
+#: cmd/incus/remote.go:565
 #, fuzzy
 msgid "--tls-p12 can't be used with --tls-cert or --tls-key"
 msgstr "--no-profiles kan inte användas tillsammans med --refresh"
@@ -902,7 +912,14 @@ msgid ""
 "A PK certificate is already enrolled; remove it first to enroll a new one"
 msgstr ""
 
-#: cmd/incus/remote.go:913
+#: cmd/incus/remote.go:1130
+#, c-format
+msgid ""
+"A certificate already exists for an SSH agent key, remove %s to use another "
+"key"
+msgstr ""
+
+#: cmd/incus/remote.go:952
 msgid "A client certificate is already present"
 msgstr "Ett klientcertifikat finns redan"
 
@@ -955,11 +972,11 @@ msgstr "ARKITEKTUR"
 msgid "ATTRIBUTES"
 msgstr "ATTRIBUTE"
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:1333
 msgid "AUTH TYPE"
 msgstr "AUTENTISERINGSTYP"
 
-#: cmd/incus/remote.go:155
+#: cmd/incus/remote.go:156
 msgid "Accept certificate"
 msgstr "Acceptera certifikat"
 
@@ -1034,11 +1051,11 @@ msgstr "Lägg till medlem i grupp"
 msgid "Add new aliases"
 msgstr "Lägg till nya alias"
 
-#: cmd/incus/remote.go:138
+#: cmd/incus/remote.go:139
 msgid "Add new remote servers"
 msgstr "Lägg till nya fjärrservrar"
 
-#: cmd/incus/remote.go:139
+#: cmd/incus/remote.go:140
 msgid ""
 "Add new remote servers\n"
 "\n"
@@ -1171,7 +1188,7 @@ msgstr "Adress: %v"
 msgid "Addresses"
 msgstr "Addres: %s"
 
-#: cmd/incus/remote.go:439
+#: cmd/incus/remote.go:457
 msgid "Addresses cannot be empty"
 msgstr "Adresser kan inte vara tomma"
 
@@ -1239,7 +1256,7 @@ msgstr "Alla profiler borttagna från %s"
 msgid "All projects"
 msgstr "Alla projekt"
 
-#: cmd/incus/remote.go:335
+#: cmd/incus/remote.go:353
 msgid "All server addresses are unavailable"
 msgstr "Alla serveradresser är otillgängliga"
 
@@ -1359,12 +1376,16 @@ msgstr ""
 msgid "Attributes"
 msgstr ""
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:167
+msgid "Authenticate with a key held by the SSH agent"
+msgstr ""
+
+#: cmd/incus/remote.go:1333
 #, fuzzy
 msgid "Authentication type"
 msgstr "Automatisk förhandling: %v"
 
-#: cmd/incus/remote.go:785
+#: cmd/incus/remote.go:816
 #, c-format
 msgid "Authentication type '%s' not supported by server"
 msgstr "Autentiseringstyp '%s' stöds inte av servern"
@@ -1392,7 +1413,7 @@ msgstr "Automatiskt (icke-interaktivt) läge"
 msgid "Available Commands"
 msgstr "Tillgängliga kommandon:"
 
-#: cmd/incus/remote.go:195
+#: cmd/incus/remote.go:197
 msgid "Available projects:"
 msgstr "Tillgängliga projekt:"
 
@@ -1474,7 +1495,7 @@ msgstr "Certifikatets fingeravtryck: %s"
 msgid "Base image fingerprint (short)"
 msgstr "Certifikatets fingeravtryck: %s"
 
-#: cmd/incus/remote.go:162
+#: cmd/incus/remote.go:163
 msgid "Binary helper for retrieving credentials"
 msgstr "Binär hjälpfunktion för hämtning av inloggningsuppgifter"
 
@@ -1603,7 +1624,7 @@ msgstr "Kan inte läsa från miljöfil: %w"
 msgid "Can't read from stdin: %w"
 msgstr "Kan inte läsa från stdin: %w"
 
-#: cmd/incus/remote.go:1577
+#: cmd/incus/remote.go:1645
 msgid "Can't remove the default remote"
 msgstr "Kan inte ta bort standardfjärrkontrollen"
 
@@ -1673,7 +1694,7 @@ msgstr "Starta instansen"
 msgid "Cannot copy within the same volume %s"
 msgstr "Kopiering av lagringsvolymen: %s"
 
-#: cmd/incus/remote.go:618
+#: cmd/incus/remote.go:652
 msgid "Cannot mix HTTPS and Unix URLs"
 msgstr "Kan inte blanda HTTPS- och Unix-URL:er"
 
@@ -1736,7 +1757,7 @@ msgstr "Certifikatstoken för %s borttaget"
 msgid "Certificate description"
 msgstr "Certifikatbeskrivning"
 
-#: cmd/incus/remote.go:394
+#: cmd/incus/remote.go:412
 #, c-format
 msgid ""
 "Certificate fingerprint mismatch between certificate token and server %q"
@@ -1752,7 +1773,7 @@ msgstr ""
 "Certifikatets fingeravtryck stämmer inte överens mellan anslutningstoken och "
 "klustermedlem %q"
 
-#: cmd/incus/remote.go:696
+#: cmd/incus/remote.go:727
 #, c-format
 msgid "Certificate fingerprint: %s"
 msgstr "Certifikatets fingeravtryck: %s"
@@ -1781,7 +1802,7 @@ msgstr "Välj %s:"
 msgid "Client %s certificate add token:"
 msgstr "Klient %s certifikat lägg till token:"
 
-#: cmd/incus/remote.go:842
+#: cmd/incus/remote.go:881
 msgid "Client certificate now trusted by server:"
 msgstr "Klientcertifikatet är nu betrott av servern:"
 
@@ -2174,7 +2195,7 @@ msgid "Could not write new remote certificate for remote '%s' with error: %v"
 msgstr ""
 "Det gick inte att skriva ett nytt fjärrcertifikat för fjärr '%s' med fel: %v"
 
-#: cmd/incus/remote.go:718
+#: cmd/incus/remote.go:749
 #, c-format
 msgid "Could not write server cert file %q: %w"
 msgstr "Kunde inte skriva servercertifikatfilen %q: %w"
@@ -3059,7 +3080,7 @@ msgstr ""
 "ett värde\n"
 "  för adressen om det ännu inte har angetts."
 
-#: cmd/incus/remote.go:882
+#: cmd/incus/remote.go:921
 msgid "Encrypt the private key with a password"
 msgstr ""
 
@@ -3621,7 +3642,7 @@ msgstr "Misslyckades med att starta sshfs: %w"
 msgid "Failed to accept incoming connection: %w"
 msgstr "Det gick inte att acceptera inkommande anslutning: %w"
 
-#: cmd/incus/remote.go:345
+#: cmd/incus/remote.go:363
 msgid "Failed to add remote"
 msgstr "Det gick inte att lägga till fjärrkontrollen"
 
@@ -3681,7 +3702,7 @@ msgstr "Det gick inte att skapa säkerhetskopia: %v"
 msgid "Failed to create bitmap: %w"
 msgstr "Det gick inte att skapa säkerhetskopia: %v"
 
-#: cmd/incus/remote.go:416
+#: cmd/incus/remote.go:434
 #, c-format
 msgid "Failed to create certificate: %w"
 msgstr "Det gick inte att skapa certifikatet: %w"
@@ -3738,7 +3759,7 @@ msgstr "Det gick inte att hämta säkerhetskopian av lagringsbucket: %w"
 msgid "Failed to fetch storage volume backup file: %w"
 msgstr "Det gick inte att hämta säkerhetskopian av lagringsvolymen: %w"
 
-#: cmd/incus/remote.go:428
+#: cmd/incus/remote.go:446
 #, c-format
 msgid "Failed to find project: %w"
 msgstr "Projektet kunde inte hittas: %w"
@@ -3747,6 +3768,11 @@ msgstr "Projektet kunde inte hittas: %w"
 #, fuzzy, c-format
 msgid "Failed to get bitmap: %w"
 msgstr "Misslyckades med att begära dump: %w"
+
+#: cmd/incus/remote.go:1136 cmd/incus/remote.go:1154
+#, fuzzy, c-format
+msgid "Failed to get certificate: %w"
+msgstr "Det gick inte att skapa certifikatet: %w"
 
 #: cmd/incus/low_level.go:599 cmd/incus/low_level.go:624
 #, c-format
@@ -3948,7 +3974,7 @@ msgstr "Det gick inte att uppdatera klustermedlemmens status: %w"
 msgid "Failed to walk path for %s: %s"
 msgstr "Kunde inte gå sökvägen för %s: %s"
 
-#: cmd/incus/remote.go:402
+#: cmd/incus/remote.go:420
 #, c-format
 msgid "Failed to write server cert file %q: %w"
 msgstr "Det gick inte att skriva servercertifikatfilen %q: %w"
@@ -3992,6 +4018,10 @@ msgstr "Fingeravtryck: %s"
 #, fuzzy
 msgid "Fingerprint (short)"
 msgstr "Fingeravtryck: %s"
+
+#: cmd/incus/remote.go:1092
+msgid "Fingerprint or comment of the SSH agent key to use"
+msgstr ""
 
 #: cmd/incus/image.go:985
 #, c-format
@@ -4171,7 +4201,7 @@ msgstr "Format (json|pretty|yaml)"
 msgid "Format (man|md|rest|yaml)"
 msgstr "Format (man|md|rest|yaml)"
 
-#: cmd/incus/remote.go:1049
+#: cmd/incus/remote.go:1090
 msgid "Format (pem|pfx)"
 msgstr "Format (pem|pfx)"
 
@@ -4257,7 +4287,7 @@ msgstr "GUID"
 msgid "GID: %d"
 msgstr "ID: %d"
 
-#: cmd/incus/remote.go:1268
+#: cmd/incus/remote.go:1336
 msgid "GLOBAL"
 msgstr "GLOBALT"
 
@@ -4281,11 +4311,11 @@ msgstr "GUID"
 msgid "GUID NAME"
 msgstr "GUID-NAMN"
 
-#: cmd/incus/remote.go:1155
+#: cmd/incus/remote.go:1223
 msgid "Generate a client token derived from the client certificate"
 msgstr "Generera en klienttoken som härrör från klientcertifikatet"
 
-#: cmd/incus/remote.go:1156
+#: cmd/incus/remote.go:1224
 msgid ""
 "Generate a client trust token derived from the existing client certificate "
 "and private key.\n"
@@ -4338,12 +4368,12 @@ msgstr ""
 msgid "Generate manpages for all commands"
 msgstr "Skapa man-sidor för alla kommandon"
 
-#: cmd/incus/remote.go:874
+#: cmd/incus/remote.go:913
 msgid "Generate the client certificate"
 msgstr "Skapa klientcertifikatet"
 
-#: cmd/incus/remote.go:314 cmd/incus/remote.go:625 cmd/incus/remote.go:931
-#: cmd/incus/remote.go:1075 cmd/incus/remote.go:1181
+#: cmd/incus/remote.go:328 cmd/incus/remote.go:970 cmd/incus/remote.go:1142
+#: cmd/incus/remote.go:1249
 msgid "Generating a client certificate. This may take a minute..."
 msgstr "Genererar ett klientcertifikat. Detta kan ta en minut..."
 
@@ -4645,7 +4675,7 @@ msgstr "IP-adresser"
 msgid "IP addresses:"
 msgstr "IP-adresser:"
 
-#: cmd/incus/remote.go:133 cmd/incus/remote.go:1647
+#: cmd/incus/remote.go:134 cmd/incus/remote.go:1715
 msgid "IP/FQDN/URL"
 msgstr "IP/fullständigt kvalificerat domännamn/URL"
 
@@ -4961,7 +4991,7 @@ msgstr "Ogiltigt GUID: %s"
 msgid "Invalid IP address or DNS name"
 msgstr "Ogiltig IP-adress eller DNS-namn"
 
-#: cmd/incus/remote.go:276
+#: cmd/incus/remote.go:278
 #, fuzzy, c-format
 msgid "Invalid TLS client keypair: %w"
 msgstr "Ogiltigt anslutningstoken: %w"
@@ -4972,7 +5002,7 @@ msgstr "Ogiltigt anslutningstoken: %w"
 msgid "Invalid URL %q: %w"
 msgstr "Ogiltig URL %q: %w"
 
-#: cmd/incus/remote.go:461
+#: cmd/incus/remote.go:479
 #, c-format
 msgid "Invalid URL scheme \"%s\" in \"%s\""
 msgstr "Ogiltigt URL-schema \"%s\" i \"%s\""
@@ -5002,7 +5032,7 @@ msgstr "Ogiltigt booleskt värde: %s"
 msgid "Invalid certificate"
 msgstr "Ogiltigt certifikat"
 
-#: cmd/incus/remote.go:1065
+#: cmd/incus/remote.go:1108
 #, c-format
 msgid "Invalid certificate format %q"
 msgstr "Ogiltigt certifikatformat %q"
@@ -5090,7 +5120,7 @@ msgstr "Ogiltig peer-typ"
 msgid "Invalid port %q"
 msgstr "Ogiltig port %q"
 
-#: cmd/incus/remote.go:597
+#: cmd/incus/remote.go:631
 #, c-format
 msgid "Invalid protocol: %s"
 msgstr "Ogiltigt protokoll: %s"
@@ -5155,7 +5185,7 @@ msgstr "För att ansluta sig till ett befintligt kluster krävs root-behörighet
 msgid "Keep the image up to date after initial copy"
 msgstr "Håll avbilden uppdaterad efter den första kopieringen"
 
-#: cmd/incus/remote.go:1753 cmd/incus/remote.go:1757
+#: cmd/incus/remote.go:1821 cmd/incus/remote.go:1825
 msgid "Keepalive timeouts must be positive integers"
 msgstr "Keepalive-tidsgränser måste vara positiva heltal"
 
@@ -5665,11 +5695,11 @@ msgstr ""
 "    u - Antal referenser (används av)\n"
 "    U - Aktuell diskanvändning"
 
-#: cmd/incus/remote.go:1240
+#: cmd/incus/remote.go:1308
 msgid "List the available remotes"
 msgstr "Lista tillgängliga fjärrkontroller"
 
-#: cmd/incus/remote.go:1241
+#: cmd/incus/remote.go:1309
 #, fuzzy
 msgid ""
 "List the available remotes\n"
@@ -5873,7 +5903,7 @@ msgstr "MTU"
 msgid "MTU: %d"
 msgstr "MTU: %d"
 
-#: cmd/incus/remote.go:161
+#: cmd/incus/remote.go:162
 msgid "Maintain remote connection for faster commands"
 msgstr "Behåll fjärranslutningen för snabbare kommandon"
 
@@ -6122,7 +6152,7 @@ msgstr "Hantera betrodda kunder"
 msgid "Manage warnings"
 msgstr "Hantera varningar"
 
-#: cmd/incus/remote.go:875
+#: cmd/incus/remote.go:914
 msgid ""
 "Manually trigger the generation of a client certificate\n"
 "\n"
@@ -6389,7 +6419,7 @@ msgstr "Måste köras som root för att importera från katalogen"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1262 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1330 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
@@ -6507,7 +6537,7 @@ msgstr "NVRM-version: %v"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1262 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1330 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1496
 #: cmd/incus/storage_volume.go:1546 cmd/incus/storage_volume.go:1590
@@ -6551,7 +6581,7 @@ msgstr "Namn på befintlig brygga eller värdgränssnitt:"
 msgid "Name of the new storage pool"
 msgstr "Namn på den nya lagringspoolen"
 
-#: cmd/incus/remote.go:200
+#: cmd/incus/remote.go:202
 msgid "Name of the project to use for this remote:"
 msgstr "Namn på projektet som ska användas för denna fjärrkontroll:"
 
@@ -6940,7 +6970,7 @@ msgstr ""
 msgid "Only \"custom\" volumes can be rebuilt"
 msgstr "Endast \"anpassade\" volymer kan återskapas"
 
-#: cmd/incus/remote.go:583
+#: cmd/incus/remote.go:617
 msgid "Only https URLs are supported for oci and simplestreams"
 msgstr "Endast https-URL:er stöds för oci och simplestreams"
 
@@ -7030,6 +7060,10 @@ msgstr "PEER"
 msgid "PERSISTENT"
 msgstr ""
 
+#: cmd/incus/remote.go:1120
+msgid "PFX export isn't possible for SSH agent keys"
+msgstr ""
+
 #: cmd/incus/list.go:108
 msgid "PID"
 msgstr "PID"
@@ -7063,11 +7097,11 @@ msgstr "PROJEKT"
 msgid "PROJECTS"
 msgstr "PROJEKT"
 
-#: cmd/incus/remote.go:1264
+#: cmd/incus/remote.go:1332
 msgid "PROTOCOL"
 msgstr "PROTOKOLL"
 
-#: cmd/incus/image.go:1079 cmd/incus/remote.go:1266
+#: cmd/incus/image.go:1079 cmd/incus/remote.go:1334
 msgid "PUBLIC"
 msgstr "PUBLIK"
 
@@ -7083,8 +7117,8 @@ msgstr "Skickade paket"
 msgid "Partitions:"
 msgstr "Partitioner:"
 
-#: cmd/incus/main.go:585 cmd/incus/remote.go:233 cmd/incus/remote.go:923
-#: cmd/incus/remote.go:1114
+#: cmd/incus/main.go:585 cmd/incus/remote.go:235 cmd/incus/remote.go:962
+#: cmd/incus/remote.go:1182
 #, c-format
 msgid "Password for %s: "
 msgstr "Lösenord för %s: "
@@ -7107,12 +7141,12 @@ msgstr ""
 msgid "Path to the existing block device:"
 msgstr "Sökväg till befintlig blockenhet:"
 
-#: cmd/incus/remote.go:883
+#: cmd/incus/remote.go:922
 #, fuzzy
 msgid "Path to the generated TLS client certificate"
 msgstr "Skapa klientcertifikatet"
 
-#: cmd/incus/remote.go:884
+#: cmd/incus/remote.go:923
 msgid "Path to the generated TLS client key"
 msgstr ""
 
@@ -7136,7 +7170,7 @@ msgstr "Utför en inkrementell kopiering"
 msgid "Please create those missing entries and then hit ENTER:"
 msgstr "Skapa de saknade posterna och tryck sedan på ENTER:"
 
-#: cmd/incus/remote.go:336
+#: cmd/incus/remote.go:354
 msgid ""
 "Please provide alternate server addresses separated with commas (empty to "
 "abort):"
@@ -7148,7 +7182,7 @@ msgstr ""
 msgid "Please provide join token:"
 msgstr "Ange anslutningstoken:"
 
-#: cmd/incus/remote.go:708
+#: cmd/incus/remote.go:739
 msgid "Please type 'y', 'n' or the fingerprint:"
 msgstr "Skriv 'y', 'n' eller fingeravtrycket:"
 
@@ -7244,7 +7278,7 @@ msgstr "Snygg rendering (förkortning för --format=pretty)"
 msgid "Print help"
 msgstr "Skriv ut hjälp"
 
-#: cmd/incus/remote.go:1046
+#: cmd/incus/remote.go:1087
 msgid "Print or retrieve the client certificate used by this Incus client"
 msgstr ""
 "Skriv ut eller hämta det klientcertifikat som används av denna Incus-klient"
@@ -7388,7 +7422,7 @@ msgstr "Projektbeskrivning"
 msgid "Project of the network"
 msgstr "Projekt att använda för fjärrkontrollen"
 
-#: cmd/incus/remote.go:160
+#: cmd/incus/remote.go:161
 msgid "Project to use for the remote"
 msgstr "Projekt att använda för fjärrkontrollen"
 
@@ -7405,7 +7439,7 @@ msgstr "Egenskaper:"
 msgid "Property not found"
 msgstr "Egenskap hittades inte"
 
-#: cmd/incus/remote.go:1264
+#: cmd/incus/remote.go:1332
 #, fuzzy
 msgid "Protocol"
 msgstr "protokoll"
@@ -7424,7 +7458,7 @@ msgstr "Angiven certifikatväg finns inte: %s"
 msgid "Proxy timeout (exits when no connections)"
 msgstr "Proxy-timeout (avslutas när inga anslutningar finns)"
 
-#: cmd/incus/remote.go:159
+#: cmd/incus/remote.go:160
 msgid "Public image server"
 msgstr "Publik avbildningsserver"
 
@@ -7600,23 +7634,23 @@ msgstr "Uppdateringsinstans: %s"
 msgid "Refreshing the image: %s"
 msgstr "Uppdaterar avbildningen: %s"
 
-#: cmd/incus/remote.go:537 cmd/incus/remote.go:1470
+#: cmd/incus/remote.go:555 cmd/incus/remote.go:1538
 #, c-format
 msgid "Remote %s already exists"
 msgstr "Fjärrkontroll %s finns redan"
 
-#: cmd/incus/remote.go:1461 cmd/incus/remote.go:1565 cmd/incus/remote.go:1633
-#: cmd/incus/remote.go:1682 cmd/incus/remote.go:1763
+#: cmd/incus/remote.go:1529 cmd/incus/remote.go:1633 cmd/incus/remote.go:1701
+#: cmd/incus/remote.go:1750 cmd/incus/remote.go:1831
 #, c-format
 msgid "Remote %s doesn't exist"
 msgstr "Fjärrkontroll %s finns inte"
 
-#: cmd/incus/remote.go:1573
+#: cmd/incus/remote.go:1641
 #, c-format
 msgid "Remote %s is global and cannot be removed"
 msgstr "Fjärrkontroll %s är global och kan inte tas bort"
 
-#: cmd/incus/remote.go:1465 cmd/incus/remote.go:1569 cmd/incus/remote.go:1686
+#: cmd/incus/remote.go:1533 cmd/incus/remote.go:1637 cmd/incus/remote.go:1754
 #, c-format
 msgid "Remote %s is static and cannot be modified"
 msgstr "Fjärrservern %s är statisk och kan inte ändras"
@@ -7626,29 +7660,29 @@ msgstr "Fjärrservern %s är statisk och kan inte ändras"
 msgid "Remote name"
 msgstr "[<fjärr>:] <namn>"
 
-#: cmd/incus/remote.go:526
+#: cmd/incus/remote.go:544
 msgid "Remote names may not contain colons"
 msgstr "Fjärrnamn får inte innehålla kolon"
 
-#: cmd/incus/remote.go:523
+#: cmd/incus/remote.go:541
 msgid "Remote names may not contain colons; please provide an explicit one"
 msgstr "Fjärrnamn får inte innehålla kolon; vänligen ge en tydlig sådan"
 
-#: cmd/incus/remote.go:156
+#: cmd/incus/remote.go:157
 msgid "Remote trust token"
 msgstr "Fjärrtillförlitlighetstoken"
 
-#: cmd/incus/remote.go:163
+#: cmd/incus/remote.go:164
 #, fuzzy
 msgid "Remote-specific TLS client certificate (PEM)"
 msgstr "Skapa klientcertifikatet"
 
-#: cmd/incus/remote.go:164
+#: cmd/incus/remote.go:165
 #, fuzzy
 msgid "Remote-specific TLS client key (PEM or encrypted OpenSSH)"
 msgstr "Skapa klientcertifikatet"
 
-#: cmd/incus/remote.go:165
+#: cmd/incus/remote.go:166
 msgid "Remote-specific TLS client keypair (PKCS#12)"
 msgstr ""
 
@@ -7746,7 +7780,7 @@ msgstr "Ta bort portar från en lastbalanserare"
 msgid "Remove profiles from instances"
 msgstr "Ta bort profiler från instanser"
 
-#: cmd/incus/remote.go:1537 cmd/incus/remote.go:1538
+#: cmd/incus/remote.go:1605 cmd/incus/remote.go:1606
 msgid "Remove remotes"
 msgstr "Ta bort fjärrkontroller"
 
@@ -7816,7 +7850,7 @@ msgstr "Byt namn på profiler"
 msgid "Rename projects"
 msgstr "Byt namn på projekt"
 
-#: cmd/incus/remote.go:1426 cmd/incus/remote.go:1427
+#: cmd/incus/remote.go:1494 cmd/incus/remote.go:1495
 msgid "Rename remotes"
 msgstr "Byt namn på fjärrkontroller"
 
@@ -8036,7 +8070,7 @@ msgstr "TILLSTÅND"
 msgid "STATEFUL"
 msgstr "TILLSTÅNDSFULL"
 
-#: cmd/incus/remote.go:1267
+#: cmd/incus/remote.go:1335
 msgid "STATIC"
 msgstr "STATISK"
 
@@ -8108,15 +8142,15 @@ msgstr "Serienummer: %v"
 msgid "Serial: %s"
 msgstr "Serienummer: %s"
 
-#: cmd/incus/remote.go:158
+#: cmd/incus/remote.go:159
 msgid "Server authentication type (tls or oidc)"
 msgstr "Serverautentiseringstyp (tls eller oidc)"
 
-#: cmd/incus/remote.go:706
+#: cmd/incus/remote.go:737
 msgid "Server certificate NACKed by user"
 msgstr "Servercertifikat avvisat av användaren"
 
-#: cmd/incus/remote.go:838
+#: cmd/incus/remote.go:877
 msgid "Server doesn't trust us after authentication"
 msgstr "Servern litar inte på oss efter autentisering"
 
@@ -8130,7 +8164,7 @@ msgstr "Servern ingår inte i ett kluster"
 msgid "Server name"
 msgstr "Server: %s"
 
-#: cmd/incus/remote.go:157
+#: cmd/incus/remote.go:158
 msgid "Server protocol (incus, oci or simplestreams)"
 msgstr "Serverprotokoll (incus, oci eller simplestreams)"
 
@@ -8152,7 +8186,7 @@ msgstr "Ställ in konfigurationsnycklarna för en klustergrupp"
 msgid "Set a cluster member's configuration keys"
 msgstr "Ställ in konfigurationsnycklarna för en klustermedlem"
 
-#: cmd/incus/remote.go:1725 cmd/incus/remote.go:1726
+#: cmd/incus/remote.go:1793 cmd/incus/remote.go:1794
 msgid "Set a keepalive timeout for a remote"
 msgstr "Ställ in en keepalive-timeout för en fjärr"
 
@@ -8254,7 +8288,7 @@ msgstr ""
 "Värden som stöds för typen är \"custom\", \"container\" och \"virtual-"
 "machine\"."
 
-#: cmd/incus/remote.go:1653 cmd/incus/remote.go:1654
+#: cmd/incus/remote.go:1721 cmd/incus/remote.go:1722
 msgid "Set the URL(s) for the remote"
 msgstr "Ställ in URL:erna för fjärr"
 
@@ -8632,7 +8666,7 @@ msgstr ""
 msgid "Show the current project"
 msgstr "Visa det aktuella projektet"
 
-#: cmd/incus/remote.go:1013 cmd/incus/remote.go:1014
+#: cmd/incus/remote.go:1052 cmd/incus/remote.go:1053
 msgid "Show the default remote"
 msgstr "Visa standardfjärrkontrollen"
 
@@ -8997,7 +9031,7 @@ msgstr "Växling (topp)"
 msgid "Switch the current project"
 msgstr "Byt aktuellt projekt"
 
-#: cmd/incus/remote.go:1605 cmd/incus/remote.go:1606
+#: cmd/incus/remote.go:1673 cmd/incus/remote.go:1674
 msgid "Switch the default remote"
 msgstr "Byt standardfjärrkontroll"
 
@@ -9022,7 +9056,7 @@ msgstr "MÅL"
 msgid "TIMESTAMP"
 msgstr "TIDSSTÄMPEL"
 
-#: cmd/incus/remote.go:556
+#: cmd/incus/remote.go:574
 #, fuzzy
 msgid "TLS client certificates can only be used with the incus protocol"
 msgstr "--refresh kan endast användas med instanser"
@@ -9343,7 +9377,7 @@ msgstr "Objektet med taggen %q finns inte"
 msgid "The recovery process will be scanning the following storage pools:"
 msgstr "Återställningsprocessen kommer att skanna följande lagringspooler:"
 
-#: cmd/incus/remote.go:803
+#: cmd/incus/remote.go:842
 #, c-format
 msgid ""
 "The remote server doesn't trust our client certificate (fingerprint: %s)"
@@ -9576,7 +9610,7 @@ msgstr "Överföring av instans: %s"
 msgid "Transmit policy"
 msgstr "Överföringspolicy"
 
-#: cmd/incus/remote.go:810
+#: cmd/incus/remote.go:849
 #, c-format
 msgid "Trust token for %s: "
 msgstr "Förtroendetoken för %s: "
@@ -9647,7 +9681,7 @@ msgstr "OBEGRÄNSAD"
 msgid "UPLOAD DATE"
 msgstr "UPPLADDNINGSDATUM"
 
-#: cmd/incus/cluster.go:147 cmd/incus/remote.go:1263
+#: cmd/incus/cluster.go:147 cmd/incus/remote.go:1331
 #: cmd/incus/usage/usage.go:873
 msgid "URL"
 msgstr "URL"
@@ -9720,7 +9754,7 @@ msgstr ""
 msgid "Unable to parse owner %s: %w"
 msgstr "Det gick inte att analysera förinställningen: %w"
 
-#: cmd/incus/remote.go:389 cmd/incus/remote.go:407
+#: cmd/incus/remote.go:407 cmd/incus/remote.go:425
 msgid "Unavailable remote server"
 msgstr "Fjärrserver otillgänglig"
 
@@ -9782,7 +9816,7 @@ msgstr "Okänd konsoltyp %q"
 msgid "Unknown file type '%s'"
 msgstr "Okänd filtyp '%s'"
 
-#: cmd/incus/remote.go:1352
+#: cmd/incus/remote.go:1420
 #, fuzzy, c-format
 msgid "Unknown filter key %q"
 msgstr "Okänd filtyp '%s'"
@@ -10093,6 +10127,10 @@ msgstr ""
 "Använd lagringsdrivrutinens optimerade format (kan endast återställas på en "
 "liknande pool, ignoreras för ISO-lagringsvolymer)"
 
+#: cmd/incus/remote.go:1091
+msgid "Use the certificate of the key held by the SSH agent"
+msgstr ""
+
 #: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Använd med help eller --help för att visa underkommandon"
@@ -10390,16 +10428,16 @@ msgstr ""
 msgid "Whether the project uses a dedicated set of storage volumes"
 msgstr ""
 
-#: cmd/incus/remote.go:1268
+#: cmd/incus/remote.go:1336
 msgid "Whether the remote is global to the system"
 msgstr ""
 
-#: cmd/incus/remote.go:1266
+#: cmd/incus/remote.go:1334
 #, fuzzy
 msgid "Whether the remote is public"
 msgstr "Gör den här bilden offentlig"
 
-#: cmd/incus/remote.go:1267
+#: cmd/incus/remote.go:1335
 msgid "Whether the remote is statically defined"
 msgstr ""
 
@@ -10606,7 +10644,7 @@ msgstr "kommandoradsargument"
 msgid "condition"
 msgstr "villkor"
 
-#: cmd/incus/project.go:527 cmd/incus/remote.go:1281
+#: cmd/incus/project.go:527 cmd/incus/remote.go:1349
 msgid "current"
 msgstr "nuvarande"
 
@@ -11384,7 +11422,7 @@ msgid ""
 "    Upload a file to local instance \"c1\"."
 msgstr ""
 
-#: cmd/incus/remote.go:1727
+#: cmd/incus/remote.go:1795
 msgid ""
 "incus remote set-keepalive my-remote 30\n"
 "    Set a keepalive with 30 seconds timeout for my-remote\n"
@@ -11804,7 +11842,7 @@ msgstr "timeout för keepalive"
 msgid "key"
 msgstr "nyckel"
 
-#: cmd/incus/remote.go:1291
+#: cmd/incus/remote.go:1359
 msgid "last"
 msgstr "sista"
 
@@ -11820,7 +11858,7 @@ msgstr "lyssna port"
 msgid "member"
 msgstr "medlem"
 
-#: cmd/incus/remote.go:705
+#: cmd/incus/remote.go:736
 msgid "n"
 msgstr "n"
 
@@ -11858,7 +11896,7 @@ msgstr "no_color måste vara ett booleskt värde"
 msgid "not enough arguments; expected a value for %s"
 msgstr "inte tillräckligt med argument; förväntade sig ett värde för %s"
 
-#: cmd/incus/remote.go:697
+#: cmd/incus/remote.go:728
 msgid "ok (y/n/[fingerprint])?"
 msgstr "ok (y/n/[fingeravtryck])?"
 
@@ -11969,7 +12007,7 @@ msgstr "mål %s"
 msgid "template"
 msgstr "mall"
 
-#: cmd/incus/remote.go:133 cmd/incus/usage/usage.go:871
+#: cmd/incus/remote.go:134 cmd/incus/usage/usage.go:871
 msgid "token"
 msgstr "token"
 
@@ -12047,7 +12085,7 @@ msgstr "Lista tillgängliga fjärrkontroller"
 msgid "with --expanded"
 msgstr ""
 
-#: cmd/incus/remote.go:707
+#: cmd/incus/remote.go:738
 msgid "y"
 msgstr "j"
 
