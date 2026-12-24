@@ -135,6 +135,30 @@ func LinkByName(name string) (LinkInfo, error) {
 	}, nil
 }
 
+// LinkList returns the name, kind and master of all links from a single dump.
+func LinkList() ([]Link, error) {
+	netlinkLinks, err := dumpRetry(netlink.LinkList)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to list links: %w", err)
+	}
+
+	names := make(map[int]string, len(netlinkLinks))
+	for _, link := range netlinkLinks {
+		names[link.Attrs().Index] = link.Attrs().Name
+	}
+
+	links := make([]Link, 0, len(netlinkLinks))
+	for _, link := range netlinkLinks {
+		links = append(links, Link{
+			Name:   link.Attrs().Name,
+			Kind:   link.Type(),
+			Master: names[link.Attrs().MasterIndex],
+		})
+	}
+
+	return links, nil
+}
+
 // SetUp enables the link device.
 func (l *Link) SetUp() error {
 	return netlink.LinkSetUp(&netlink.GenericLink{

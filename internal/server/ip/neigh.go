@@ -57,7 +57,9 @@ func (n *Neigh) Show() ([]Neigh, error) {
 		return nil, err
 	}
 
-	netlinkNeighbors, err := netlink.NeighList(link.Attrs().Index, netlink.FAMILY_ALL)
+	netlinkNeighbors, err := dumpRetry(func() ([]netlink.Neigh, error) {
+		return netlink.NeighList(link.Attrs().Index, netlink.FAMILY_ALL)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("Failed to get neighbors for link %q: %w", n.DevName, err)
 	}
