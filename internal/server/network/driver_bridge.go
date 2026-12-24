@@ -3655,8 +3655,8 @@ func (n *bridge) UsesDNSMasq() bool {
 }
 
 func (n *bridge) deleteChildren() error {
-	// Get a list of interfaces
-	ifaces, err := net.Interfaces()
+	// Get all the links at once, looking them up one by one doesn't scale.
+	links, err := ip.LinkList()
 	if err != nil {
 		return err
 	}
@@ -3675,19 +3675,13 @@ func (n *bridge) deleteChildren() error {
 		"dummy",
 	}
 
-	for _, iface := range ifaces {
-		l, err := ip.LinkByName(iface.Name)
-		if err != nil {
-			// If we can't load the link, chances are the interface isn't one that we should be deleting.
-			continue
-		}
-
-		if slices.Contains(externalInterfaces, iface.Name) || !slices.Contains(kinds, l.Kind) {
+	for _, l := range links {
+		if slices.Contains(externalInterfaces, l.Name) || !slices.Contains(kinds, l.Kind) {
 			continue
 		}
 
 		// Also remove detached devices left behind by a failed start.
-		orphan := l.Master == "" && strings.HasPrefix(iface.Name, n.name+"-")
+		orphan := l.Master == "" && strings.HasPrefix(l.Name, n.name+"-")
 		if l.Master != n.name && !orphan {
 			continue
 		}
