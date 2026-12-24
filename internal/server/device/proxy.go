@@ -380,7 +380,7 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 			}
 
 			// Poll log file a few times until we see "Started" to indicate successful start.
-			for range 10 {
+			for range 100 {
 				started, err := d.checkProcStarted(logPath)
 				if err != nil {
 					_ = p.Stop()
@@ -391,7 +391,7 @@ func (d *proxy) Start() (*deviceConfig.RunConfig, error) {
 					return nil
 				}
 
-				time.Sleep(time.Second)
+				time.Sleep(100 * time.Millisecond)
 			}
 
 			_ = p.Stop()
