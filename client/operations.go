@@ -377,6 +377,7 @@ func (op *operation) setupListener() error {
 		// A deliberate disconnection, don't try to reconnect.
 		if listener.err == nil {
 			op.Err = "Lost connection to the event listener"
+			op.listener = nil
 			op.closeChActive()
 			op.handlerLock.Unlock()
 
@@ -386,6 +387,7 @@ func (op *operation) setupListener() error {
 		// Websocket operations can't be resumed as their data connections are gone too.
 		if op.Class == api.OperationClassWebsocket {
 			op.Err = fmt.Sprintf("Lost connection to the event listener: %v", listener.err)
+			op.listener = nil
 			op.closeChActive()
 			op.handlerLock.Unlock()
 
