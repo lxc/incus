@@ -8,11 +8,11 @@ msgstr ""
 "Project-Id-Version: incus\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
 "POT-Creation-Date: 2026-12-23 10:19-0500\n"
-"PO-Revision-Date: 2026-12-21 20:31+0000\n"
+"PO-Revision-Date: 2026-12-24 09:02+0000\n"
 "Last-Translator: Américo Monteiro <a-"
 "monteiro@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/"
-">\n"
+"Language-Team: Portuguese <https://hosted.weblate.org/projects/incus/cli/pt/>"
+"\n"
 "Language: pt\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -772,14 +772,12 @@ msgid "- Port %d (%s)"
 msgstr "- Porto %d (%s)"
 
 #: cmd/incus/remote.go:598
-#, fuzzy
 msgid "--agent can only be used with TLS authentication"
-msgstr "--target só pode ser usado com agrupamentos"
+msgstr "--agent só pode ser usado com autenticação TLS"
 
 #: cmd/incus/remote.go:594
-#, fuzzy
 msgid "--agent can't be used with a TLS client keypair"
-msgstr "--target não pode ser usado com instâncias"
+msgstr "--agent não pode ser usado com um par de chaves de cliente TLS"
 
 #: cmd/incus/warning.go:270
 msgid "--all cannot be used together with other arguments"
@@ -918,6 +916,8 @@ msgid ""
 "A certificate already exists for an SSH agent key, remove %s to use another "
 "key"
 msgstr ""
+"Já existe um certificado para uma chave de agente SSH, remova %s para usar "
+"outra chave"
 
 #: cmd/incus/remote.go:952
 msgid "A client certificate is already present"
@@ -1378,7 +1378,7 @@ msgstr "Atributos"
 
 #: cmd/incus/remote.go:167
 msgid "Authenticate with a key held by the SSH agent"
-msgstr ""
+msgstr "Autenticar com uma chave mantida pelo agente SSH"
 
 #: cmd/incus/remote.go:1333
 msgid "Authentication type"
@@ -3774,9 +3774,9 @@ msgid "Failed to get bitmap: %w"
 msgstr "Falhou ao obter mapa de bits: %w"
 
 #: cmd/incus/remote.go:1136 cmd/incus/remote.go:1154
-#, fuzzy, c-format
+#, c-format
 msgid "Failed to get certificate: %w"
-msgstr "Falhou ao criar certificado: %w"
+msgstr "Falhou ao obter certificado: %w"
 
 #: cmd/incus/low_level.go:599 cmd/incus/low_level.go:624
 #, c-format
@@ -4023,7 +4023,7 @@ msgstr "Impressão digital (curta)"
 
 #: cmd/incus/remote.go:1092
 msgid "Fingerprint or comment of the SSH agent key to use"
-msgstr ""
+msgstr "Impressão digital ou comentário da chave de gente SSH a usar"
 
 #: cmd/incus/image.go:985
 #, c-format
@@ -6954,7 +6954,7 @@ msgstr "PERSISTENTE"
 
 #: cmd/incus/remote.go:1120
 msgid "PFX export isn't possible for SSH agent keys"
-msgstr ""
+msgstr "Exportação PFX não é possível para chaves de agente SSH"
 
 #: cmd/incus/list.go:108
 msgid "PID"
@@ -10031,7 +10031,7 @@ msgstr ""
 
 #: cmd/incus/remote.go:1091
 msgid "Use the certificate of the key held by the SSH agent"
-msgstr ""
+msgstr "Usar o certificado da chave mantida pelo agente SSH"
 
 #: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
