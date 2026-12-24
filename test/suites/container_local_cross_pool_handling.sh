@@ -83,7 +83,16 @@ test_container_local_cross_pool_handling() {
                 incus move c2 -s "${originalPool}"
                 incus config get c2 volatile.apply_template | grep create
                 incus storage volume show "${originalPool}" container/c2
-                incus delete -f c2
+
+                # Check that a move doesn't set a template trigger.
+                incus config unset c2 volatile.apply_template
+                incus move c2 -s "incustest-$(basename "${INCUS_DIR}")-${driver}1"
+                [ "$(incus config get c2 volatile.apply_template)" = "" ]
+
+                # Check that a move with a rename only sets the rename trigger.
+                incus move c2 c1 -s "${originalPool}"
+                [ "$(incus config get c1 volatile.apply_template)" = "rename" ]
+                incus delete -f c1
 
                 incus init testimage c1
                 incus snapshot create c1
