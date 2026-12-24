@@ -12,6 +12,8 @@ import (
 // eventChannelSize is the buffer size used for channels added without an explicit size.
 const eventChannelSize = 1000
 
+var errEventChannelFull = errors.New("Event channel is too far behind")
+
 // The EventListener struct is used to interact with an Incus event stream.
 type EventListener struct {
 	r         *ProtocolIncus
@@ -64,7 +66,7 @@ func (e *EventListener) send(event api.Event) {
 		case entry.ch <- event:
 		default:
 			// Dropping events would leave the reader with a silently incomplete view.
-			e.err = errors.New("Event channel is too far behind")
+			e.err = errEventChannelFull
 			e.ctxCancel()
 
 			return

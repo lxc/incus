@@ -268,9 +268,7 @@ func (op *operation) WaitContext(ctx context.Context) error {
 	return nil
 }
 
-// setupListener initiates an event listener for an operation and manages updates to the operation's state.
-// It adds handlers to process events, monitors the listener for completion or errors,
-// and triggers a manual refresh of the operation's state to prevent race conditions.
+// setupListener subscribes to operation events and refreshes the current state.
 func (op *operation) setupListener() error {
 	if op.skipListener {
 		return errors.New("Cannot set up event listener, client operation does not support event listeners")
@@ -297,82 +295,73 @@ func (op *operation) setupListener() error {
 
 	op.handlerReady = true
 
-	// Setup the handler
-	chReady := make(chan bool)
-	_, err := op.listener.AddHandler([]string{"operation"}, func(event api.Event) {
-		<-chReady
+	listener, opID := op.listener, op.ID
+	events := listener.AddChannel([]string{"operation"}, 0)
 
-		// We don't want concurrency while processing events
-		op.handlerLock.Lock()
-		defer op.handlerLock.Unlock()
+	// Re-register any user handlers (needed after a reconnection).
+	for _, target := range op.handlers {
+		listener.addTarget(target)
+	}
 
-		// Check if we're done already (because of another event)
-		if op.listener == nil {
-			return
-		}
-
-		// Get an operation struct out of this data
-		newOp := api.Operation{}
-		err := json.Unmarshal(event.Metadata, &newOp)
-		if err != nil || newOp.ID != op.ID {
-			return
-		}
-
-		// Update the struct
-		op.applyUpdate(newOp)
-
-		// And check if we're done
-		if op.StatusCode.IsFinal() {
-			op.listener.Disconnect()
-			op.listener = nil
-			op.closeChActive()
-			return
-		}
-	})
+	// Refresh after subscribing so updates during the request are queued.
+	err := op.Refresh()
 	if err != nil {
 		op.listener.Disconnect()
 		op.listener = nil
 		op.handlerReady = false
-		close(chReady)
 
 		return err
 	}
 
-	// Re-register any user handlers (needed after a reconnection).
-	for _, target := range op.handlers {
-		op.listener.addTarget(target)
+	// Check if not done already
+	if op.StatusCode.IsFinal() {
+		op.listener.Disconnect()
+		op.listener = nil
+		op.closeChActive()
+
+		if op.Err != "" {
+			return errors.New(op.Err)
+		}
+
+		return nil
 	}
 
-	// Monitor event listener
-	listener := op.listener
+	// Drain queued updates before treating a disconnect as an operation failure.
 	go func() {
-		<-chReady
+		for event := range events {
+			newOp := api.Operation{}
+			err := json.Unmarshal(event.Metadata, &newOp)
+			if err != nil || newOp.ID != opID {
+				continue
+			}
 
-		// We don't want concurrency while accessing the listener
+			op.handlerLock.Lock()
+			if op.listener != listener {
+				op.handlerLock.Unlock()
+				return
+			}
+
+			op.applyUpdate(newOp)
+			if op.StatusCode.IsFinal() {
+				listener.Disconnect()
+				op.listener = nil
+				op.closeChActive()
+				op.handlerLock.Unlock()
+				return
+			}
+
+			op.handlerLock.Unlock()
+		}
+
 		op.handlerLock.Lock()
-
-		// Check if we're done already (because of another event)
 		if op.listener != listener {
 			op.handlerLock.Unlock()
 			return
 		}
 
-		op.handlerLock.Unlock()
-
-		// Wait for the listener or operation to be done
-		select {
-		case <-listener.ctx.Done():
-		case <-op.chActive:
-			return
-		}
-
-		op.handlerLock.Lock()
-
-		// Check if the operation is done or moved to another listener.
-		if op.listener != listener {
-			op.handlerLock.Unlock()
-			return
-		}
+		// A full event channel cancels its listener without unregistering it.
+		listener.Disconnect()
+		op.listener = nil
 
 		// A deliberate disconnection, don't try to reconnect.
 		if listener.err == nil {
@@ -384,7 +373,8 @@ func (op *operation) setupListener() error {
 		}
 
 		// Websocket operations can't be resumed as their data connections are gone too.
-		if op.Class == api.OperationClassWebsocket {
+		// But, local event channel overflow preserves the data connections.
+		if op.Class == api.OperationClassWebsocket && !errors.Is(listener.err, errEventChannelFull) {
 			op.Err = fmt.Sprintf("Lost connection to the event listener: %v", listener.err)
 			op.closeChActive()
 			op.handlerLock.Unlock()
@@ -393,7 +383,6 @@ func (op *operation) setupListener() error {
 		}
 
 		// The connection failed, get ready for a reconnection attempt.
-		op.listener = nil
 		op.handlerReady = false
 		op.handlerLock.Unlock()
 
@@ -444,34 +433,6 @@ func (op *operation) setupListener() error {
 
 		op.handlerLock.Unlock()
 	}()
-
-	// And do a manual refresh to avoid races
-	err = op.Refresh()
-	if err != nil {
-		op.listener.Disconnect()
-		op.listener = nil
-		op.handlerReady = false
-		close(chReady)
-
-		return err
-	}
-
-	// Check if not done already
-	if op.StatusCode.IsFinal() {
-		op.listener.Disconnect()
-		op.listener = nil
-		op.closeChActive()
-		close(chReady)
-
-		if op.Err != "" {
-			return errors.New(op.Err)
-		}
-
-		return nil
-	}
-
-	// Start processing background updates
-	close(chReady)
 
 	return nil
 }
