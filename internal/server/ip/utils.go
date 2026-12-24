@@ -1,6 +1,7 @@
 package ip
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -31,6 +32,21 @@ func linkByName(name string) (netlink.Link, error) {
 	}
 
 	return link, nil
+}
+
+// dumpRetry reruns a netlink dump that got interrupted by a concurrent change.
+func dumpRetry[T any](dump func() (T, error)) (T, error) {
+	var ret T
+	var err error
+
+	for range 10 {
+		ret, err = dump()
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			break
+		}
+	}
+
+	return ret, err
 }
 
 func parseHandle(id string) (uint32, error) {

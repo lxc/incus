@@ -67,7 +67,9 @@ func (a *Addr) FlushDynamic() error {
 		return err
 	}
 
-	addrs, err := netlink.AddrList(link, int(a.Family))
+	addrs, err := dumpRetry(func() ([]netlink.Addr, error) {
+		return netlink.AddrList(link, int(a.Family))
+	})
 	if err != nil {
 		return fmt.Errorf("Failed to get addresses for device %s: %w", a.DevName, err)
 	}
@@ -93,7 +95,9 @@ func (a *Addr) Flush() error {
 		return err
 	}
 
-	addrs, err := netlink.AddrList(link, int(a.Family))
+	addrs, err := dumpRetry(func() ([]netlink.Addr, error) {
+		return netlink.AddrList(link, int(a.Family))
+	})
 	if err != nil {
 		return fmt.Errorf("Failed to get addresses for device %s: %w", a.DevName, err)
 	}
