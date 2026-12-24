@@ -183,7 +183,7 @@ func (r *ProtocolIncus) DoWebsocket(dialer websocket.Dialer, uri string, req *ht
 		return r.oidcClient.dial(dialer, uri, req)
 	}
 
-	return dialer.Dial(uri, req.Header)
+	return dialer.DialContext(req.Context(), uri, req.Header)
 }
 
 // addClientHeaders sets headers from client settings.
@@ -507,7 +507,7 @@ func (r *ProtocolIncus) rawWebsocket(url string) (*websocket.Conn, error) {
 	req := &http.Request{URL: &r.httpBaseURL, Header: http.Header{}}
 
 	// Establish the connection
-	conn, resp, err := r.DoWebsocket(dialer, url, req)
+	conn, resp, err := r.DoWebsocket(dialer, url, req.WithContext(r.ctx))
 	if err != nil {
 		if resp != nil {
 			apiResp, _, parseErr := r.parseResponse(resp)
