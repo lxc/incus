@@ -546,26 +546,28 @@ func evacuateMoveInstanceStep(ctx context.Context, inst instance.Instance, plan 
 	l := logger.AddContext(logger.Ctx{"project": instProject.Name, "instance": inst.Name()})
 
 	action := plan.action
+	if action != "migrate" && action != "live-migrate" && action != "refresh-migrate" {
+		// Done with this instance.
+		return nil
+	}
+
+	// The instance may have been stopped or deleted since the plan was made.
+	inst, err := evacuateReloadInstance(opts.s, inst)
+	if err != nil {
+		return err
+	}
+
+	if inst == nil {
+		return nil
+	}
+
 	isRunning := plan.isRunning
-	if action == "live-migrate" || action == "refresh-migrate" {
-		// Not stopped by us, so it may have stopped on its own or been deleted since the plan was made.
+	if action != "migrate" {
+		// Not stopped by us, so it may have stopped on its own.
 		isRunning = inst.IsRunning()
 		if !isRunning {
 			action = "migrate"
-
-			var err error
-			inst, err = evacuateReloadInstance(opts.s, inst)
-			if err != nil {
-				return err
-			}
-
-			if inst == nil {
-				return nil
-			}
 		}
-	} else if action != "migrate" {
-		// Done with this instance.
-		return nil
 	}
 
 	// Find a new location for the instance.
