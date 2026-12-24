@@ -23,7 +23,6 @@ import (
 	"github.com/lxc/incus/v7/internal/server/apparmor"
 	"github.com/lxc/incus/v7/internal/server/daemon"
 	"github.com/lxc/incus/v7/internal/server/db"
-	"github.com/lxc/incus/v7/internal/server/db/cluster"
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/device/nictype"
 	"github.com/lxc/incus/v7/internal/server/instance"
@@ -1974,12 +1973,7 @@ func (d *nicRouted) addressConflicts() (map[netip.Addr]bool, map[netip.Addr]bool
 			return err
 		}
 
-		filters := make([]cluster.InstanceFilter, 0, len(candidateIDs))
-		for _, id := range candidateIDs {
-			filters = append(filters, cluster.InstanceFilter{ID: &id})
-		}
-
-		return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+		return tx.InstanceListByID(ctx, func(inst db.InstanceArgs, p api.Project) error {
 			configured, assigned := d.peerAddresses(&inst, &p, []string{"ipv4", "ipv6"}, true)
 
 			// A configured address is only held once its instance got to start with it.
@@ -1999,7 +1993,7 @@ func (d *nicRouted) addressConflicts() (map[netip.Addr]bool, map[netip.Addr]bool
 			}
 
 			return nil
-		}, filters...)
+		}, candidateIDs)
 	})
 	if err != nil {
 		return nil, nil, err
