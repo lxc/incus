@@ -3209,6 +3209,12 @@ test_clustering_evacuation() {
     INCUS_DIR="${INCUS_ONE_DIR}" incus launch testimage o2 --target=node1 -s pool1 -c cluster.evacuate=migrate -c boot.host_shutdown_timeout=1 -c boot.stop.priority=2 -c boot.autostart.priority=1
     INCUS_DIR="${INCUS_ONE_DIR}" incus launch testimage o3 --project evac --target=node1 -s pool1 -c cluster.evacuate=migrate -c boot.host_shutdown_timeout=1 -c boot.autostart.priority=1
 
+    # A running instance with a NIC can be evacuated from a restricted project (the stop clears volatile.eth0.host_name).
+    INCUS_DIR="${INCUS_ONE_DIR}" incus project create evac-restricted -c features.images=false -c restricted=true -c restricted.devices.nic=allow
+    INCUS_DIR="${INCUS_ONE_DIR}" incus init testimage r1 --project evac-restricted --target=node1 -s pool1 -c cluster.evacuate=migrate
+    INCUS_DIR="${INCUS_ONE_DIR}" incus config device add r1 eth0 nic nictype=p2p --project evac-restricted
+    INCUS_DIR="${INCUS_ONE_DIR}" incus start r1 --project evac-restricted
+
     (INCUS_CLI_TIMEOUT=600 INCUS_DIR="${INCUS_TWO_DIR}" stdbuf -oL incus monitor --all-projects --type=lifecycle --format=json > "${TEST_DIR}/events.log" 2>&1) &
     MONITOR=$!
     sleep 2
@@ -3227,6 +3233,8 @@ test_clustering_evacuation() {
     INCUS_DIR="${INCUS_TWO_DIR}" incus rm -f o1 o2
     INCUS_DIR="${INCUS_TWO_DIR}" incus rm -f o3 --project evac
     INCUS_DIR="${INCUS_TWO_DIR}" incus project delete evac
+    INCUS_DIR="${INCUS_TWO_DIR}" incus rm -f r1 --project evac-restricted
+    INCUS_DIR="${INCUS_TWO_DIR}" incus project delete evac-restricted
 
     # Clean up
     INCUS_DIR="${INCUS_TWO_DIR}" incus rm -f c1
