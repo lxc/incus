@@ -5016,6 +5016,49 @@
 				]
 			}
 		},
+		"network_evpn": {
+			"common": {
+				"keys": [
+					{
+						"evpn.route_target": {
+							"default": "`\u003cevpn.route_target.asn of the VTEP\u003e:\u003cvxlan.vni\u003e`",
+							"longdesc": "For example to match the route target a switch uses for this VNI.",
+							"shortdesc": "Route target (`\u003casn\u003e:\u003cnumber\u003e`) of the EVPN instance",
+							"type": "string"
+						}
+					},
+					{
+						"network": {
+							"longdesc": "",
+							"shortdesc": "The VTEP network the VXLAN uses",
+							"type": "string"
+						}
+					},
+					{
+						"user.*": {
+							"longdesc": "",
+							"shortdesc": "User-provided free-form key/value pairs",
+							"type": "string"
+						}
+					},
+					{
+						"vxlan.vlan": {
+							"default": "the lowest free VLAN on the VTEP",
+							"longdesc": "",
+							"shortdesc": "VLAN of the VXLAN on the VTEP's bridge, only used on the host",
+							"type": "int"
+						}
+					},
+					{
+						"vxlan.vni": {
+							"longdesc": "",
+							"shortdesc": "VXLAN network identifier",
+							"type": "int"
+						}
+					}
+				]
+			}
+		},
 		"network_forward": {
 			"common": {
 				"keys": [
@@ -5984,6 +6027,50 @@
 							"longdesc": "",
 							"shortdesc": "The VLAN ID to attach to",
 							"type": "integer"
+						}
+					}
+				]
+			}
+		},
+		"network_vtep": {
+			"common": {
+				"keys": [
+					{
+						"evpn.route_target.asn": {
+							"default": "the local AS number of the EVPN daemon",
+							"longdesc": "Every member must build the same route target for a VNI, so set this when the members use their own\nAS numbers. A 4 byte AS number leaves 16 bits for the VNI.",
+							"shortdesc": "AS number of the automatic route targets (`\u003casn\u003e:\u003cvni\u003e`) of the EVPN networks on this VTEP",
+							"type": "int"
+						}
+					},
+					{
+						"local": {
+							"longdesc": "",
+							"scope": "local",
+							"shortdesc": "Local VTEP address of this member, one of its addresses",
+							"type": "string"
+						}
+					},
+					{
+						"mtu": {
+							"longdesc": "",
+							"shortdesc": "MTU of the bridge and its VXLAN device",
+							"type": "int"
+						}
+					},
+					{
+						"port": {
+							"default": "`4789`",
+							"longdesc": "",
+							"shortdesc": "UDP port of the VXLAN device",
+							"type": "int"
+						}
+					},
+					{
+						"user.*": {
+							"longdesc": "",
+							"shortdesc": "User-provided free-form key/value pairs",
+							"type": "string"
 						}
 					}
 				]

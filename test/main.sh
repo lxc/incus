@@ -344,6 +344,7 @@ run_standalone_network() {
     run_test test_network_dhcp_routes "network dhcp routes"
     run_test test_network_forward "network address forwards"
     run_test test_network_hwaddr_pattern "network MAC address pattern"
+    run_test test_network_evpn "network vtep and evpn"
     run_test test_network "network management"
     run_test test_network_ovn_acl "OVN network ACLs"
     run_test test_network_ovn_basic "OVN network basics"
