@@ -3,6 +3,7 @@ package acl
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
@@ -12,6 +13,8 @@ import (
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/util"
 )
+
+const firewallACLLogPrefix = "incus_acl"
 
 // FirewallApplyACLRules applies ACL rules to network firewall.
 func FirewallApplyACLRules(s *state.State, l logger.Logger, aclProjectName string, aclNet NetworkACLUsage) error {
@@ -57,6 +60,21 @@ func ValidateFirewallACLs(s *state.State, projectName string, aclNames ...string
 	})
 }
 
+func firewallACLLogName(aclDeviceName string, aclName string, direction string, ruleIndex int) string {
+	var ruleIndexFormatted string
+
+	if ruleIndex < 0 {
+		ruleIndexFormatted = "default"
+	} else {
+		ruleIndexFormatted = strconv.Itoa(ruleIndex)
+	}
+
+	// 128 chars max.			https://git.netfilter.org/nftables/tree/include/linux/netfilter/nf_log.h?id=8f56db64be3f2c57a196a5eaef0286ec71782950#n13
+	// Letters digits and /-_.	https://git.netfilter.org/nftables/tree/src/scanner.l?id=c97331a380f5ab2615d608763252ca84ed15378f#n131
+	// We use / as a separator so it's easy to identify each part in the logs (/ is disallowed in the ACL names and device names)
+	return fmt.Sprintf("%s/%s/%s/%s/%s", firewallACLLogPrefix, aclName, aclDeviceName, direction, ruleIndexFormatted)
+}
+
 // FirewallACLRules returns ACL rules for network firewall.
 func FirewallACLRules(s *state.State, aclDeviceName string, aclProjectName string, config map[string]string) ([]firewallDrivers.ACLRule, error) {
 	var dropRules []firewallDrivers.ACLRule
@@ -65,7 +83,7 @@ func FirewallACLRules(s *state.State, aclDeviceName string, aclProjectName strin
 	var allowStatelessRules []firewallDrivers.ACLRule
 
 	// convertACLRules converts the ACL rules to Firewall ACL rules.
-	convertACLRules := func(direction string, logPrefix string, rules ...api.NetworkACLRule) error {
+	convertACLRules := func(direction string, aclName string, rules ...api.NetworkACLRule) error {
 		for ruleIndex, rule := range rules {
 			if rule.State == "disabled" {
 				continue
@@ -85,8 +103,7 @@ func FirewallACLRules(s *state.State, aclDeviceName string, aclProjectName strin
 
 			if rule.State == "logged" {
 				firewallACLRule.Log = true
-				// Max 29 chars.
-				firewallACLRule.LogName = fmt.Sprintf("%s-%s-%d", logPrefix, direction, ruleIndex)
+				firewallACLRule.LogName = firewallACLLogName(aclDeviceName, aclName, direction, ruleIndex)
 			}
 
 			switch rule.Action {
@@ -106,8 +123,6 @@ func FirewallACLRules(s *state.State, aclDeviceName string, aclProjectName strin
 		return nil
 	}
 
-	logPrefix := aclDeviceName
-
 	// Load ACLs specified by network.
 	for _, aclName := range util.SplitNTrimSpace(config["security.acls"], ",", -1, true) {
 		var aclInfo *api.NetworkACL
@@ -123,12 +138,12 @@ func FirewallACLRules(s *state.State, aclDeviceName string, aclProjectName strin
 			return nil, fmt.Errorf("Failed loading ACL %q for network %q: %w", aclName, aclDeviceName, err)
 		}
 
-		err = convertACLRules("ingress", logPrefix, aclInfo.Ingress...)
+		err = convertACLRules("ingress", aclName, aclInfo.Ingress...)
 		if err != nil {
 			return nil, fmt.Errorf("Failed converting ACL %q ingress rules for network %q: %w", aclInfo.Name, aclDeviceName, err)
 		}
 
-		err = convertACLRules("egress", logPrefix, aclInfo.Egress...)
+		err = convertACLRules("egress", aclName, aclInfo.Egress...)
 		if err != nil {
 			return nil, fmt.Errorf("Failed converting ACL %q egress rules for network %q: %w", aclInfo.Name, aclDeviceName, err)
 		}
@@ -148,14 +163,14 @@ func FirewallACLRules(s *state.State, aclDeviceName string, aclProjectName strin
 		Direction: "egress",
 		Action:    egressAction,
 		Log:       egressLogged,
-		LogName:   fmt.Sprintf("%s-egress", logPrefix),
+		LogName:   firewallACLLogName(aclDeviceName, "", "egress", -1),
 	})
 
 	rules = append(rules, firewallDrivers.ACLRule{
 		Direction: "ingress",
 		Action:    ingressAction,
 		Log:       ingressLogged,
-		LogName:   fmt.Sprintf("%s-ingress", logPrefix),
+		LogName:   firewallACLLogName(aclDeviceName, "", "ingress", -1),
 	})
 
 	return rules, nil
