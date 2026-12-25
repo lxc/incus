@@ -22,6 +22,9 @@ type Route struct {
 	Via     net.IP
 	VRF     string
 	Scope   string
+
+	// NetNS is the path of the network namespace the device is in, empty for the current one (Add and Delete only).
+	NetNS string
 }
 
 type routeBuildMode int
@@ -32,6 +35,11 @@ const (
 )
 
 func (r *Route) netlinkRoute(mode routeBuildMode) (*netlink.Route, error) {
+	return r.netlinkRouteWith(mode, nil)
+}
+
+// netlinkRouteWith builds the netlink route, looking the device up through the handle if one is given.
+func (r *Route) netlinkRouteWith(mode routeBuildMode, h *netlink.Handle) (*netlink.Route, error) {
 	route := &netlink.Route{
 		Family: int(r.Family),
 		Dst:    r.Route,
@@ -41,7 +49,7 @@ func (r *Route) netlinkRoute(mode routeBuildMode) (*netlink.Route, error) {
 
 	// Device handling.
 	if r.DevName != "" {
-		link, err := linkByName(r.DevName)
+		link, err := linkByNameWith(h, r.DevName)
 		if err != nil {
 			return nil, err
 		}
@@ -60,7 +68,7 @@ func (r *Route) netlinkRoute(mode routeBuildMode) (*netlink.Route, error) {
 
 		route.Table = tableID
 	} else if r.VRF != "" {
-		vrfDev, err := linkByName(r.VRF)
+		vrfDev, err := linkByNameWith(h, r.VRF)
 		if err != nil {
 			return nil, err
 		}
@@ -187,6 +195,10 @@ func (r *Route) netlinkProto() (netlink.RouteProtocol, error) {
 
 // Add adds new route.
 func (r *Route) Add() error {
+	if r.NetNS != "" {
+		return r.inNetNS(func(h *netlink.Handle, route *netlink.Route) error { return h.RouteAdd(route) }, "add")
+	}
+
 	route, err := r.netlinkRoute(routeApply)
 	if err != nil {
 		return err
@@ -202,6 +214,10 @@ func (r *Route) Add() error {
 
 // Delete deletes routing table.
 func (r *Route) Delete() error {
+	if r.NetNS != "" {
+		return r.inNetNS(func(h *netlink.Handle, route *netlink.Route) error { return h.RouteDel(route) }, "delete")
+	}
+
 	route, err := r.netlinkRoute(routeApply)
 	if err != nil {
 		return err
@@ -210,6 +226,28 @@ func (r *Route) Delete() error {
 	err = netlink.RouteDel(route)
 	if err != nil {
 		return fmt.Errorf("Failed to delete route %+v: %w", route, err)
+	}
+
+	return nil
+}
+
+// inNetNS applies a route change in the route's network namespace.
+func (r *Route) inNetNS(apply func(*netlink.Handle, *netlink.Route) error, action string) error {
+	h, err := netnsHandle(r.NetNS)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = h.Close() }()
+
+	route, err := r.netlinkRouteWith(routeApply, h)
+	if err != nil {
+		return err
+	}
+
+	err = apply(h, route)
+	if err != nil {
+		return fmt.Errorf("Failed to %s route %+v: %w", action, route, err)
 	}
 
 	return nil

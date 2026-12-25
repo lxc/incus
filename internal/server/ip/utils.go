@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vishvananda/netlink"
+	"github.com/vishvananda/netns"
 	"golang.org/x/sys/unix"
 )
 
@@ -23,6 +24,41 @@ const (
 	// FamilyV6 specifies the IPv6 family.
 	FamilyV6 Family = unix.AF_INET6
 )
+
+// netnsHandle returns a netlink handle in the network namespace at the path, or in the current one if empty.
+func netnsHandle(path string) (*netlink.Handle, error) {
+	if path == "" {
+		return netlink.NewHandle()
+	}
+
+	ns, err := netns.GetFromPath(path)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to open network namespace %q: %w", path, err)
+	}
+
+	defer func() { _ = ns.Close() }()
+
+	h, err := netlink.NewHandleAt(ns)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to get netlink handle in network namespace %q: %w", path, err)
+	}
+
+	return h, nil
+}
+
+// linkByNameWith looks the link up through the handle, or in the current network namespace if nil.
+func linkByNameWith(h *netlink.Handle, name string) (netlink.Link, error) {
+	if h == nil {
+		return linkByName(name)
+	}
+
+	link, err := h.LinkByName(name)
+	if err != nil {
+		return nil, fmt.Errorf("Failed to get link %q: %w", name, err)
+	}
+
+	return link, nil
+}
 
 func linkByName(name string) (netlink.Link, error) {
 	link, err := netlink.LinkByName(name)
