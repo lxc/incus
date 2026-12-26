@@ -2295,19 +2295,28 @@ func networkShutdown(s *state.State) {
 			continue
 		}
 
-		// Bring them all down.
-		for _, name := range networks {
-			n, err := network.LoadByName(s, projectName, name)
-			if err != nil {
-				logger.Error("Failed shutting down network, couldn't load network", logger.Ctx{"network": name, "project": projectName, "err": err})
-				continue
-			}
+		// Bring them all down, a few at a time as with startup.
+		group := new(errgroup.Group)
+		group.SetLimit(max(runtime.NumCPU()/2, 1))
 
-			err = n.Stop()
-			if err != nil {
-				logger.Error("Failed to bring down network", logger.Ctx{"err": err, "project": projectName, "name": name})
-			}
+		for _, name := range networks {
+			group.Go(func() error {
+				n, err := network.LoadByName(s, projectName, name)
+				if err != nil {
+					logger.Error("Failed shutting down network, couldn't load network", logger.Ctx{"network": name, "project": projectName, "err": err})
+					return nil
+				}
+
+				err = n.Stop()
+				if err != nil {
+					logger.Error("Failed to bring down network", logger.Ctx{"err": err, "project": projectName, "name": name})
+				}
+
+				return nil
+			})
 		}
+
+		_ = group.Wait()
 	}
 }
 
