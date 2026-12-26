@@ -1709,8 +1709,28 @@ func (d Nftables) NetworkApplyAddressSets(sets []AddressSet, nftTable string) er
 	return nil
 }
 
+// tableExists checks whether our table exists in the family, which is much cheaper than listing its content.
+func (d Nftables) tableExists(family string) (bool, error) {
+	output, err := subprocess.RunCommand("nft", "list", "tables", family)
+	if err != nil {
+		return false, fmt.Errorf("Failed to list nft tables: %w", err)
+	}
+
+	return slices.Contains(strings.Split(output, "\n"), fmt.Sprintf("table %s %s", family, nftablesNamespace)), nil
+}
+
 // RemoveIncusAddressSets remove every address set in incus namespace.
 func (d Nftables) RemoveIncusAddressSets(nftTable string) error {
+	// Listing the sets is slow on large rulesets, skip it when there can't be any.
+	found, err := d.tableExists(nftTable)
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		return nil
+	}
+
 	// Execute the nft command with JSON output using subprocess.
 	output, err := subprocess.RunCommand("nft", "-j", "list", "sets", nftTable)
 	if err != nil {
@@ -1741,6 +1761,16 @@ func (d Nftables) RemoveIncusAddressSets(nftTable string) error {
 
 // NetworkDeleteAddressSetsIfUnused delete unused address set from table nftTable.
 func (d Nftables) NetworkDeleteAddressSetsIfUnused(nftTable string) error {
+	// Listing the sets and rules is slow on large rulesets, skip it when there can't be any.
+	found, err := d.tableExists(nftTable)
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		return nil
+	}
+
 	// List all sets in the given table.
 	outputSets, err := subprocess.RunCommand("nft", "-j", "list", "sets", nftTable)
 	if err != nil {
