@@ -722,18 +722,15 @@ func clusterGroupPatch(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(errors.New("This server is not clustered"))
 	}
 
-	var clusterGroup *api.ClusterGroup
-	var dbClusterGroup *dbCluster.ClusterGroup
-
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		dbClusterGroup, err = dbCluster.GetClusterGroup(ctx, tx.Tx(), name)
+	loadGroup := func(ctx context.Context, tx *db.ClusterTx) (*dbCluster.ClusterGroup, *api.ClusterGroup, error) {
+		dbClusterGroup, err := dbCluster.GetClusterGroup(ctx, tx.Tx(), name)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 
 		nodeClusterGroups, err := dbCluster.GetNodeClusterGroups(ctx, tx.Tx(), dbCluster.NodeClusterGroupFilter{GroupID: &dbClusterGroup.ID})
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 
 		dbClusterGroup.Nodes = make([]string, 0, len(nodeClusterGroups))
@@ -741,12 +738,21 @@ func clusterGroupPatch(d *Daemon, r *http.Request) response.Response {
 			dbClusterGroup.Nodes = append(dbClusterGroup.Nodes, node.Node)
 		}
 
-		clusterGroup, err = dbClusterGroup.ToAPI(ctx, tx.Tx())
+		clusterGroup, err := dbClusterGroup.ToAPI(ctx, tx.Tx())
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 
-		return nil
+		return dbClusterGroup, clusterGroup, nil
+	}
+
+	var clusterGroup *api.ClusterGroup
+	var dbClusterGroup *dbCluster.ClusterGroup
+
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbClusterGroup, clusterGroup, err = loadGroup(ctx, tx)
+
+		return err
 	})
 	if err != nil {
 		return response.SmartError(err)
@@ -794,7 +800,21 @@ func clusterGroupPatch(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(err)
 	}
 
+	ifMatch := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the group may have been updated since it was loaded.
+		if ifMatch != "" {
+			_, current, err := loadGroup(ctx, tx)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Description, current.Members})
+			if err != nil {
+				return err
+			}
+		}
+
 		obj := dbCluster.ClusterGroup{
 			Name:        dbClusterGroup.Name,
 			Description: req.Description,

@@ -1824,27 +1824,25 @@ func updateClusterNode(s *state.State, gateway cowsqlcluster.Gateway, r *http.Re
 		return response.SmartError(err)
 	}
 
-	var member db.NodeInfo
-	var memberInfo *api.ClusterMember
-	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+	loadMember := func(ctx context.Context, tx *db.ClusterTx) (db.NodeInfo, *api.ClusterMember, error) {
 		failureDomains, err := tx.GetFailureDomainsNames(ctx)
 		if err != nil {
-			return fmt.Errorf("Failed loading failure domains names: %w", err)
+			return db.NodeInfo{}, nil, fmt.Errorf("Failed loading failure domains names: %w", err)
 		}
 
 		memberFailureDomains, err := tx.GetNodesFailureDomains(ctx)
 		if err != nil {
-			return fmt.Errorf("Failed loading member failure domains: %w", err)
+			return db.NodeInfo{}, nil, fmt.Errorf("Failed loading member failure domains: %w", err)
 		}
 
-		member, err = tx.GetNodeByName(ctx, name)
+		member, err := tx.GetNodeByName(ctx, name)
 		if err != nil {
-			return err
+			return db.NodeInfo{}, nil, err
 		}
 
 		maxVersion, err := tx.GetNodeMaxVersion(ctx)
 		if err != nil {
-			return fmt.Errorf("Failed getting max member version: %w", err)
+			return db.NodeInfo{}, nil, fmt.Errorf("Failed getting max member version: %w", err)
 		}
 
 		args := db.NodeInfoArgs{
@@ -1856,12 +1854,20 @@ func updateClusterNode(s *state.State, gateway cowsqlcluster.Gateway, r *http.Re
 			RaftNodes:            raftNodes,
 		}
 
-		memberInfo, err = db.APINodeInfo{NodeInfo: member}.ToAPI(ctx, tx, args)
+		memberInfo, err := db.APINodeInfo{NodeInfo: member}.ToAPI(ctx, tx, args)
 		if err != nil {
-			return err
+			return db.NodeInfo{}, nil, err
 		}
 
-		return nil
+		return member, memberInfo, nil
+	}
+
+	var member db.NodeInfo
+	var memberInfo *api.ClusterMember
+	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		member, memberInfo, err = loadMember(ctx, tx)
+
+		return err
 	})
 	if err != nil {
 		return response.SmartError(err)
@@ -1938,7 +1944,21 @@ func updateClusterNode(s *state.State, gateway cowsqlcluster.Gateway, r *http.Re
 	}
 
 	// Update the database
+	etag := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the member may have been updated since it was loaded.
+		if etag != "" {
+			_, current, err := loadMember(ctx, tx)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(etag, current.ClusterMemberPut)
+			if err != nil {
+				return err
+			}
+		}
+
 		nodeInfo, err := tx.GetNodeByName(ctx, name)
 		if err != nil {
 			return fmt.Errorf("Loading node information: %w", err)
