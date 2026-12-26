@@ -579,7 +579,27 @@ func snapshotPut(s *state.State, r *http.Request, snapInst instance.Instance) re
 		}
 
 		// Update instance configuration
+		ifMatch := localUtil.EtagIfMatch(r)
 		do = func(op *operations.Operation) error {
+			// Hold a lock from the ETag check to the update.
+			unlock, err := instanceOperationLock(s.ShutdownCtx, snapInst.Project().Name, snapInst.Name())
+			if err != nil {
+				return err
+			}
+
+			defer unlock()
+
+			// Re-check the ETag now, the snapshot may have been updated since it was loaded.
+			snapInst, err := instance.LoadByProjectAndName(s, snapInst.Project().Name, snapInst.Name())
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{snapInst.ExpiryDate()})
+			if err != nil {
+				return err
+			}
+
 			snapInst.SetOperation(op)
 
 			args := db.InstanceArgs{
