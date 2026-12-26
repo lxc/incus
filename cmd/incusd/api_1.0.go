@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -750,6 +751,7 @@ func doAPI10Update(d *Daemon, r *http.Request, req api.ServerPut, patch bool) re
 	var newClusterConfig *clusterConfig.Config
 	var oldClusterConfig map[string]string
 
+	etag := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		var err error
 		newClusterConfig, err = clusterConfig.Load(ctx, tx)
@@ -759,6 +761,19 @@ func doAPI10Update(d *Daemon, r *http.Request, req api.ServerPut, patch bool) re
 
 		// Keep old config around in case something goes wrong. In that case the config will be reverted.
 		oldClusterConfig = util.CloneMap(newClusterConfig.Dump())
+
+		// Re-check the ETag now, the config may have been updated since it was loaded.
+		if etag != "" {
+			current := util.CloneMap(oldClusterConfig)
+			if !s.ServerClustered || request.QueryParam(r, "target") != "" {
+				maps.Copy(current, oldNodeConfig)
+			}
+
+			err = localUtil.EtagCompare(etag, current)
+			if err != nil {
+				return err
+			}
+		}
 
 		if patch {
 			clusterChanged, err = newClusterConfig.Patch(req.Config)
