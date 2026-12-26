@@ -644,7 +644,7 @@ func networkACLPut(d *Daemon, r *http.Request) response.Response {
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
-	err = netACL.Update(&req, clientType)
+	err = netACL.Update(&req, clientType, localUtil.EtagIfMatch(r))
 	if err != nil {
 		return response.SmartError(err)
 	}
