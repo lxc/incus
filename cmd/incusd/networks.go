@@ -31,6 +31,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/network"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
@@ -1708,6 +1709,18 @@ func networkPut(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
+
+	// Hold a lock from the ETag check to the update, as the database is only written once the change is applied.
+	if clientType == clusterRequest.ClientTypeNormal {
+		unlock, err := locking.Lock(r.Context(), fmt.Sprintf("NetworkUpdate_%s_%s", projectName, networkName))
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		defer unlock()
+	}
+
 	// Get the existing network.
 	n, err := network.LoadByName(s, projectName, networkName)
 	if err != nil {
@@ -1748,8 +1761,6 @@ func networkPut(d *Daemon, r *http.Request) response.Response {
 	if err != nil {
 		return response.BadRequest(err)
 	}
-
-	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
 	// In clustered mode, we differentiate between node specific and non-node specific config keys based on
 	// whether the user has specified a target to apply the config to.
