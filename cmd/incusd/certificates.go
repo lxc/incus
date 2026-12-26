@@ -1413,7 +1413,38 @@ func doCertificateUpdate(d *Daemon, dbInfo api.Certificate, req api.CertificateP
 		}
 
 		// Update the database record.
-		err = s.DB.UpdateCertificate(context.Background(), dbInfo.Fingerprint, dbCert, certProjects)
+		etag := localUtil.EtagIfMatch(r)
+		err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Re-check the ETag now, the certificate may have been updated since it was loaded.
+			if etag != "" {
+				current, err := dbCluster.GetCertificate(ctx, tx.Tx(), dbInfo.Fingerprint)
+				if err != nil {
+					return err
+				}
+
+				apiEntry, err := current.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				err = localUtil.EtagCompare(etag, apiEntry)
+				if err != nil {
+					return err
+				}
+			}
+
+			id, err := dbCluster.GetCertificateID(ctx, tx.Tx(), dbInfo.Fingerprint)
+			if err != nil {
+				return err
+			}
+
+			err = dbCluster.UpdateCertificate(ctx, tx.Tx(), dbInfo.Fingerprint, dbCert)
+			if err != nil {
+				return err
+			}
+
+			return dbCluster.UpdateCertificateProjects(ctx, tx.Tx(), int(id), certProjects)
+		})
 		if err != nil {
 			return response.SmartError(err)
 		}
