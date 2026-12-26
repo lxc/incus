@@ -710,7 +710,7 @@ func profilePut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Update the profile, this also refreshes profile to what actually got replaced.
-	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req)
+	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req, localUtil.EtagIfMatch(r))
 
 	// The profile is saved even when a local instance failed to update.
 	var instancesErr profileInstancesError
@@ -869,7 +869,7 @@ func profilePatch(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Update the profile, this also refreshes profile to what actually got replaced.
-	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req)
+	updateErr := doProfileUpdate(r.Context(), s, *p, name, profile, req, localUtil.EtagIfMatch(r))
 
 	// The profile is saved even when a local instance failed to update.
 	var instancesErr profileInstancesError

@@ -20,13 +20,14 @@ import (
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/state"
+	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/units"
 )
 
 // doProfileUpdate updates the profile and the local instances using it, profile is refreshed to what got replaced.
-func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profileName string, profile *api.Profile, req api.ProfilePut) error {
+func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profileName string, profile *api.Profile, req api.ProfilePut, etag string) error {
 	// Check project limits.
 	err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 		return project.AllowProfileUpdate(tx, p.Name, profileName, req)
@@ -128,6 +129,24 @@ func doProfileUpdate(ctx context.Context, s *state.State, p api.Project, profile
 		err := project.AllowProfileUpdate(tx, p.Name, profileName, req)
 		if err != nil {
 			return err
+		}
+
+		// Re-check the ETag now, the profile may have been updated since it was loaded.
+		if etag != "" {
+			dbProfile, err := cluster.GetProfile(ctx, tx.Tx(), p.Name, profileName)
+			if err != nil {
+				return err
+			}
+
+			current, err := dbProfile.ToAPI(ctx, tx.Tx(), nil, nil)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(etag, []any{current.Config, current.Description, current.Devices})
+			if err != nil {
+				return err
+			}
 		}
 
 		devices, err := cluster.APIToDevices(req.Devices)
