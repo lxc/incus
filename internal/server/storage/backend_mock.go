@@ -369,7 +369,7 @@ func (b *mockBackend) RenameCustomVolume(projectName string, volName string, new
 }
 
 // UpdateCustomVolume applies new config to a custom volume.
-func (b *mockBackend) UpdateCustomVolume(projectName string, volName string, newDesc string, newConfig map[string]string, op *operations.Operation) error {
+func (b *mockBackend) UpdateCustomVolume(projectName string, volName string, newDesc string, newConfig map[string]string, ifMatch string, op *operations.Operation) error {
 	return nil
 }
 
