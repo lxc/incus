@@ -789,7 +789,26 @@ func networkIntegrationPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Update the database record.
+	etag := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the integration may have been updated since it was loaded.
+		if etag != "" {
+			current, err := dbCluster.GetNetworkIntegration(ctx, tx.Tx(), integrationName)
+			if err != nil {
+				return err
+			}
+
+			currentInfo, err := current.ToAPI(ctx, tx.Tx())
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(etag, currentInfo.Writable())
+			if err != nil {
+				return err
+			}
+		}
+
 		// Update the description if needed.
 		if dbRecord.Description != req.Description {
 			dbRecord.Description = req.Description
