@@ -18,6 +18,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/digitalocean/go-smbios v0.0.0-20180907143718-390a4f403a8e
 	github.com/dustinkirkland/golang-petname v0.0.0-20261016130456-fdd95a3d0543
+	github.com/euank/go-kmsg-parser/v3 v3.0.1
 	github.com/fatih/color v1.19.0
 	github.com/flosch/pongo2/v6 v6.1.0
 	github.com/fvbommel/sortorder v1.2.1

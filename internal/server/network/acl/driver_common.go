@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -964,35 +963,19 @@ func (d *common) Delete() error {
 
 // GetLog gets the ACL log.
 func (d *common) GetLog(clientType request.ClientType) (string, error) {
-	// ACLs aren't specific to a particular network type but the log only works with OVN.
-	logPath := "/var/log/ovn/ovn-controller.log"
-	if !util.PathExists(logPath) {
-		return "", errors.New("Only OVN log entries may be retrieved at this time")
-	}
-
-	// Open the log file.
-	logFile, err := os.Open(logPath)
-	if err != nil {
-		return "", fmt.Errorf("Couldn't open OVN log file: %w", err)
-	}
-
-	defer logger.WarnOnError(logFile.Close, "Failed to close log file")
-
 	logEntries := []string{}
-	scanner := bufio.NewScanner(logFile)
-	for scanner.Scan() {
-		logEntry := ovnParseLogEntry(scanner.Text(), fmt.Sprintf("incus_acl%d-", d.id))
-		if logEntry == "" {
-			continue
-		}
 
-		logEntries = append(logEntries, logEntry)
-	}
-
-	err = scanner.Err()
+	ovnLogEntries, err := ovnGetLogEntries(d.id)
 	if err != nil {
-		return "", fmt.Errorf("Failed to read OVN log file: %w", err)
+		return "", err
 	}
+	logEntries = append(logEntries, ovnLogEntries...)
+
+	firewallLogEntries, err := firewallGetLogEntries(d.info.Name)
+	if err != nil {
+		return "", err
+	}
+	logEntries = append(logEntries, firewallLogEntries...)
 
 	// Aggregates the entries from the online members.
 	if clientType == request.ClientTypeNormal {

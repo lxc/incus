@@ -1,12 +1,14 @@
 package acl
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -1744,6 +1746,40 @@ func OVNUpgradeInstanceNICDefaultRules(client *ovn.NB, networkID int64) error {
 	}
 
 	return nil
+}
+
+func ovnGetLogEntries(aclId int64) ([]string, error) {
+	logPath := "/var/log/ovn/ovn-controller.log"
+	if !util.PathExists(logPath) {
+		return nil, nil
+	}
+
+	// Open the log file.
+	logFile, err := os.Open(logPath)
+	if err != nil {
+		return nil, fmt.Errorf("Couldn't open OVN log file: %w", err)
+	}
+
+	defer logger.WarnOnError(logFile.Close, "Failed to close log file")
+
+	logEntries := []string{}
+
+	scanner := bufio.NewScanner(logFile)
+	for scanner.Scan() {
+		logEntry := ovnParseLogEntry(scanner.Text(), fmt.Sprintf("incus_acl%d-", aclId))
+		if logEntry == "" {
+			continue
+		}
+
+		logEntries = append(logEntries, logEntry)
+	}
+
+	err = scanner.Err()
+	if err != nil {
+		return nil, fmt.Errorf("Failed to read OVN log file: %w", err)
+	}
+
+	return logEntries, nil
 }
 
 // ovnLogEntry is the type used for the JSON encoded entries on the log endpoint (when coming from OVN).
