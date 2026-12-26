@@ -343,7 +343,7 @@ func (d *common) validateConfig(config *api.NetworkAddressSetPut) error {
 }
 
 // Update method is used to update an address set and apply to concerned networks.
-func (d *common) Update(config *api.NetworkAddressSetPut, clientType request.ClientType) error {
+func (d *common) Update(config *api.NetworkAddressSetPut, clientType request.ClientType, ifMatch string) error {
 	reverter := revert.New()
 	defer reverter.Fail()
 
@@ -364,6 +364,28 @@ func (d *common) Update(config *api.NetworkAddressSetPut, clientType request.Cli
 			dbRecord, err = dbCluster.GetNetworkAddressSet(ctx, tx.Tx(), d.projectName, d.info.Name)
 			if err != nil {
 				return err
+			}
+
+			// Re-check the ETag now, the address set may have been updated since it was loaded.
+			if ifMatch != "" {
+				current, err := dbRecord.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				// Match what init does to the loaded address set.
+				if current.Addresses == nil {
+					current.Addresses = []string{}
+				}
+
+				if current.Config == nil {
+					current.Config = make(map[string]string)
+				}
+
+				err = localUtil.EtagCompare(ifMatch, []any{current.Name, current.Description, current.Addresses, current.Config})
+				if err != nil {
+					return err
+				}
 			}
 
 			// Update database. Its important this occurs before we attempt to apply to networks.
