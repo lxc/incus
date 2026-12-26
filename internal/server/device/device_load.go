@@ -7,6 +7,7 @@ import (
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/device/nictype"
 	"github.com/lxc/incus/v7/internal/server/instance"
+	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/state"
 	"github.com/lxc/incus/v7/shared/validate"
 )
@@ -175,13 +176,15 @@ func Register(inst instance.Instance, s *state.State, name string, conf deviceCo
 	return dev.Register()
 }
 
-// LoadByType loads a device by type based on its project and config.
+// LoadByType loads a device by type based on its project, instance type and config, for UpdatableFields to compare.
 // It does not validate config beyond the type fields.
-func LoadByType(s *state.State, projectName string, conf deviceConfig.Device) (Type, error) {
+func LoadByType(s *state.State, projectName string, instType instancetype.Type, conf deviceConfig.Device) (Type, error) {
 	dev, err := newByType(s, projectName, conf)
 	if err != nil {
 		return nil, fmt.Errorf("Failed loading device type: %w", err)
 	}
+
+	dev.loadConfig(s, instType, conf)
 
 	return dev, nil
 }

@@ -5433,12 +5433,12 @@ func (d *lxc) Update(args db.InstanceArgs, userRequested bool) error {
 		// between oldDevice and newDevice. The result of this is that as long as the
 		// devices are otherwise identical except for the fields returned here, then the
 		// device is considered to be being "updated" rather than "added & removed".
-		oldDevType, err := device.LoadByType(d.state, d.Project().Name, oldDevice)
+		oldDevType, err := device.LoadByType(d.state, d.Project().Name, instancetype.Container, oldDevice)
 		if err != nil {
 			return []string{} // Couldn't create Device, so this cannot be an update.
 		}
 
-		newDevType, err := device.LoadByType(d.state, d.Project().Name, newDevice)
+		newDevType, err := device.LoadByType(d.state, d.Project().Name, instancetype.Container, newDevice)
 		if err != nil {
 			return []string{} // Couldn't create Device, so this cannot be an update.
 		}
