@@ -3886,7 +3886,21 @@ func imagePut(d *Daemon, r *http.Request) response.Response {
 
 	profileIDs := make([]int64, len(req.Profiles))
 
+	ifMatch := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the image may have been updated since it was loaded.
+		if ifMatch != "" {
+			_, current, err := tx.GetImage(ctx, fingerprint, dbCluster.ImageFilter{Project: &projectName})
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Public, current.AutoUpdate, current.Properties})
+			if err != nil {
+				return err
+			}
+		}
+
 		for i, profile := range req.Profiles {
 			profileID, _, err := tx.GetProfile(ctx, projectName, profile)
 			if response.IsNotFoundError(err) {
@@ -4031,7 +4045,21 @@ func imagePatch(d *Daemon, r *http.Request) response.Response {
 		info.Properties = properties
 	}
 
+	ifMatch := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the image may have been updated since it was loaded.
+		if ifMatch != "" {
+			_, current, err := tx.GetImage(ctx, fingerprint, dbCluster.ImageFilter{Project: &projectName})
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Public, current.AutoUpdate, current.Properties})
+			if err != nil {
+				return err
+			}
+		}
+
 		return tx.UpdateImage(ctx, id, info.Filename, info.Size, info.Public, info.AutoUpdate, info.Architecture, info.CreatedAt, info.ExpiresAt, info.Properties, "", nil)
 	})
 	if err != nil {
