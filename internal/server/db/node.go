@@ -339,6 +339,22 @@ func (c *ClusterTx) GetLocalNodeAddress(ctx context.Context) (string, error) {
 	}
 }
 
+// NodesHaveSameVersion returns whether all cluster members have the same schema and API version.
+func (c *ClusterTx) NodesHaveSameVersion(ctx context.Context) (bool, error) {
+	nodes, err := c.nodes(ctx, false /* not pending */, "")
+	if err != nil {
+		return false, fmt.Errorf("Failed to fetch nodes: %w", err)
+	}
+
+	for _, node := range nodes {
+		if (APINodeInfo{NodeInfo: node}).Version() != (APINodeInfo{NodeInfo: nodes[0]}).Version() {
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
 // NodeIsOutdated returns true if there's some cluster node having an API or
 // schema version greater than the node this method is invoked on.
 func (c *ClusterTx) NodeIsOutdated(ctx context.Context) (bool, error) {
