@@ -26,7 +26,7 @@ type NetworkZone interface {
 	AddRecord(req api.NetworkZoneRecordsPost) error
 	GetRecords() ([]api.NetworkZoneRecord, error)
 	GetRecord(name string) (*api.NetworkZoneRecord, error)
-	UpdateRecord(name string, req api.NetworkZoneRecordPut, clientType request.ClientType) error
+	UpdateRecord(name string, req api.NetworkZoneRecordPut, clientType request.ClientType, ifMatch string) error
 	DeleteRecord(name string) error
 
 	// Internal validation.
@@ -34,6 +34,6 @@ type NetworkZone interface {
 	validateConfig(config *api.NetworkZonePut) error
 
 	// Modifications.
-	Update(config *api.NetworkZonePut, clientType request.ClientType) error
+	Update(config *api.NetworkZonePut, clientType request.ClientType, ifMatch string) error
 	Delete() error
 }

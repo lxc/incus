@@ -355,7 +355,7 @@ func validatePeerKeyNames(ctx context.Context, tx *db.ClusterTx, zoneName string
 }
 
 // Update applies the supplied config to the zone.
-func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType) error {
+func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType, ifMatch string) error {
 	err := d.validateConfig(config)
 	if err != nil {
 		return err
@@ -370,6 +370,33 @@ func (d *zone) Update(config *api.NetworkZonePut, clientType request.ClientType)
 
 		// Update database.
 		err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Re-check the ETag now, the zone may have been updated since it was loaded.
+			if ifMatch != "" {
+				zones, err := dbCluster.GetNetworkZones(ctx, tx.Tx(), dbCluster.NetworkZoneFilter{Project: &d.projectName, Name: &d.info.Name})
+				if err != nil {
+					return err
+				}
+
+				if len(zones) == 0 {
+					return api.StatusErrorf(http.StatusNotFound, "Network zone not found")
+				}
+
+				current, err := zones[0].ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				// Match what init does to the loaded zone.
+				if current.Config == nil {
+					current.Config = make(map[string]string)
+				}
+
+				err = localUtil.EtagCompare(ifMatch, []any{current.Name, current.Description, current.Config})
+				if err != nil {
+					return err
+				}
+			}
+
 			// Check that the TSIG key names don't conflict with another zone.
 			err := validatePeerKeyNames(ctx, tx, d.info.Name, config.Config)
 			if err != nil {
