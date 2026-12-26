@@ -2,9 +2,13 @@ package acl
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
+	"time"
 
+	"github.com/euank/go-kmsg-parser/v3/kmsgparser"
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	firewallDrivers "github.com/lxc/incus/v7/internal/server/firewall/drivers"
@@ -192,4 +196,93 @@ func firewallACLDefaults(netConfig map[string]string, direction string) (string,
 	}
 
 	return defaults[fmt.Sprintf("security.acls.default.%s.action", direction)], util.IsTrue(defaults[fmt.Sprintf("security.acls.default.%s.logged", direction)])
+}
+
+func firewallGetLogEntries(aclName string) ([]string, error) {
+	kmsgParser, err := kmsgparser.NewParser(kmsgparser.WithNoFollow())
+	if err != nil {
+		return nil, err
+	}
+
+	defer logger.WarnOnError(kmsgParser.Close, "Failed to close kmsg")
+
+	logEntries := []string{}
+
+	messages := make(chan kmsgparser.Message, 100)
+	go func() {
+		err := kmsgParser.Parse(messages)
+		if err != nil {
+			logger.Errorf("parsing error occurred: %s", err.Error())
+		}
+	}()
+
+	for m := range messages {
+		match, logEntry := firewallParseKmsg(m, aclName)
+		if !match {
+			continue
+		}
+
+		formattedLogEntry, err := json.Marshal(logEntry)
+		if err != nil {
+			logger.Warnf("json error occurred: %s", err.Error())
+			continue
+		}
+
+		logEntries = append(logEntries, string(formattedLogEntry))
+	}
+
+	return logEntries, nil
+}
+
+// firewallLogEntry is the type used for the JSON encoded entries on the log endpoint (when coming from rhe firewall).
+type firewallLogEntry struct {
+	Time     string `json:"time"`
+	Proto    string `json:"proto"`
+	Src      string `json:"src"`
+	Dst      string `json:"dst"`
+	SrcPort  string `json:"src_port,omitempty"`
+	DstPort  string `json:"dst_port,omitempty"`
+	ICMPType string `json:"icmp_type,omitempty"`
+	ICMPCode string `json:"icmp_code,omitempty"`
+}
+
+// firewallParseKmsg takes a kernel log line and expected ACL name and returns a log entry struct if matching.
+func firewallParseKmsg(kmsg kmsgparser.Message, targetAclName string) (bool, firewallLogEntry) {
+	if !strings.HasPrefix(kmsg.Message, firewallACLLogPrefix) {
+		return false, firewallLogEntry{}
+	}
+
+	logName, netfilterString, found := strings.Cut(kmsg.Message, " ")
+	if !found {
+		return false, firewallLogEntry{}
+	}
+
+	parameters := strings.SplitN(logName, "/", 5)
+	aclName := parameters[1]
+
+	if aclName != targetAclName {
+		return false, firewallLogEntry{}
+	}
+
+	netfilterEntry := map[string]string{}
+	for _, entry := range strings.Split(netfilterString, " ") {
+		key, value, found := strings.Cut(entry, "=")
+		if !found {
+			// key-only parts, e.g. "SYN" for TCP or "DF" for IPv4
+			continue
+		}
+
+		netfilterEntry[key] = value
+	}
+
+	return true, firewallLogEntry{
+		Time:     kmsg.Timestamp.UTC().Format(time.RFC3339),
+		Proto:    netfilterEntry["PROTO"],
+		Src:      netfilterEntry["SRC"],
+		Dst:      netfilterEntry["DST"],
+		SrcPort:  netfilterEntry["SPT"],
+		DstPort:  netfilterEntry["DPT"],
+		ICMPType: netfilterEntry["TYPE"],
+		ICMPCode: netfilterEntry["CODE"],
+	}
 }

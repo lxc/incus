@@ -971,7 +971,11 @@ func (d *common) GetLog(clientType request.ClientType) (string, error) {
 	}
 	logEntries = append(logEntries, ovnLogEntries...)
 
-	// ...later add logs from other drivers
+	firewallLogEntries, err := firewallGetLogEntries(d.info.Name)
+	if err != nil {
+		return "", err
+	}
+	logEntries = append(logEntries, firewallLogEntries...)
 
 	// Aggregates the entries from the online members.
 	if clientType == request.ClientTypeNormal {
