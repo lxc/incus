@@ -17,6 +17,7 @@ import (
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
 	"github.com/lxc/incus/v7/internal/server/state"
@@ -223,6 +224,14 @@ func instanceMetadataPatch(d *Daemon, r *http.Request) response.Response {
 		return resp
 	}
 
+	// Hold a lock from reading the metadata to writing it back.
+	unlock, err := locking.Lock(r.Context(), fmt.Sprintf("InstanceMetadata_%s_%s", projectName, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	// Load the instance.
 	inst, err := instance.LoadByProjectAndName(s, projectName, name)
 	if err != nil {
@@ -353,6 +362,14 @@ func instanceMetadataPut(d *Daemon, r *http.Request) response.Response {
 	if resp != nil {
 		return resp
 	}
+
+	// Hold a lock from reading the metadata to writing it back.
+	unlock, err := locking.Lock(r.Context(), fmt.Sprintf("InstanceMetadata_%s_%s", projectName, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
 
 	// Read the new metadata.
 	metadata := api.ImageMetadata{}
