@@ -614,7 +614,7 @@ func networkAddressSetPut(d *Daemon, r *http.Request) response.Response {
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
-	err = netAddrSet.Update(&req, clientType)
+	err = netAddrSet.Update(&req, clientType, localUtil.EtagIfMatch(r))
 	if err != nil {
 		return response.SmartError(err)
 	}
