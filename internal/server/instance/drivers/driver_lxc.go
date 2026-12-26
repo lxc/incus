@@ -1701,7 +1701,120 @@ func (d *lxc) deviceAttachNIC(devName string, configCopy map[string]string, netI
 		return fmt.Errorf("Failed to attach interface: %s to %s: %w", ctDevName, configCopy["name"], err)
 	}
 
-	return d.setNICLink(devName, connected, true)
+	err = d.setNICLink(devName, connected, true)
+	if err != nil {
+		return err
+	}
+
+	// liblxc only applies the addresses and gateways at start, so set them up in the running container.
+	return d.deviceConfigureNIC(configCopy["name"], netIF)
+}
+
+// deviceConfigureNIC applies the address and gateway items of a NIC attached to the running container, as liblxc does at start.
+func (d *lxc) deviceConfigureNIC(name string, netIF []deviceConfig.RunConfigItem) error {
+	var addrs []*ip.Addr
+	gateways := map[ip.Family]net.IP{}
+	devGateways := []ip.Family{}
+	up := false
+
+	for _, item := range netIF {
+		switch item.Key {
+		case "flags":
+			up = item.Value == "up"
+		case "ipv4.address", "ipv6.address":
+			// The value is the address with its prefix, optionally followed by the broadcast address.
+			fields := strings.Fields(item.Value)
+			if len(fields) == 0 {
+				continue
+			}
+
+			address, subnet, err := net.ParseCIDR(fields[0])
+			if err != nil {
+				return fmt.Errorf("Invalid address %q for interface %q: %w", item.Value, name, err)
+			}
+
+			addr := &ip.Addr{DevName: name, Address: &net.IPNet{IP: address, Mask: subnet.Mask}, Family: ip.FamilyV4}
+			if item.Key == "ipv6.address" {
+				addr.Family = ip.FamilyV6
+			}
+
+			addr.NoBroadcast = len(fields) > 1 && fields[1] == "0.0.0.0"
+			addrs = append(addrs, addr)
+		case "ipv4.gateway", "ipv6.gateway":
+			family := ip.FamilyV4
+			if item.Key == "ipv6.gateway" {
+				family = ip.FamilyV6
+			}
+
+			// liblxc only resolves auto for veth and macvlan, not for the phys interfaces used here.
+			if item.Value == "dev" {
+				devGateways = append(devGateways, family)
+			} else if net.ParseIP(item.Value) != nil {
+				gateways[family] = net.ParseIP(item.Value)
+			}
+		}
+	}
+
+	if len(addrs) == 0 && len(gateways) == 0 && len(devGateways) == 0 {
+		return nil
+	}
+
+	pid := d.InitPID()
+	if pid <= 0 {
+		return errors.New("Failed getting the container's init PID")
+	}
+
+	netns := fmt.Sprintf("/proc/%d/ns/net", pid)
+
+	// Routes need the link up.
+	if up {
+		link := &ip.Link{Name: name}
+		err := link.SetUpInNetNS(netns)
+		if err != nil {
+			return fmt.Errorf("Failed bringing interface %q up: %w", name, err)
+		}
+	}
+
+	for _, addr := range addrs {
+		addr.NetNS = netns
+		err := addr.Add()
+		if err != nil && !errors.Is(err, unix.EEXIST) {
+			return fmt.Errorf("Failed adding address %q to interface %q: %w", addr.Address, name, err)
+		}
+	}
+
+	for _, family := range devGateways {
+		defaultRoute := &ip.Route{DevName: name, Family: family, NetNS: netns}
+		err := defaultRoute.Add()
+		if err != nil {
+			return fmt.Errorf("Failed adding default route on interface %q: %w", name, err)
+		}
+	}
+
+	for family, gateway := range gateways {
+		defaultRoute := &ip.Route{DevName: name, Via: gateway, Family: family, NetNS: netns}
+		err := defaultRoute.Add()
+		if err != nil {
+			// Like liblxc, add a route to a gateway that the addresses may not cover, then retry.
+			mask := net.CIDRMask(32, 32)
+			if family == ip.FamilyV6 {
+				mask = net.CIDRMask(128, 128)
+			}
+
+			gatewayRoute := &ip.Route{DevName: name, Route: &net.IPNet{IP: gateway, Mask: mask}, Family: family, NetNS: netns}
+			err = gatewayRoute.Add()
+			if err != nil {
+				return fmt.Errorf("Failed adding route to gateway %q on interface %q: %w", gateway, name, err)
+			}
+
+			err = defaultRoute.Add()
+			if err != nil {
+				return fmt.Errorf("Failed adding default gateway %q on interface %q: %w", gateway, name, err)
+			}
+		}
+	}
+
+	return nil
 }
 
 // deviceStop loads a new device and calls its Stop() function.
