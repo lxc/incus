@@ -658,7 +658,7 @@ func networkZonePut(d *Daemon, r *http.Request) response.Response {
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
-	err = netzone.Update(&req, clientType)
+	err = netzone.Update(&req, clientType, localUtil.EtagIfMatch(r))
 	if err != nil {
 		return response.SmartError(err)
 	}
