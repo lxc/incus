@@ -819,7 +819,7 @@ func networkForwardPut(d *Daemon, r *http.Request) response.Response {
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
-	err = n.ForwardUpdate(listenAddress, req, clientType)
+	err = n.ForwardUpdate(listenAddress, req, clientType, localUtil.EtagIfMatch(r))
 	if err != nil {
 		return response.SmartError(fmt.Errorf("Failed updating forward: %w", err))
 	}

@@ -3076,7 +3076,7 @@ func (n *bridge) ForwardCreate(forward api.NetworkForwardsPost, clientType reque
 }
 
 // ForwardUpdate updates a network forward.
-func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, clientType request.ClientType) error {
+func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, clientType request.ClientType, ifMatch string) error {
 	var curForwardID int64
 	var curForward *api.NetworkForward
 
@@ -3151,6 +3151,34 @@ func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, 
 	defer reverter.Fail()
 
 	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the forward may have been updated since it was loaded.
+		if ifMatch != "" {
+			networkID := n.ID()
+			dbRecords, err := dbCluster.GetNetworkForwards(ctx, tx.Tx(), dbCluster.NetworkForwardFilter{
+				NetworkID:     &networkID,
+				ListenAddress: &listenAddress,
+			})
+			if err != nil {
+				return err
+			}
+
+			for _, dbRecord := range dbRecords {
+				if dbRecord.ID != curForwardID {
+					continue
+				}
+
+				current, err := dbRecord.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				err = localUtil.EtagCompare(ifMatch, current.Etag())
+				if err != nil {
+					return err
+				}
+			}
+		}
+
 		fwd := dbCluster.NetworkForward{
 			NetworkID:     n.ID(),
 			NodeID:        curNodeID,

@@ -8787,7 +8787,7 @@ func (n *ovn) ForwardCreate(forward api.NetworkForwardsPost, clientType request.
 }
 
 // ForwardUpdate updates a network forward.
-func (n *ovn) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, clientType request.ClientType) error {
+func (n *ovn) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, clientType request.ClientType, ifMatch string) error {
 	reverter := revert.New()
 	defer reverter.Fail()
 
@@ -8855,6 +8855,24 @@ func (n *ovn) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, cli
 		})
 
 		err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Re-check the ETag now, the forward may have been updated since it was loaded.
+			if ifMatch != "" {
+				dbRecord, err := dbCluster.GetNetworkForward(ctx, tx.Tx(), n.ID(), listenAddress)
+				if err != nil {
+					return err
+				}
+
+				current, err := dbRecord.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				err = localUtil.EtagCompare(ifMatch, current.Etag())
+				if err != nil {
+					return err
+				}
+			}
+
 			fwd := dbCluster.NetworkForward{
 				NetworkID:     n.ID(),
 				ListenAddress: listenAddress,
@@ -9663,7 +9681,7 @@ func (n *ovn) LoadBalancerCreate(loadBalancer api.NetworkLoadBalancersPost, clie
 }
 
 // LoadBalancerUpdate updates a network load balancer.
-func (n *ovn) LoadBalancerUpdate(listenAddress string, req api.NetworkLoadBalancerPut, clientType request.ClientType) error {
+func (n *ovn) LoadBalancerUpdate(listenAddress string, req api.NetworkLoadBalancerPut, clientType request.ClientType, ifMatch string) error {
 	reverter := revert.New()
 	defer reverter.Fail()
 
@@ -9742,6 +9760,24 @@ func (n *ovn) LoadBalancerUpdate(listenAddress string, req api.NetworkLoadBalanc
 		})
 
 		err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Re-check the ETag now, the load balancer may have been updated since it was loaded.
+			if ifMatch != "" {
+				dbRecord, err := dbCluster.GetNetworkLoadBalancer(ctx, tx.Tx(), n.ID(), listenAddress)
+				if err != nil {
+					return err
+				}
+
+				current, err := dbRecord.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				err = localUtil.EtagCompare(ifMatch, current.Etag())
+				if err != nil {
+					return err
+				}
+			}
+
 			lb := dbCluster.NetworkLoadBalancer{
 				NetworkID:     n.ID(),
 				ListenAddress: listenAddress,
