@@ -1030,6 +1030,13 @@ func storagePoolVolumeSnapshotTypePut(d *Daemon, r *http.Request) response.Respo
 		return resp
 	}
 
+	unlock, err := storageVolumeUpdateLock(r.Context(), poolName, projectName, volumeType, fullSnapshotName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	var poolID int64
 	var dbVolume *db.StorageVolume
 	var expiry time.Time
@@ -1188,6 +1195,13 @@ func storagePoolVolumeSnapshotTypePatch(d *Daemon, r *http.Request) response.Res
 	if resp != nil {
 		return resp
 	}
+
+	unlock, err := storageVolumeUpdateLock(r.Context(), poolName, projectName, volumeType, fullSnapshotName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
 
 	var poolID int64
 	var dbVolume *db.StorageVolume
