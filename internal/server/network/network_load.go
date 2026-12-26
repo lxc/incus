@@ -48,6 +48,15 @@ func LoadByType(driverType string) (Type, error) {
 
 // LoadByName loads an instantiated network from the database by project and name.
 func LoadByName(s *state.State, projectName string, name string) (Network, error) {
+	return loadByName(s, projectName, name, nil)
+}
+
+// LoadByNameWithConfig is LoadByName with the config that isn't member specific replaced by the one provided.
+func LoadByNameWithConfig(s *state.State, projectName string, name string, config map[string]string) (Network, error) {
+	return loadByName(s, projectName, name, config)
+}
+
+func loadByName(s *state.State, projectName string, name string, config map[string]string) (Network, error) {
 	var id int64
 	var netInfo *api.Network
 	var netNodes map[int64]db.NetworkNode
@@ -66,6 +75,17 @@ func LoadByName(s *state.State, projectName string, name string) (Network, error
 	driverFunc, ok := drivers[netInfo.Type]
 	if !ok {
 		return nil, ErrUnknownDriver
+	}
+
+	if config != nil {
+		newConfig := db.StripNodeSpecificNetworkConfig(netInfo.Type, config)
+		for k, v := range netInfo.Config {
+			if db.IsNodeSpecificNetworkConfig(netInfo.Type, k) {
+				newConfig[k] = v
+			}
+		}
+
+		netInfo.Config = newConfig
 	}
 
 	n := driverFunc()
