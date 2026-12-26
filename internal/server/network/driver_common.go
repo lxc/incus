@@ -8,6 +8,8 @@ import (
 	"maps"
 	"math/rand"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -398,6 +400,8 @@ func (n *common) DHCPv6Ranges() []iprange.Range {
 
 // update the internal config variables, and if not cluster notification, notifies nodes following policy and updates database.
 func (n *common) update(applyNetwork api.NetworkPut, targetNode string, clientType request.ClientType, notifyPolicy cluster.NotifierPolicy) error {
+	oldConfig := n.config
+
 	// Update internal config before database has been updated (so that if update is a notification we apply
 	// the config being supplied and not that in the database).
 	n.description = applyNetwork.Description
@@ -413,14 +417,22 @@ func (n *common) update(applyNetwork api.NetworkPut, targetNode string, clientTy
 				return err
 			}
 
-			sendNetwork := applyNetwork
-			sendNetwork.Config = make(map[string]string)
-
 			// Don't forward node specific keys (these will be merged in on recipient node).
-			sendNetwork.Config = db.StripNodeSpecificNetworkConfig(n.netType, applyNetwork.Config)
+			// The old config is included as the database may already hold the new one.
+			sendNetwork := request.NetworkPut{
+				NetworkPut: api.NetworkPut{
+					Description: applyNetwork.Description,
+					Config:      db.StripNodeSpecificNetworkConfig(n.netType, applyNetwork.Config),
+				},
+				OldConfig: db.StripNodeSpecificNetworkConfig(n.netType, oldConfig),
+			}
+
+			path := fmt.Sprintf("/1.0/networks/%s?project=%s", url.PathEscape(n.name), url.QueryEscape(n.project))
 
 			err = notifier(func(client incus.InstanceServer) error {
-				return client.UseProject(n.project).UpdateNetwork(n.name, sendNetwork, "")
+				_, _, err := client.RawQuery(http.MethodPut, path, sendNetwork, "")
+
+				return err
 			})
 			if err != nil {
 				return err
