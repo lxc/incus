@@ -2616,7 +2616,7 @@ func storagePoolVolumePut(d *Daemon, r *http.Request) response.Response {
 				return response.SmartError(err)
 			}
 
-			err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, op)
+			err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, localUtil.EtagIfMatch(r), op)
 			if err != nil {
 				return response.SmartError(err)
 			}
@@ -2823,7 +2823,7 @@ func storagePoolVolumePatch(d *Daemon, r *http.Request) response.Response {
 	op := &operations.Operation{}
 	op.SetRequestor(r)
 
-	err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, op)
+	err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, localUtil.EtagIfMatch(r), op)
 	if err != nil {
 		return response.SmartError(err)
 	}
