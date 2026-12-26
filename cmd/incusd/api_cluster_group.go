@@ -557,27 +557,22 @@ func clusterGroupPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Get the current state.
+	var clusterGroup *api.ClusterGroup
 	var dbClusterGroup *dbCluster.ClusterGroup
+
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		dbClusterGroup, err = dbCluster.GetClusterGroup(ctx, tx.Tx(), name)
-		if err != nil {
-			return err
-		}
+		dbClusterGroup, clusterGroup, err = clusterGroupLoad(ctx, tx, name)
 
-		nodeClusterGroups, err := dbCluster.GetNodeClusterGroups(ctx, tx.Tx(), dbCluster.NodeClusterGroupFilter{GroupID: &dbClusterGroup.ID})
-		if err != nil {
-			return err
-		}
-
-		dbClusterGroup.Nodes = make([]string, 0, len(nodeClusterGroups))
-		for _, node := range nodeClusterGroups {
-			dbClusterGroup.Nodes = append(dbClusterGroup.Nodes, node.Node)
-		}
-
-		return nil
+		return err
 	})
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	// Validate the ETag.
+	err = localUtil.EtagCheck(r, clusterGroup.ClusterGroupPut)
+	if err != nil {
+		return response.PreconditionFailed(err)
 	}
 
 	// Fill in the auto values.
@@ -587,7 +582,21 @@ func clusterGroupPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Update the database.
+	ifMatch := localUtil.EtagIfMatch(r)
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the group may have been updated since it was loaded.
+		if ifMatch != "" {
+			_, current, err := clusterGroupLoad(ctx, tx, name)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, current.ClusterGroupPut)
+			if err != nil {
+				return err
+			}
+		}
+
 		group, err := dbCluster.GetClusterGroup(ctx, tx.Tx(), name)
 		if err != nil {
 			return err
@@ -722,35 +731,11 @@ func clusterGroupPatch(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(errors.New("This server is not clustered"))
 	}
 
-	loadGroup := func(ctx context.Context, tx *db.ClusterTx) (*dbCluster.ClusterGroup, *api.ClusterGroup, error) {
-		dbClusterGroup, err := dbCluster.GetClusterGroup(ctx, tx.Tx(), name)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		nodeClusterGroups, err := dbCluster.GetNodeClusterGroups(ctx, tx.Tx(), dbCluster.NodeClusterGroupFilter{GroupID: &dbClusterGroup.ID})
-		if err != nil {
-			return nil, nil, err
-		}
-
-		dbClusterGroup.Nodes = make([]string, 0, len(nodeClusterGroups))
-		for _, node := range nodeClusterGroups {
-			dbClusterGroup.Nodes = append(dbClusterGroup.Nodes, node.Node)
-		}
-
-		clusterGroup, err := dbClusterGroup.ToAPI(ctx, tx.Tx())
-		if err != nil {
-			return nil, nil, err
-		}
-
-		return dbClusterGroup, clusterGroup, nil
-	}
-
 	var clusterGroup *api.ClusterGroup
 	var dbClusterGroup *dbCluster.ClusterGroup
 
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
-		dbClusterGroup, clusterGroup, err = loadGroup(ctx, tx)
+		dbClusterGroup, clusterGroup, err = clusterGroupLoad(ctx, tx, name)
 
 		return err
 	})
@@ -761,8 +746,7 @@ func clusterGroupPatch(d *Daemon, r *http.Request) response.Response {
 	req := clusterGroup.Writable()
 
 	// Validate the ETag.
-	etag := []any{clusterGroup.Description, clusterGroup.Members}
-	err = localUtil.EtagCheck(r, etag)
+	err = localUtil.EtagCheck(r, clusterGroup.ClusterGroupPut)
 	if err != nil {
 		return response.PreconditionFailed(err)
 	}
@@ -804,12 +788,12 @@ func clusterGroupPatch(d *Daemon, r *http.Request) response.Response {
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		// Re-check the ETag now, the group may have been updated since it was loaded.
 		if ifMatch != "" {
-			_, current, err := loadGroup(ctx, tx)
+			_, current, err := clusterGroupLoad(ctx, tx, name)
 			if err != nil {
 				return err
 			}
 
-			err = localUtil.EtagCompare(ifMatch, []any{current.Description, current.Members})
+			err = localUtil.EtagCompare(ifMatch, current.ClusterGroupPut)
 			if err != nil {
 				return err
 			}
@@ -1122,4 +1106,29 @@ func clusterGroupUsedBy(ctx context.Context, tx *db.ClusterTx, clusterGroup *dbC
 	}
 
 	return usedBy, nil
+}
+
+// clusterGroupLoad returns the cluster group with its members, as used for ETag checks.
+func clusterGroupLoad(ctx context.Context, tx *db.ClusterTx, name string) (*dbCluster.ClusterGroup, *api.ClusterGroup, error) {
+	dbClusterGroup, err := dbCluster.GetClusterGroup(ctx, tx.Tx(), name)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	nodeClusterGroups, err := dbCluster.GetNodeClusterGroups(ctx, tx.Tx(), dbCluster.NodeClusterGroupFilter{GroupID: &dbClusterGroup.ID})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	dbClusterGroup.Nodes = make([]string, 0, len(nodeClusterGroups))
+	for _, node := range nodeClusterGroups {
+		dbClusterGroup.Nodes = append(dbClusterGroup.Nodes, node.Node)
+	}
+
+	clusterGroup, err := dbClusterGroup.ToAPI(ctx, tx.Tx())
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return dbClusterGroup, clusterGroup, nil
 }
