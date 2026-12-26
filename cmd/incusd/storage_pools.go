@@ -19,6 +19,7 @@ import (
 	clusterRequest "github.com/lxc/incus/v7/internal/server/cluster/request"
 	"github.com/lxc/incus/v7/internal/server/db"
 	"github.com/lxc/incus/v7/internal/server/lifecycle"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
@@ -879,6 +880,18 @@ func storagePoolPut(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
+
+	// Hold a lock from the ETag check to the update, as the database is only written once the change is applied.
+	if clientType == clusterRequest.ClientTypeNormal {
+		unlock, err := locking.Lock(r.Context(), fmt.Sprintf("StoragePoolUpdate_%s", poolName))
+		if err != nil {
+			return response.SmartError(err)
+		}
+
+		defer unlock()
+	}
+
 	// Get the existing storage pool.
 	pool, err := storagePools.LoadByName(s, poolName)
 	if err != nil {
@@ -941,8 +954,6 @@ func storagePoolPut(d *Daemon, r *http.Request) response.Response {
 			}
 		}
 	}
-
-	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
 	resp = doStoragePoolUpdate(s, pool, req, targetNode, clientType, r.Method, s.ServerClustered)
 
