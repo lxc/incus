@@ -435,7 +435,7 @@ func (b *mockBackend) DeleteCustomVolumeSnapshot(projectName string, volName str
 }
 
 // UpdateCustomVolumeSnapshot applies new config to a custom volume snapshot.
-func (b *mockBackend) UpdateCustomVolumeSnapshot(projectName string, volName string, newDesc string, newConfig map[string]string, expiryDate time.Time, op *operations.Operation) error {
+func (b *mockBackend) UpdateCustomVolumeSnapshot(projectName string, volName string, newDesc string, newConfig map[string]string, expiryDate time.Time, ifMatch string, op *operations.Operation) error {
 	return nil
 }
 

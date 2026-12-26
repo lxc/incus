@@ -1272,7 +1272,7 @@ func doStoragePoolVolumeSnapshotUpdate(s *state.State, r *http.Request, poolName
 
 	// Update the database.
 	if volumeType == db.StoragePoolVolumeTypeCustom {
-		err = pool.UpdateCustomVolumeSnapshot(projectName, volName, req.Description, nil, expiry, op)
+		err = pool.UpdateCustomVolumeSnapshot(projectName, volName, req.Description, nil, expiry, localUtil.EtagIfMatch(r), op)
 		if err != nil {
 			return response.SmartError(err)
 		}
