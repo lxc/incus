@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"sync"
 
@@ -882,7 +883,7 @@ func storagePoolPut(d *Daemon, r *http.Request) response.Response {
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
-	// Hold a lock from the ETag check to the update, as the database is only written once the change is applied.
+	// Apply one update at a time on this server.
 	if clientType == clusterRequest.ClientTypeNormal {
 		unlock, err := locking.Lock(r.Context(), fmt.Sprintf("StoragePoolUpdate_%s", poolName))
 		if err != nil {
@@ -927,10 +928,20 @@ func storagePoolPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Decode the request.
-	req := api.StoragePoolPut{}
-	err = json.NewDecoder(r.Body).Decode(&req)
+	notification := clusterRequest.StoragePoolPut{}
+	err = json.NewDecoder(r.Body).Decode(&notification)
 	if err != nil {
 		return response.BadRequest(err)
+	}
+
+	req := notification.StoragePoolPut
+
+	// The database already holds the new config, so start from the one the notification came with.
+	if clientType == clusterRequest.ClientTypeNotifier && notification.OldConfig != nil {
+		pool, err = storagePools.LoadByNameWithConfig(s, poolName, notification.OldConfig)
+		if err != nil {
+			return response.SmartError(err)
+		}
 	}
 
 	// In clustered mode, we differentiate between node specific and non-node specific config keys based on
@@ -955,7 +966,7 @@ func storagePoolPut(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
-	resp = doStoragePoolUpdate(s, pool, req, targetNode, clientType, r.Method, s.ServerClustered)
+	resp = doStoragePoolUpdate(s, pool, req, targetNode, clientType, r.Method, s.ServerClustered, localUtil.EtagIfMatch(r))
 
 	requestor := request.CreateRequestor(r)
 
@@ -1026,7 +1037,7 @@ func storagePoolPatch(d *Daemon, r *http.Request) response.Response {
 
 // doStoragePoolUpdate takes the current local storage pool config, merges with the requested storage pool config,
 // validates and applies the changes. Will also notify other cluster nodes of non-node specific config if needed.
-func doStoragePoolUpdate(s *state.State, pool storagePools.Pool, req api.StoragePoolPut, targetNode string, clientType clusterRequest.ClientType, httpMethod string, clustered bool) response.Response {
+func doStoragePoolUpdate(s *state.State, pool storagePools.Pool, req api.StoragePoolPut, targetNode string, clientType clusterRequest.ClientType, httpMethod string, clustered bool, ifMatch string) response.Response {
 	if req.Config == nil {
 		req.Config = map[string]string{}
 	}
@@ -1060,17 +1071,84 @@ func doStoragePoolUpdate(s *state.State, pool storagePools.Pool, req api.Storage
 		return response.BadRequest(err)
 	}
 
+	driverName := pool.Driver().Info().Name
+	nodeSpecificConfig := db.NodeSpecificStorageConfig(driverName)
+	oldDescription := pool.Description()
+	oldConfig := maps.Clone(pool.Driver().Config())
+	newConfig := maps.Clone(req.Config)
+
+	// Record the change before applying it, so that only one of the requests sent with the same ETag goes through.
+	if clientType == clusterRequest.ClientTypeNormal {
+		if clustered && targetNode == "" {
+			err = cluster.RequireSameVersion(context.TODO(), s)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
+
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			_, current, _, err := tx.GetStoragePoolInAnyState(ctx, pool.Name())
+			if err != nil {
+				return err
+			}
+
+			etagConfig := maps.Clone(current.Config)
+			if targetNode == "" && clustered {
+				for _, key := range nodeSpecificConfig {
+					delete(etagConfig, key)
+				}
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Name, current.Driver, current.Description, etagConfig})
+			if err != nil {
+				return err
+			}
+
+			return tx.UpdateStoragePool(ctx, pool.Name(), req.Description, newConfig)
+		})
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
+
+	// Put the old configuration back, unless another update got recorded since.
+	restore := func() {
+		if clientType != clusterRequest.ClientTypeNormal {
+			return
+		}
+
+		_ = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			_, current, _, err := tx.GetStoragePoolInAnyState(ctx, pool.Name())
+			if err != nil {
+				return err
+			}
+
+			if current.Description != req.Description || localUtil.CompareConfigs(current.Config, newConfig, nil) != nil {
+				return nil
+			}
+
+			return tx.UpdateStoragePool(ctx, pool.Name(), oldDescription, oldConfig)
+		})
+	}
+
 	// Notify the online members, the others apply the new config when mounting the pool on startup.
 	if clustered && clientType != clusterRequest.ClientTypeNotifier && targetNode == "" {
 		notifier, err := cluster.NewNotifier(s, s.Endpoints.NetworkCert(), s.ServerCert(), cluster.NotifyAlive)
 		if err != nil {
+			restore()
+
 			return response.SmartError(err)
 		}
 
-		sendPool := req
-		sendPool.Config = make(map[string]string)
-		driverName := pool.Driver().Info().Name
-		nodeSpecificConfig := db.NodeSpecificStorageConfig(driverName)
+		// The old config is included as the database already holds the new one.
+		sendPool := clusterRequest.StoragePoolPut{
+			StoragePoolPut: api.StoragePoolPut{
+				Description: req.Description,
+				Config:      map[string]string{},
+			},
+			OldConfig: map[string]string{},
+		}
+
 		clusterWideConfig := storagePools.ClusterWideStorageConfig(driverName)
 		for k, v := range req.Config {
 			// Don't forward node specific keys (these will be merged in on recipient node).
@@ -1082,16 +1160,30 @@ func doStoragePoolUpdate(s *state.State, pool storagePools.Pool, req api.Storage
 			sendPool.Config[k] = v
 		}
 
+		for k, v := range oldConfig {
+			if !slices.Contains(nodeSpecificConfig, k) {
+				sendPool.OldConfig[k] = v
+			}
+		}
+
+		path := fmt.Sprintf("/1.0/storage-pools/%s", url.PathEscape(pool.Name()))
+
 		err = notifier(func(client incus.InstanceServer) error {
-			return client.UpdateStoragePool(pool.Name(), sendPool, "")
+			_, _, err := client.RawQuery(http.MethodPut, path, sendPool, "")
+
+			return err
 		})
 		if err != nil {
+			restore()
+
 			return response.SmartError(err)
 		}
 	}
 
 	err = pool.Update(clientType, req.Description, req.Config, nil)
 	if err != nil {
+		restore()
+
 		return response.InternalError(err)
 	}
 
