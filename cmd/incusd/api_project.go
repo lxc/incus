@@ -643,7 +643,7 @@ func projectPut(d *Daemon, r *http.Request) response.Response {
 		return response.BadRequest(err)
 	}
 
-	err = projectChange(r.Context(), s, project, req)
+	err = projectChange(r.Context(), s, project, req, localUtil.EtagIfMatch(r))
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -773,7 +773,7 @@ func projectPatch(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
-	err = projectChange(r.Context(), s, project, req)
+	err = projectChange(r.Context(), s, project, req, localUtil.EtagIfMatch(r))
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -812,7 +812,7 @@ func projectCheckFeatureChanges(project *api.Project, usedBy []string, featuresC
 }
 
 // Common logic between PUT and PATCH.
-func projectChange(ctx context.Context, s *state.State, project *api.Project, req api.ProjectPut) error {
+func projectChange(ctx context.Context, s *state.State, project *api.Project, req api.ProjectPut, etag string) error {
 	// Make a list of config keys that have changed.
 	configChanged := []string{}
 	for key := range project.Config {
@@ -865,6 +865,24 @@ func projectChange(ctx context.Context, s *state.State, project *api.Project, re
 
 	// Update the database entry.
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the project may have been updated since it was loaded.
+		if etag != "" {
+			dbProject, err := cluster.GetProject(ctx, tx.Tx(), project.Name)
+			if err != nil {
+				return err
+			}
+
+			current, err := dbProject.ToAPI(ctx, tx.Tx())
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(etag, []any{current.Description, current.Config})
+			if err != nil {
+				return err
+			}
+		}
+
 		// Re-check the feature changes now, the project may have been used since it was loaded.
 		if len(featuresChanged) > 0 {
 			dbProject, err := cluster.GetProject(ctx, tx.Tx(), project.Name)
