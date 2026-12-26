@@ -7352,7 +7352,7 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 
 // UpdateCustomVolumeSnapshot updates the description of a custom volume snapshot.
 // Volume config is not allowed to be updated and will return an error.
-func (b *backend) UpdateCustomVolumeSnapshot(projectName string, volName string, newDesc string, newConfig map[string]string, newExpiryDate time.Time, op *operations.Operation) error {
+func (b *backend) UpdateCustomVolumeSnapshot(projectName string, volName string, newDesc string, newConfig map[string]string, newExpiryDate time.Time, ifMatch string, op *operations.Operation) error {
 	l := b.logger.AddContext(logger.Ctx{"project": projectName, "volName": volName, "newDesc": newDesc, "newConfig": newConfig, "newExpiryDate": newExpiryDate})
 	l.Debug("UpdateCustomVolumeSnapshot started")
 	defer l.Debug("UpdateCustomVolumeSnapshot finished")
@@ -7388,6 +7388,22 @@ func (b *backend) UpdateCustomVolumeSnapshot(projectName string, volName string,
 	// Update the database if description changed. Use current config.
 	if newDesc != curVol.Description || newExpiryDate != curExpiryDate {
 		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Check the ETag against the current state.
+			current, err := tx.GetStoragePoolVolume(ctx, b.ID(), projectName, db.StoragePoolVolumeTypeCustom, volName, true)
+			if err != nil {
+				return err
+			}
+
+			expiry, err := tx.GetStorageVolumeSnapshotExpiry(ctx, current.ID)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Description, expiry})
+			if err != nil {
+				return err
+			}
+
 			return tx.UpdateStorageVolumeSnapshot(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, curVol.Config, newExpiryDate)
 		})
 		if err != nil {
