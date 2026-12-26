@@ -1711,7 +1711,7 @@ func networkPut(d *Daemon, r *http.Request) response.Response {
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
 
-	// Hold a lock from the ETag check to the update, as the database is only written once the change is applied.
+	// Apply one update at a time on this server.
 	if clientType == clusterRequest.ClientTypeNormal {
 		unlock, err := locking.Lock(r.Context(), fmt.Sprintf("NetworkUpdate_%s_%s", projectName, networkName))
 		if err != nil {
@@ -1756,10 +1756,20 @@ func networkPut(d *Daemon, r *http.Request) response.Response {
 	}
 
 	// Decode the request.
-	req := api.NetworkPut{}
-	err = json.NewDecoder(r.Body).Decode(&req)
+	notification := clusterRequest.NetworkPut{}
+	err = json.NewDecoder(r.Body).Decode(&notification)
 	if err != nil {
 		return response.BadRequest(err)
+	}
+
+	req := notification.NetworkPut
+
+	// The database already holds the new config, so start from the one the notification came with.
+	if clientType == clusterRequest.ClientTypeNotifier && notification.OldConfig != nil {
+		n, err = network.LoadByNameWithConfig(s, projectName, networkName, notification.OldConfig)
+		if err != nil {
+			return response.SmartError(fmt.Errorf("Failed loading network: %w", err))
+		}
 	}
 
 	// In clustered mode, we differentiate between node specific and non-node specific config keys based on
@@ -1792,7 +1802,7 @@ func networkPut(d *Daemon, r *http.Request) response.Response {
 		}
 	}
 
-	resp = doNetworkUpdate(s, n, req, targetNode, clientType, r.Method, s.ServerClustered)
+	resp = doNetworkUpdate(s, n, req, targetNode, clientType, r.Method, s.ServerClustered, localUtil.EtagIfMatch(r))
 
 	// Send a single update event when the server is clustered.
 	if !s.ServerClustered || (s.ServerClustered && clientType == clusterRequest.ClientTypeNormal) {
@@ -1857,7 +1867,7 @@ func networkPatch(d *Daemon, r *http.Request) response.Response {
 
 // doNetworkUpdate loads the current local network config, merges with the requested network config, validates
 // and applies the changes. Will also notify other cluster nodes of non-node specific config if needed.
-func doNetworkUpdate(s *state.State, n network.Network, req api.NetworkPut, targetNode string, clientType clusterRequest.ClientType, httpMethod string, clustered bool) response.Response {
+func doNetworkUpdate(s *state.State, n network.Network, req api.NetworkPut, targetNode string, clientType clusterRequest.ClientType, httpMethod string, clustered bool, ifMatch string) response.Response {
 	if req.Config == nil {
 		req.Config = map[string]string{}
 	}
@@ -1891,11 +1901,61 @@ func doNetworkUpdate(s *state.State, n network.Network, req api.NetworkPut, targ
 	}
 
 	// Keep the old configuration around for zone change notifications.
-	oldConfig := n.Config()
+	oldDescription := n.Description()
+	oldConfig := maps.Clone(n.Config())
+	newConfig := maps.Clone(req.Config)
+
+	// Record the change before applying it, so that only one of the requests sent with the same ETag goes through.
+	if clientType != clusterRequest.ClientTypeNotifier {
+		if clustered && targetNode == "" {
+			err = cluster.RequireSameVersion(context.TODO(), s)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
+
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			_, current, _, err := tx.GetNetworkInAnyState(ctx, n.Project(), n.Name())
+			if err != nil {
+				return err
+			}
+
+			etagConfig := current.Config
+			if targetNode == "" && clustered {
+				etagConfig = db.StripNodeSpecificNetworkConfig(current.Type, etagConfig)
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Name, current.Managed, current.Type, current.Description, etagConfig})
+			if err != nil {
+				return err
+			}
+
+			return tx.UpdateNetwork(ctx, n.Project(), n.Name(), req.Description, newConfig)
+		})
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
 
 	// Apply the new configuration (will also notify other cluster nodes if needed).
 	err = n.Update(req, targetNode, clientType)
 	if err != nil {
+		if clientType != clusterRequest.ClientTypeNotifier {
+			// Put the old configuration back, unless the driver did or another update got recorded since.
+			_ = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+				_, current, _, err := tx.GetNetworkInAnyState(ctx, n.Project(), n.Name())
+				if err != nil {
+					return err
+				}
+
+				if current.Description != req.Description || localUtil.CompareConfigs(current.Config, newConfig, nil) != nil {
+					return nil
+				}
+
+				return tx.UpdateNetwork(ctx, n.Project(), n.Name(), oldDescription, oldConfig)
+			})
+		}
+
 		return response.SmartError(err)
 	}
 
