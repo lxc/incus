@@ -1112,7 +1112,7 @@ func (n *common) ForwardCreate(forward api.NetworkForwardsPost, clientType reque
 }
 
 // ForwardUpdate returns ErrNotImplemented for drivers that do not support forwards.
-func (n *common) ForwardUpdate(listenAddress string, newForward api.NetworkForwardPut, clientType request.ClientType) error {
+func (n *common) ForwardUpdate(listenAddress string, newForward api.NetworkForwardPut, clientType request.ClientType, ifMatch string) error {
 	return ErrNotImplemented
 }
 
@@ -1597,7 +1597,7 @@ func (n *common) LoadBalancerCreate(loadBalancer api.NetworkLoadBalancersPost, c
 }
 
 // LoadBalancerUpdate returns ErrNotImplemented for drivers that do not support load balancers..
-func (n *common) LoadBalancerUpdate(listenAddress string, newLoadBalancer api.NetworkLoadBalancerPut, clientType request.ClientType) error {
+func (n *common) LoadBalancerUpdate(listenAddress string, newLoadBalancer api.NetworkLoadBalancerPut, clientType request.ClientType, ifMatch string) error {
 	return ErrNotImplemented
 }
 

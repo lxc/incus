@@ -60,12 +60,12 @@ type Network interface {
 
 	// Address Forwards.
 	ForwardCreate(forward api.NetworkForwardsPost, clientType request.ClientType) error
-	ForwardUpdate(listenAddress string, newForward api.NetworkForwardPut, clientType request.ClientType) error
+	ForwardUpdate(listenAddress string, newForward api.NetworkForwardPut, clientType request.ClientType, ifMatch string) error
 	ForwardDelete(listenAddress string, clientType request.ClientType) error
 
 	// Load Balancers.
 	LoadBalancerCreate(loadBalancer api.NetworkLoadBalancersPost, clientType request.ClientType) error
-	LoadBalancerUpdate(listenAddress string, newLoadBalancer api.NetworkLoadBalancerPut, clientType request.ClientType) error
+	LoadBalancerUpdate(listenAddress string, newLoadBalancer api.NetworkLoadBalancerPut, clientType request.ClientType, ifMatch string) error
 	LoadBalancerState(loadbalancer api.NetworkLoadBalancer) (*api.NetworkLoadBalancerState, error)
 	LoadBalancerDelete(listenAddress string, clientType request.ClientType) error
 
