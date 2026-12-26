@@ -1345,6 +1345,11 @@ func (r *ProtocolIncus) ExecInstance(instanceName string, exec api.InstanceExecP
 	// Connect to all of them concurrently as the server waits for the full set before starting the command.
 	conns, err := r.getExecWebsockets(opAPI.ID, fds, wsNames)
 	if err != nil {
+		listener := op.(*operation).listener
+		if listener != nil {
+			listener.Disconnect()
+		}
+
 		return nil, err
 	}
 
