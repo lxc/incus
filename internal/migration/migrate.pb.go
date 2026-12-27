@@ -825,6 +825,7 @@ type MigrationHeader struct {
 	DirtyBitmaps       *bool                  `protobuf:"varint,17,opt,name=dirtyBitmaps" json:"dirtyBitmaps,omitempty"`
 	Uuid               *string                `protobuf:"bytes,18,opt,name=uuid" json:"uuid,omitempty"`
 	DiskChannels       *uint32                `protobuf:"varint,19,opt,name=diskChannels" json:"diskChannels,omitempty"`
+	HandOver           *bool                  `protobuf:"varint,20,opt,name=handOver" json:"handOver,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -985,11 +986,20 @@ func (x *MigrationHeader) GetDiskChannels() uint32 {
 	return 0
 }
 
+func (x *MigrationHeader) GetHandOver() bool {
+	if x != nil && x.HandOver != nil {
+		return *x.HandOver
+	}
+	return false
+}
+
 type MigrationControl struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Success *bool                  `protobuf:"varint,1,req,name=success" json:"success,omitempty"`
 	// optional failure message if sending a failure
-	Message       *string `protobuf:"bytes,2,opt,name=message" json:"message,omitempty"`
+	Message *string `protobuf:"bytes,2,opt,name=message" json:"message,omitempty"`
+	// asks for or grants the hand-over of a live instance
+	HandOver      *bool `protobuf:"varint,3,opt,name=handOver" json:"handOver,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1036,6 +1046,13 @@ func (x *MigrationControl) GetMessage() string {
 		return *x.Message
 	}
 	return ""
+}
+
+func (x *MigrationControl) GetHandOver() bool {
+	if x != nil && x.HandOver != nil {
+		return *x.HandOver
+	}
+	return false
 }
 
 type MigrationSync struct {
@@ -1143,7 +1160,7 @@ const file_internal_migration_migrate_proto_rawDesc = "" +
 	"deviceName\x18\n" +
 	" \x01(\tR\n" +
 	"deviceName\x12>\n" +
-	"\rblockFeatures\x18\v \x01(\v2\x18.migration.blockFeaturesR\rblockFeatures\"\xb7\x06\n" +
+	"\rblockFeatures\x18\v \x01(\v2\x18.migration.blockFeaturesR\rblockFeatures\"\xd3\x06\n" +
 	"\x0fMigrationHeader\x12*\n" +
 	"\x02fs\x18\x01 \x02(\x0e2\x1a.migration.MigrationFSTypeR\x02fs\x12'\n" +
 	"\x04criu\x18\x02 \x01(\x0e2\x13.migration.CRIUTypeR\x04criu\x12*\n" +
@@ -1165,10 +1182,12 @@ const file_internal_migration_migrate_proto_rawDesc = "" +
 	"\x0fmultifdChannels\x18\x10 \x01(\rR\x0fmultifdChannels\x12\"\n" +
 	"\fdirtyBitmaps\x18\x11 \x01(\bR\fdirtyBitmaps\x12\x12\n" +
 	"\x04uuid\x18\x12 \x01(\tR\x04uuid\x12\"\n" +
-	"\fdiskChannels\x18\x13 \x01(\rR\fdiskChannels\"F\n" +
+	"\fdiskChannels\x18\x13 \x01(\rR\fdiskChannels\x12\x1a\n" +
+	"\bhandOver\x18\x14 \x01(\bR\bhandOver\"b\n" +
 	"\x10MigrationControl\x12\x18\n" +
 	"\asuccess\x18\x01 \x02(\bR\asuccess\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"3\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1a\n" +
+	"\bhandOver\x18\x03 \x01(\bR\bhandOver\"3\n" +
 	"\rMigrationSync\x12\"\n" +
 	"\ffinalPreDump\x18\x01 \x02(\bR\ffinalPreDump*[\n" +
 	"\x0fMigrationFSType\x12\t\n" +

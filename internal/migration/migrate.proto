@@ -107,6 +107,7 @@ message MigrationHeader {
 	optional bool				dirtyBitmaps		= 17;
 	optional string				uuid			= 18;
 	optional uint32				diskChannels		= 19;
+	optional bool				handOver		= 20;
 }
 
 message MigrationControl {
@@ -114,6 +115,9 @@ message MigrationControl {
 
 	/* optional failure message if sending a failure */
 	optional string		message		= 2;
+
+	/* asks for or grants the hand-over of a live instance */
+	optional bool		handOver	= 3;
 }
 
 message MigrationSync {
