@@ -1837,7 +1837,7 @@ func (d *qemu) startMigrationSnapshotExports(monitor *qmp.Monitor, blockExports 
 	})
 
 	for range len(blockExports) - 1 {
-		conn, err := net.Dial("unix", d.nbdPath())
+		conn, err := linux.DialUnix(d.nbdPath())
 		if err != nil {
 			return nil, fmt.Errorf("Failed connecting to NBD server: %w", err)
 		}
@@ -2170,7 +2170,7 @@ func (d *qemu) saveStateMultifd(monitor *qmp.Monitor, conns []io.ReadWriteCloser
 		return nil, fmt.Errorf("Failed to remove stale socket %q: %w", sockPath, err)
 	}
 
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
+	listener, err := linux.ListenUnix(sockPath)
 	if err != nil {
 		return nil, fmt.Errorf("Failed listening on the migration socket: %w", err)
 	}
@@ -2196,6 +2196,7 @@ func (d *qemu) saveStateMultifd(monitor *qmp.Monitor, conns []io.ReadWriteCloser
 
 	cleanup := func() {
 		_ = listener.Close()
+		_ = os.Remove(sockPath)
 		cleanupDir()
 	}
 
@@ -12024,11 +12025,12 @@ func (d *qemu) sendMigrationSnapshot(ctx context.Context, diskName string, files
 		return nil, fmt.Errorf("Failed to remove stale socket %q: %w", sockPath, err)
 	}
 
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
+	listener, err := linux.ListenUnix(sockPath)
 	if err != nil {
 		return nil, fmt.Errorf("Failed creating NBD unix listener: %w", err)
 	}
 
+	defer func() { _ = os.Remove(sockPath) }()
 	defer logger.WarnOnError(listener.Close, "Failed to close listener")
 
 	// Let the unprivileged QEMU connect to the root owned socket.
@@ -16672,7 +16674,7 @@ func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
 			return nil, nil, api.StatusErrorf(http.StatusConflict, "Too many connections to the NBD session")
 		}
 
-		conn, err := net.Dial("unix", d.nbdPath())
+		conn, err := linux.DialUnix(d.nbdPath())
 		if err != nil {
 			nbdSessionsMu.Unlock()
 			return nil, nil, fmt.Errorf("Failed connecting to NBD server: %w", err)
