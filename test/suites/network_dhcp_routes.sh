@@ -36,6 +36,25 @@ EOL
         incus exec nettest -- ip route list | grep -q "2.3.0.0/16 via 10.13.37.7"
 
         incus delete -f nettest
+
+        # A NIC without a name follows its gateway setting too.
+        incus network unset inct$$ ipv4.dhcp.routes
+        incus init docker:alpine nettest
+        incus config device add nettest eth0 nic network=inct$$ ipv4.gateway=none
+        incus start nettest
+
+        for _ in $(seq 10); do
+            if incus exec nettest -- ip route list | grep -q "10.13.37.0/24"; then
+                break
+            fi
+
+            sleep 1
+        done
+
+        incus exec nettest -- ip route list | grep -q "10.13.37.0/24"
+        ! incus exec nettest -- ip route list | grep -q "^default" || false
+
+        incus delete -f nettest
         incus remote remove docker
     fi
 
