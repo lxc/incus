@@ -3212,6 +3212,26 @@ test_clustering_evacuation() {
     INCUS_DIR="${INCUS_TWO_DIR}" incus cluster show node1 | grep -q "status: Online"
     INCUS_DIR="${INCUS_TWO_DIR}" incus info c5 | grep -q "Location: node1"
 
+    # A start failing early in the restore gets retried.
+    mkdir "${TEST_DIR}/evac-src"
+    INCUS_DIR="${INCUS_ONE_DIR}" incus init testimage c8 --target=node1 -c cluster.evacuate=stop
+    INCUS_DIR="${INCUS_ONE_DIR}" incus config device add c8 data disk source="${TEST_DIR}/evac-src" path=/mnt
+    INCUS_DIR="${INCUS_ONE_DIR}" incus start c8
+    INCUS_DIR="${INCUS_TWO_DIR}" incus cluster evacuate node1 --force
+    rmdir "${TEST_DIR}/evac-src"
+    retries="$(grep -c "Failed restoring instance, retrying" "${INCUS_ONE_DIR}/incus.log" || true)"
+    INCUS_DIR="${INCUS_TWO_DIR}" incus cluster restore node1 --force &
+    restore_pid=$!
+    for _ in $(seq 20); do
+        [ "$(grep -c "Failed restoring instance, retrying" "${INCUS_ONE_DIR}/incus.log" || true)" -gt "${retries}" ] && break
+        sleep 0.5
+    done
+    [ "$(grep -c "Failed restoring instance, retrying" "${INCUS_ONE_DIR}/incus.log" || true)" -gt "${retries}" ]
+    mkdir "${TEST_DIR}/evac-src"
+    wait "${restore_pid}"
+    INCUS_DIR="${INCUS_TWO_DIR}" incus info c8 | grep -q "Status: RUNNING"
+    INCUS_DIR="${INCUS_TWO_DIR}" incus delete -f c8
+
     # Instances going through a stop and start cycle follow the boot order of their project.
     INCUS_DIR="${INCUS_ONE_DIR}" incus project create evac -c features.images=false -c features.profiles=false
     INCUS_DIR="${INCUS_ONE_DIR}" incus launch testimage o1 --target=node1 -s pool1 -c cluster.evacuate=migrate -c boot.host_shutdown_timeout=1 -c boot.stop.priority=1 -c boot.autostart.priority=2 -c boot.autostart.delay=15
