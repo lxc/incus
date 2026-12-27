@@ -13211,7 +13211,8 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 
 		// If the transfer failed or the context is cancelled by this stage, then an error has occurred.
 		// Wait for all routines to finish and collect the first error that occurred.
-		if fsTransferErr != nil || ctx.Err() != nil {
+		// A live guest runs here by now, so it stays whatever happened to the source since.
+		if fsTransferErr != nil || (ctx.Err() != nil && !args.Live) {
 			err := g.Wait()
 
 			// Send failure response to source.
@@ -13241,7 +13242,11 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		err := args.ControlSend(&msg)
 		if err != nil {
 			d.logger.Warn("Failed sending migration success to source", logger.Ctx{"err": err})
-			return fmt.Errorf("Failed sending migration success to source: %w", err)
+
+			// A guest that runs here can't be cleaned up.
+			if !args.Live {
+				return fmt.Errorf("Failed sending migration success to source: %w", err)
+			}
 		}
 
 		// Wait for all routines to finish (in this case it will be the control monitor) but do
