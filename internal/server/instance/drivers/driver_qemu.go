@@ -11793,10 +11793,10 @@ func (d *qemu) removeEphemeralOverlay(monitor *qmp.Monitor, overlayNode string) 
 }
 
 // createEphemeralSnapshot creates a temporary snapshot of the disk that is intended for short-lived operations.
-func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshotDir string) (func(), error) {
+func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshotDir string) error {
 	monitor, err := d.qmpConnect()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	// The guest keeps running from the overlay, so give up on the migration when it runs out of room.
@@ -11806,14 +11806,14 @@ func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshot
 
 	snapshotDiskName, blockDevName, removeOverlay, err := d.prepareEphemeralSnapshot(monitor, diskName, diskSize, false, snapshotDir, failMigration)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	// Take a snapshot of the disk and redirect writes to the snapshot disk.
 	err = monitor.BlockDevSnapshot(blockDevName, snapshotDiskName)
 	if err != nil {
 		removeOverlay()
-		return nil, fmt.Errorf("Failed taking temporary migration storage snapshot: %w", err)
+		return fmt.Errorf("Failed taking temporary migration storage snapshot: %w", err)
 	}
 
 	// Keep the persistent bitmaps usable, they get migrated with the state.
@@ -11822,11 +11822,7 @@ func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshot
 		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"disk": diskName, "err": err})
 	}
 
-	cleanup := func() {
-		_ = d.mergeEphemeralSnapshot(monitor, snapshotDiskName)
-	}
-
-	return cleanup, nil
+	return nil
 }
 
 // sendMigrationSnapshot transfers the snapshot to the target.
@@ -12249,14 +12245,19 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 			return err
 		}
 
+		// The snapshots are only merged back around the hand-over, so merge those left on any failure.
+		reverter.Add(func() {
+			for _, overlay := range snapshotOverlays {
+				_ = d.mergeEphemeralSnapshot(monitor, overlay)
+			}
+		})
+
 		if !sameSharedStorage {
-			cleanup, err := d.createEphemeralSnapshot(rootDiskName, rootDiskSize, snapshotDir)
+			err = d.createEphemeralSnapshot(rootDiskName, rootDiskSize, snapshotDir)
 			if err != nil {
 				return fmt.Errorf("Failed creating migration snapshot: %w", err)
 			}
 
-			// The snapshot is only merged back after the hand-over, so merge it on any failure.
-			reverter.Add(cleanup)
 			snapshotOverlays = append(snapshotOverlays, ephemeralSnapshotName(rootDiskName))
 		}
 
@@ -12265,12 +12266,11 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 
 			d.logger.Debug("Create snapshot for dependent volume", logger.Ctx{"name": vol.Name, "size": vol.VolumeSize, "diskName": diskName})
 
-			cleanup, err := d.createEphemeralSnapshot(diskName, vol.VolumeSize, snapshotDir)
+			err = d.createEphemeralSnapshot(diskName, vol.VolumeSize, snapshotDir)
 			if err != nil {
 				return fmt.Errorf("Failed creating migration snapshot: %w", err)
 			}
 
-			reverter.Add(cleanup)
 			snapshotOverlays = append(snapshotOverlays, ephemeralSnapshotName(diskName))
 		}
 
@@ -12554,14 +12554,14 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 
 		// The source stops or stays paused at the hand-over, so merge the snapshots back now to keep its disk whole.
 		if clusterMoveSourceName != "" || handOver.keepPaused {
-			for _, overlay := range snapshotOverlays {
-				err = d.mergeEphemeralSnapshot(monitor, overlay)
+			for len(snapshotOverlays) > 0 {
+				err = d.mergeEphemeralSnapshot(monitor, snapshotOverlays[0])
 				if err != nil {
 					return fmt.Errorf("Failed merging migration storage snapshot: %w", err)
 				}
-			}
 
-			snapshotOverlays = nil
+				snapshotOverlays = snapshotOverlays[1:]
+			}
 		}
 	}
 
