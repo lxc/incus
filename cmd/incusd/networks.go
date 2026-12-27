@@ -2052,7 +2052,7 @@ func networkLeasesGet(d *Daemon, r *http.Request) response.Response {
 	}
 
 	clientType := clusterRequest.UserAgentClientType(r.Header.Get("User-Agent"))
-	leases, err := n.Leases(reqProject.Name, clientType)
+	leases, err := n.Leases(reqProject.Name, clientType, true)
 	if err != nil {
 		return response.SmartError(err)
 	}

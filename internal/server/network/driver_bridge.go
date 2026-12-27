@@ -3447,10 +3447,14 @@ func (n *bridge) forwardSetupFirewall() error {
 
 // Leases returns a list of leases for the bridged network. It will reach out to other cluster members as needed.
 // The projectName passed here refers to the initial project from the API request which may differ from the network's project.
-func (n *bridge) Leases(projectName string, clientType request.ClientType) ([]api.NetworkLease, error) {
+func (n *bridge) Leases(projectName string, clientType request.ClientType, unknown bool) ([]api.NetworkLease, error) {
 	var err error
 	var projectMacs []string
+	var otherMacs []string
 	leases := []api.NetworkLease{}
+
+	// Leases not tied to an instance are only shown in the network's own project.
+	showUnknown := unknown && projectName == n.project
 
 	// Get all static leases.
 	if clientType == request.ClientTypeNormal {
@@ -3500,8 +3504,12 @@ func (n *bridge) Leases(projectName string, clientType request.ClientType) ([]ap
 			}
 		}
 
-		// Get all the instances in the requested project that are connected to this network.
-		filter := dbCluster.InstanceFilter{Project: &projectName}
+		// Get the instances connected to this network, other projects are only needed to tell their leases apart.
+		filters := []dbCluster.InstanceFilter{}
+		if !showUnknown {
+			filters = append(filters, dbCluster.InstanceFilter{Project: &projectName})
+		}
+
 		err = UsedByInstanceDevices(n.state, n.Project(), n.Name(), n.Type(), func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
 			// Fill in the hwaddr from volatile.
 			if nicConfig["hwaddr"] == "" {
@@ -3510,6 +3518,14 @@ func (n *bridge) Leases(projectName string, clientType request.ClientType) ([]ap
 
 			// Record the MAC.
 			hwAddr, _ := net.ParseMAC(nicConfig["hwaddr"])
+			if inst.Project != projectName {
+				if hwAddr != nil {
+					otherMacs = append(otherMacs, hwAddr.String())
+				}
+
+				return nil
+			}
+
 			if hwAddr != nil {
 				projectMacs = append(projectMacs, hwAddr.String())
 			}
@@ -3553,10 +3569,19 @@ func (n *bridge) Leases(projectName string, clientType request.ClientType) ([]ap
 			}
 
 			return nil
-		}, filter)
+		}, filters...)
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	// Check if a lease may be shown to the requesting project.
+	macAllowed := func(mac string) bool {
+		if slices.Contains(projectMacs, mac) {
+			return true
+		}
+
+		return showUnknown && !slices.Contains(otherMacs, mac)
 	}
 
 	// Get dynamic leases.
@@ -3604,7 +3629,7 @@ func (n *bridge) Leases(projectName string, clientType request.ClientType) ([]ap
 			// Skip leases that don't match any of the instance MACs from the project (only when we
 			// have populated the projectMacs list in ClientTypeNormal mode). Otherwise get all local
 			// leases and they will be filtered on the server handling the end user request.
-			if clientType == request.ClientTypeNormal && macStr != "" && !slices.Contains(projectMacs, macStr) {
+			if clientType == request.ClientTypeNormal && macStr != "" && !macAllowed(macStr) {
 				continue
 			}
 
@@ -3634,7 +3659,7 @@ func (n *bridge) Leases(projectName string, clientType request.ClientType) ([]ap
 
 			// Add local leases from other members, filtering them for MACs that belong to the project.
 			for _, lease := range memberLeases {
-				if lease.Hwaddr != "" && slices.Contains(projectMacs, lease.Hwaddr) {
+				if lease.Hwaddr != "" && macAllowed(lease.Hwaddr) {
 					leases = append(leases, lease)
 				}
 			}

@@ -1624,7 +1624,7 @@ func (n *common) LoadBalancerDelete(listenAddress string, clientType request.Cli
 }
 
 // Leases returns ErrNotImplemented for drivers that don't support address leases.
-func (n *common) Leases(projectName string, clientType request.ClientType) ([]api.NetworkLease, error) {
+func (n *common) Leases(projectName string, clientType request.ClientType, unknown bool) ([]api.NetworkLease, error) {
 	return nil, ErrNotImplemented
 }
 

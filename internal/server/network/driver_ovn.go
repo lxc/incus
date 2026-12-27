@@ -10054,7 +10054,7 @@ func (n *ovn) getHealthCheck(loadBalancer api.NetworkLoadBalancerPut) (*networkO
 }
 
 // Leases returns a list of leases for the OVN network. Those are directly extracted from the OVN database.
-func (n *ovn) Leases(projectName string, clientType request.ClientType) ([]api.NetworkLease, error) {
+func (n *ovn) Leases(projectName string, clientType request.ClientType, unknown bool) ([]api.NetworkLease, error) {
 	var err error
 	leases := []api.NetworkLease{}
 
