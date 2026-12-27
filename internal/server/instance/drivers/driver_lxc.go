@@ -2916,11 +2916,21 @@ ff02::2 ip6-allrouters
 		// Record the expected network configuration for each interface.
 		ifaces := map[string]OCINetworkInterface{}
 		for _, dev := range d.expandedDevices.Sorted() {
-			if dev.Config["type"] != "nic" || dev.Config["name"] == "" {
+			if dev.Config["type"] != "nic" {
 				continue
 			}
 
-			ifaces[dev.Config["name"]] = OCINetworkInterface{
+			// Fall back to the generated name.
+			ifaceName := dev.Config["name"]
+			if ifaceName == "" {
+				ifaceName = d.localConfig[fmt.Sprintf("volatile.%s.name", dev.Name)]
+			}
+
+			if ifaceName == "" {
+				continue
+			}
+
+			ifaces[ifaceName] = OCINetworkInterface{
 				DHCP4:  dev.Config["ipv4.address"] != "none" && !strings.Contains(dev.Config["ipv4.address"], "/"),
 				DHCP6:  dev.Config["ipv6.address"] != "none" && !strings.Contains(dev.Config["ipv6.address"], "/"),
 				Route4: dev.Config["ipv4.gateway"] != "none",
