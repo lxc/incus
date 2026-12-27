@@ -465,6 +465,9 @@ test_basic_usage() {
     # check that we can set the environment
     incus exec foo -- pwd | grep /root
     incus exec --env BEST_BAND=meshuggah foo -- env | grep meshuggah
+    BEST_BAND=gojira incus exec --preserve-env BEST_BAND foo -- env | grep gojira
+    BEST_BAND=gojira incus exec --preserve-env BEST_BAND --env BEST_BAND=meshuggah foo -- env | grep meshuggah
+    ! incus exec --preserve-env INCUS_UNSET_VARIABLE foo -- true || false
     incus exec foo -- ip link show | grep eth0
 
     # check that we can get the return code for a non- wait-for-websocket exec

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-23 10:19-0500\n"
+"POT-Creation-Date: 2026-12-27 11:23-0500\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: KATOH Yasufumi "
 "<tenforward@users.noreply.hosted.weblate.org>\n"
@@ -2763,7 +2763,7 @@ msgstr "サーバから新しいインスタンス名を取得できませんで
 msgid "Directory import is not available on this platform"
 msgstr "このプラットフォーム上ではディレクトリのインポートは利用できません"
 
-#: cmd/incus/exec.go:79
+#: cmd/incus/exec.go:81
 msgid "Directory to run the command in (default /root)"
 msgstr "コマンドを実行するディレクトリ (デフォルト /root)"
 
@@ -2771,11 +2771,11 @@ msgstr "コマンドを実行するディレクトリ (デフォルト /root)"
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "SSH SFTP リスナーを使う際に認証を無効化します"
 
-#: cmd/incus/exec.go:75
+#: cmd/incus/exec.go:77
 msgid "Disable pseudo-terminal allocation"
 msgstr "擬似端末の割り当てを無効にします"
 
-#: cmd/incus/exec.go:76
+#: cmd/incus/exec.go:78
 msgid "Disable stdin (reads from /dev/null)"
 msgstr "標準入力を無効にします (/dev/null から読み込みます)"
 
@@ -3105,7 +3105,19 @@ msgstr ""
 msgid "Entry TTL"
 msgstr "TTLを指定します"
 
-#: cmd/incus/exec.go:72
+#: cmd/incus/exec.go:163
+#, c-format
+msgid "Environment variable %q isn't set"
+msgstr ""
+
+#: cmd/incus/exec.go:74
+#, fuzzy
+msgid ""
+"Environment variable to pass through from the local environment (may be "
+"passed multiple times)"
+msgstr "環境変数を設定します (例: HOME=/home/foo)"
+
+#: cmd/incus/exec.go:73
 #, fuzzy
 msgid ""
 "Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple "
@@ -3279,11 +3291,11 @@ msgstr ""
 "は、データの不整合を修正するためのデータベースクエリーとしてホットフィックス"
 "をユーザーに提供する場合があります。"
 
-#: cmd/incus/exec.go:46
+#: cmd/incus/exec.go:47
 msgid "Execute commands in instances"
 msgstr "インスタンス内でコマンドを実行します"
 
-#: cmd/incus/exec.go:47
+#: cmd/incus/exec.go:48
 msgid ""
 "Execute commands in instances\n"
 "\n"
@@ -3844,7 +3856,7 @@ msgstr "ファイルから読み込めません: %w"
 msgid "Failed to read from stdin: %w"
 msgstr "標準入力から読み込めません: %w"
 
-#: cmd/incus/exec.go:268
+#: cmd/incus/exec.go:279
 #, fuzzy, c-format
 msgid "Failed to receive the command output: %w"
 msgstr "設定のレンダリングに失敗しました: %w"
@@ -4077,7 +4089,7 @@ msgstr "既存のバックアップファイルを上書きする強制"
 msgid "Force overwriting existing backup file"
 msgstr "既存のバックアップファイルを上書きする強制"
 
-#: cmd/incus/exec.go:74
+#: cmd/incus/exec.go:76
 msgid "Force pseudo-terminal allocation"
 msgstr "強制的に擬似端末を割り当てます"
 
@@ -4551,7 +4563,7 @@ msgstr ""
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr ""
 
-#: cmd/incus/exec.go:78
+#: cmd/incus/exec.go:80
 msgid "Group ID to run the command as (default 0)"
 msgstr "コマンドを実行する際のグループ ID (GID) (デフォルト 0)"
 
@@ -7059,7 +7071,7 @@ msgstr "最適化されたストレージ"
 msgid "Override the source project"
 msgstr "プロジェクトを指定します"
 
-#: cmd/incus/exec.go:73
+#: cmd/incus/exec.go:75
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr "ターミナルモードを上書きします (auto, interactive, non-interactive)"
 
@@ -10286,7 +10298,7 @@ msgstr "サブコマンドを見るには help もしくは --help を使って�
 msgid "Used: %v"
 msgstr "使用済: %v"
 
-#: cmd/incus/exec.go:77
+#: cmd/incus/exec.go:79
 msgid "User ID to run the command as (default 0)"
 msgstr "コマンドを実行する際のユーザ ID (UID) (デフォルト 0)"
 
@@ -10690,11 +10702,11 @@ msgstr "YES"
 msgid "You are currently missing the following:"
 msgstr "現在、次のものが不足しています:"
 
-#: cmd/incus/exec.go:144
+#: cmd/incus/exec.go:146
 msgid "You can't pass -t and -T at the same time"
 msgstr "-t と -T は同時に指定できません"
 
-#: cmd/incus/exec.go:148
+#: cmd/incus/exec.go:150
 msgid "You can't pass -t or -T at the same time as --mode"
 msgstr "--mode と同時に -t または -T は指定できません"
 
@@ -11047,7 +11059,7 @@ msgstr ""
 "lxc init ubuntu:22.04 u1 < config.yaml\n"
 "    config.yaml の設定を使ってインスタンスを作成します"
 
-#: cmd/incus/exec.go:59
+#: cmd/incus/exec.go:60
 msgid ""
 "incus exec c1 bash\n"
 "\tRun the \"bash\" command in instance \"c1\"\n"

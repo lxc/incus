@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-23 10:19-0500\n"
+"POT-Creation-Date: 2026-12-27 11:23-0500\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/incus/cli/ru/>\n"
@@ -2788,7 +2788,7 @@ msgstr "Не удалось получить имя нового момента�
 msgid "Directory import is not available on this platform"
 msgstr "На этой платформе недоступен импорт директорий"
 
-#: cmd/incus/exec.go:79
+#: cmd/incus/exec.go:81
 msgid "Directory to run the command in (default /root)"
 msgstr "Директория в которой выполняется команда (по умолчанию /root)"
 
@@ -2796,11 +2796,11 @@ msgstr "Директория в которой выполняется коман
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "Отключить аутентификацию при использовании SSH SFTP сервера"
 
-#: cmd/incus/exec.go:75
+#: cmd/incus/exec.go:77
 msgid "Disable pseudo-terminal allocation"
 msgstr "Отключить выделение псевдотерминалов"
 
-#: cmd/incus/exec.go:76
+#: cmd/incus/exec.go:78
 msgid "Disable stdin (reads from /dev/null)"
 msgstr "Отключить стандартный ввод (чтение из /dev/null)"
 
@@ -3136,7 +3136,19 @@ msgstr ""
 msgid "Entry TTL"
 msgstr "TTL записи"
 
-#: cmd/incus/exec.go:72
+#: cmd/incus/exec.go:163
+#, c-format
+msgid "Environment variable %q isn't set"
+msgstr ""
+
+#: cmd/incus/exec.go:74
+#, fuzzy
+msgid ""
+"Environment variable to pass through from the local environment (may be "
+"passed multiple times)"
+msgstr "Устанавливаемая переменная окружения (например, HOME=/home/foo)"
+
+#: cmd/incus/exec.go:73
 #, fuzzy
 msgid ""
 "Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple "
@@ -3313,11 +3325,11 @@ msgstr ""
 "  набора запросов к базе данных для устранения некоторых несоответствий в "
 "данных."
 
-#: cmd/incus/exec.go:46
+#: cmd/incus/exec.go:47
 msgid "Execute commands in instances"
 msgstr "Выполнение команд в экземплярах"
 
-#: cmd/incus/exec.go:47
+#: cmd/incus/exec.go:48
 msgid ""
 "Execute commands in instances\n"
 "\n"
@@ -3887,7 +3899,7 @@ msgstr "Не удалось прочитать из файла: %w"
 msgid "Failed to read from stdin: %w"
 msgstr "Не удалось прочитать из стандартного ввода: %w"
 
-#: cmd/incus/exec.go:268
+#: cmd/incus/exec.go:279
 #, fuzzy, c-format
 msgid "Failed to receive the command output: %w"
 msgstr "Не удалось обработать конфигурацию: %w"
@@ -4118,7 +4130,7 @@ msgstr "Принудительное перезаписывание сущест
 msgid "Force overwriting existing backup file"
 msgstr "Принудительное перезаписывание существующего файла резервной копии"
 
-#: cmd/incus/exec.go:74
+#: cmd/incus/exec.go:76
 msgid "Force pseudo-terminal allocation"
 msgstr "Принудительное создание псевдотерминалов"
 
@@ -4617,7 +4629,7 @@ msgstr ""
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr "Гранулярность «грязной» битовой карты в байтах"
 
-#: cmd/incus/exec.go:78
+#: cmd/incus/exec.go:80
 msgid "Group ID to run the command as (default 0)"
 msgstr ""
 "Идентификатор группы, от имени которой выполнять команду (по умолчанию 0)"
@@ -7096,7 +7108,7 @@ msgstr "Оптимизированное хранилище"
 msgid "Override the source project"
 msgstr "Переопределить исходный проект"
 
-#: cmd/incus/exec.go:73
+#: cmd/incus/exec.go:75
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 "Переопределить режим работы терминала (автоматический, интерактивный или "
@@ -10246,7 +10258,7 @@ msgstr "Используйте с командой help или --help для п�
 msgid "Used: %v"
 msgstr "Использовано: %v"
 
-#: cmd/incus/exec.go:77
+#: cmd/incus/exec.go:79
 msgid "User ID to run the command as (default 0)"
 msgstr ""
 "Идентификатор пользователя, от имени которого будет выполняться команда (по "
@@ -10656,11 +10668,11 @@ msgstr "ДА (YES)"
 msgid "You are currently missing the following:"
 msgstr "В настоящее время у вас отсутствует следующее:"
 
-#: cmd/incus/exec.go:144
+#: cmd/incus/exec.go:146
 msgid "You can't pass -t and -T at the same time"
 msgstr "Нельзя одновременно передавать параметры -t и -T"
 
-#: cmd/incus/exec.go:148
+#: cmd/incus/exec.go:150
 msgid "You can't pass -t or -T at the same time as --mode"
 msgstr "Нельзя одновременно передавать параметры -t или -T и --mode"
 
@@ -10989,7 +11001,7 @@ msgstr ""
 "    Создать и запустить виртуальную машину v2, переопределив размер диска и "
 "шину"
 
-#: cmd/incus/exec.go:59
+#: cmd/incus/exec.go:60
 msgid ""
 "incus exec c1 bash\n"
 "\tRun the \"bash\" command in instance \"c1\"\n"

@@ -28,6 +28,7 @@ type cmdExec struct {
 
 	flagMode                string
 	flagEnvironment         []string
+	flagPreserveEnvironment []string
 	flagForceInteractive    bool
 	flagForceNonInteractive bool
 	flagDisableStdin        bool
@@ -70,6 +71,7 @@ incus exec c1 -- ls -lh /
 	})
 
 	cli.AddStringArrayFlag(cmd.Flags(), &c.flagEnvironment, "env", i18n.G("Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple times)"))
+	cli.AddStringArrayFlag(cmd.Flags(), &c.flagPreserveEnvironment, "preserve-env", i18n.G("Environment variable to pass through from the local environment (may be passed multiple times)"))
 	cli.AddStringFlag(cmd.Flags(), &c.flagMode, "mode", "auto", "", i18n.G("Override the terminal mode (auto, interactive or non-interactive)"))
 	cli.AddBoolFlag(cmd.Flags(), &c.flagForceInteractive, "force-interactive|t", i18n.G("Force pseudo-terminal allocation"))
 	cli.AddBoolFlag(cmd.Flags(), &c.flagForceNonInteractive, "force-noninteractive|T", i18n.G("Disable pseudo-terminal allocation"))
@@ -153,6 +155,15 @@ func (c *cmdExec) exec(cmd *cobra.Command, args []string) error {
 	myTerm, ok := c.getTERM()
 	if ok {
 		env["TERM"] = myTerm
+	}
+
+	for _, name := range c.flagPreserveEnvironment {
+		value, ok := os.LookupEnv(name)
+		if !ok {
+			return fmt.Errorf(i18n.G("Environment variable %q isn't set"), name)
+		}
+
+		env[name] = value
 	}
 
 	for _, arg := range c.flagEnvironment {
