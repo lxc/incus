@@ -215,6 +215,14 @@ func (e qemuMigrationTargetError) Error() string {
 	return fmt.Sprintf("Error from migration control target: %s", e.message)
 }
 
+// qemuMigrationIncoming describes a guest that a live migration is still receiving.
+type qemuMigrationIncoming struct {
+	Project  string            `json:"project"`
+	Name     string            `json:"name"`
+	Created  bool              `json:"created"`
+	Volatile map[string]string `json:"volatile,omitempty"`
+}
+
 // qemuLiveHandOver tracks the hand-over of a live migration to its target.
 type qemuLiveHandOver struct {
 	committed  bool            // Set once the guest may run on the target.
@@ -473,6 +481,12 @@ type qemu struct {
 
 	// Asks the migration source before running the guest.
 	migrationReceiveHandOver func() error
+
+	// Whether the migration being received creates the instance.
+	migrationReceiveCreated bool
+
+	// The volatile config of the source of a cluster move.
+	migrationReceiveVolatile map[string]string
 
 	// Indicate whether the root disk will be live-migrated.
 	migrationRootDisk bool
@@ -3360,6 +3374,28 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 		}
 	}
 
+	// Mark a guest received from a live migration until it runs, the source keeps it until then.
+	_ = os.Remove(d.migrationIncomingPath())
+	if d.migrationReceiveStateful != nil {
+		var marker []byte
+		marker, err = json.Marshal(qemuMigrationIncoming{
+			Project:  d.project.Name,
+			Name:     d.name,
+			Created:  d.migrationReceiveCreated,
+			Volatile: d.migrationReceiveVolatile,
+		})
+		if err != nil {
+			return err
+		}
+
+		err = os.WriteFile(d.migrationIncomingPath(), marker, 0o600)
+		if err != nil {
+			return err
+		}
+
+		reverter.Add(func() { _ = os.Remove(d.migrationIncomingPath()) })
+	}
+
 	err = p.StartWithFiles(context.Background(), fdFiles)
 	if err != nil {
 		return err
@@ -3547,6 +3583,9 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 			return err
 		}
 	}
+
+	// The guest is ours from here on.
+	_ = os.Remove(d.migrationIncomingPath())
 
 	// Start the VM.
 	err = monitor.Start()
@@ -4183,6 +4222,126 @@ func (d *qemu) RegisterDevices() {
 
 		d.recoverEphemeralSnapshots()
 	}
+}
+
+// RecoverIncomingMigrations stops the guests that an earlier daemon was still receiving from a live migration.
+// Such a guest never ran here and its source kept it, so running it would have it run twice.
+func RecoverIncomingMigrations(s *state.State) {
+	markers, _ := filepath.Glob(internalUtil.RunPath("*", "migration.incoming"))
+	for _, marker := range markers {
+		content, err := os.ReadFile(marker)
+		if err != nil {
+			continue
+		}
+
+		incoming := qemuMigrationIncoming{}
+
+		err = json.Unmarshal(content, &incoming)
+		if err != nil {
+			continue
+		}
+
+		inst, err := instance.LoadByProjectAndName(s, incoming.Project, incoming.Name)
+		if err != nil {
+			logger.Warn("Failed loading instance left over from a live migration", logger.Ctx{"project": incoming.Project, "instance": incoming.Name, "err": err})
+			continue
+		}
+
+		vm, ok := inst.(*qemu)
+		if !ok {
+			continue
+		}
+
+		err = vm.recoverIncomingMigration(incoming.Volatile)
+		if err != nil {
+			vm.logger.Error("Failed stopping guest left over from a live migration", logger.Ctx{"err": err})
+			continue
+		}
+
+		// An instance that the migration was creating goes away with it, as when the migration fails.
+		if incoming.Created {
+			err = vm.Delete(true, true)
+			if err != nil {
+				vm.logger.Error("Failed deleting instance left over from a live migration", logger.Ctx{"err": err})
+			}
+		}
+	}
+}
+
+// recoverIncomingMigration stops a guest that an earlier daemon was still receiving from a live migration.
+func (d *qemu) recoverIncomingMigration(volatile map[string]string) error {
+	d.logger.Warn("Stopping guest left over from an interrupted live migration")
+
+	// The source of a cluster move keeps running with its own volatile config.
+	var restore map[string]string
+	if volatile != nil {
+		restore = d.volatileRestoreChanges(volatile)
+	}
+
+	// The record of an instance that lives on another server isn't ours to change.
+	if d.state.ServerClustered && d.Location() != d.state.ServerName {
+		d.volatileSetPersistDisable = true
+	}
+
+	err := d.forceStop()
+	if err != nil {
+		return err
+	}
+
+	if !d.pidWait(time.Minute) {
+		return errors.New("VM process failed to stop")
+	}
+
+	// The local state was never used by a running guest.
+	mirror.Discard(d.RunPath())
+	_ = d.removeNvramRunCopies()
+
+	d.numaReservationClear()
+	d.cleanupDevices()
+
+	for _, path := range []string{d.pidFilePath(), d.monitorPath(), d.spicePath(), d.migrationIncomingPath()} {
+		_ = os.Remove(path)
+	}
+
+	err = d.unmount()
+	if err != nil && !errors.Is(err, storageDrivers.ErrInUse) {
+		return fmt.Errorf("Failed unmounting instance: %w", err)
+	}
+
+	err = apparmor.InstanceUnload(d.state.OS, d)
+	if err != nil {
+		return err
+	}
+
+	if len(restore) > 0 {
+		d.volatileSetPersistDisable = false
+
+		err = d.VolatileSet(restore)
+		if err != nil {
+			return fmt.Errorf("Failed restoring volatile config: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// volatileRestoreChanges returns the changes that put the volatile config back to what it was.
+func (d *qemu) volatileRestoreChanges(volatile map[string]string) map[string]string {
+	changes := map[string]string{}
+	for k := range d.localConfig {
+		_, ok := volatile[k]
+		if strings.HasPrefix(k, internalInstance.ConfigVolatilePrefix) && !ok {
+			changes[k] = ""
+		}
+	}
+
+	for k, v := range volatile {
+		if d.localConfig[k] != v {
+			changes[k] = v
+		}
+	}
+
+	return changes
 }
 
 // recoverEphemeralSnapshots merges the temporary disk snapshots that an earlier daemon left on a running VM.
@@ -5199,6 +5358,11 @@ func (d *qemu) spicePath() string {
 
 func (d *qemu) nbdPath() string {
 	return filepath.Join(d.RunPath(), "qemu.nbd")
+}
+
+// migrationIncomingPath returns the marker of a guest that a live migration is still receiving.
+func (d *qemu) migrationIncomingPath() string {
+	return filepath.Join(d.RunPath(), "migration.incoming")
 }
 
 func (d *qemu) migrateSockPath() string {
@@ -12950,21 +13114,10 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			}
 		}
 
+		d.migrationReceiveVolatile = volatile
+
 		reverter.Add(func() {
-			changes := map[string]string{}
-			for k := range d.localConfig {
-				_, ok := volatile[k]
-				if strings.HasPrefix(k, internalInstance.ConfigVolatilePrefix) && !ok {
-					changes[k] = ""
-				}
-			}
-
-			for k, v := range volatile {
-				if d.localConfig[k] != v {
-					changes[k] = v
-				}
-			}
-
+			changes := d.volatileRestoreChanges(volatile)
 			if len(changes) == 0 {
 				return
 			}
@@ -13304,6 +13457,7 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 				d.migrationReceiveStateExtra = stateConnExtra
 				d.migrationReceiveDiskConns = diskConns
 				d.migrationReceiveCtx = ctx
+				d.migrationReceiveCreated = !args.Refresh && args.ClusterMoveSourceName == ""
 
 				if chGranted != nil {
 					d.migrationReceiveHandOver = func() error {
