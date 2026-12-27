@@ -129,6 +129,16 @@ test_network() {
     incus network list-leases inct$$ | grep STATIC | grep -q "${v4_addr}"
     incus network list-leases inct$$ | grep STATIC | grep -q "${v6_addr}"
 
+    # Leases not tied to an instance are listed but aren't reported as allocations.
+    ip link add "inct$$a" type veth peer name "inct$$b"
+    ip link set "inct$$a" master inct$$ up
+    ip link set "inct$$b" up
+    busybox udhcpc -i "inct$$b" -n -q -t5 -s /bin/true
+    lease_mac="$(cat "/sys/class/net/inct$$b/address")"
+    incus network list-leases inct$$ | grep DYNAMIC | grep -q "${lease_mac}"
+    ! incus network list-allocations | grep -q "${lease_mac}" || false
+    ip link delete "inct$$a"
+
     # Request DHCPv6 lease (if udhcpc6 is in busybox image).
     busyboxUdhcpc6=1
     if ! incus exec nettest -- busybox --list | grep udhcpc6; then
