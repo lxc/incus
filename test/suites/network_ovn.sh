@@ -2756,6 +2756,15 @@ test_network_ovn_parent() {
     ! incus network create ovn4 --type=ovn parent=ovn1 ipv4.address=10.10.12.5/24 || false              # Overlaps a sibling.
     ! incus network create ovn4 --type=ovn parent=ovn4 ipv4.address=10.10.14.1/24 || false              # Own parent.
 
+    # A parent needs an address as it otherwise has no logical router.
+    incus network create ovn4 --type=ovn network=none ipv4.address=10.10.14.1/24 ipv6.address=none
+    incus network create ovn6 --type=ovn parent=ovn4 ipv4.address=10.10.16.1/24 ipv6.address=none
+    ! incus network set ovn4 ipv4.address=none || false
+    incus network delete ovn6
+    incus network set ovn4 ipv4.address=none
+    ! incus network create ovn6 --type=ovn parent=ovn4 ipv4.address=10.10.16.1/24 ipv6.address=none || false
+    incus network delete ovn4
+
     # A natively routed subnet must be allowed by the uplink of the parent.
     ! incus network create ovn4 --type=ovn parent=ovn1 ipv4.address=10.10.14.1/24 ipv4.nat=false ipv6.address=none || false
 
