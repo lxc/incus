@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-18 14:39-0500\n"
+"POT-Creation-Date: 2026-12-27 17:09-0500\n"
 "PO-Revision-Date: 2026-04-27 17:09+0000\n"
 "Last-Translator: Kazantsev Mikhail <kazan417@mail.ru>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/incus/cli/ru/>\n"
@@ -645,12 +645,12 @@ msgstr "%d (id: %d, онлайн: %v, NUMA нод: %v)"
 msgid "%d%% (%s/s)"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:440
+#: cmd/incus/admin_init_interactive.go:445
 #, c-format
 msgid "%q is not a block device"
 msgstr "%q не является блочным устройством"
 
-#: cmd/incus/admin_init_interactive.go:570
+#: cmd/incus/admin_init_interactive.go:575
 #, c-format
 msgid "%q is not an IP address"
 msgstr "%q не является IP адресом"
@@ -769,6 +769,16 @@ msgstr "- Раздел диска %d"
 #, c-format
 msgid "- Port %d (%s)"
 msgstr "- Порт %d (%s)"
+
+#: cmd/incus/remote.go:598
+#, fuzzy
+msgid "--agent can only be used with TLS authentication"
+msgstr "--target может использоваться только с кластерами"
+
+#: cmd/incus/remote.go:594
+#, fuzzy
+msgid "--agent can't be used with a TLS client keypair"
+msgstr "--target не может использоваться с экземплярами"
 
 #: cmd/incus/warning.go:270
 msgid "--all cannot be used together with other arguments"
@@ -892,12 +902,12 @@ msgstr "--target не может использоваться с экземпл�
 msgid "--timestamp cannot be used with --format=%s"
 msgstr "--no-profiles не может использоваться с --refresh"
 
-#: cmd/incus/remote.go:551 cmd/incus/remote.go:901
+#: cmd/incus/remote.go:569 cmd/incus/remote.go:940
 #, fuzzy
 msgid "--tls-cert and --tls-key must be used together"
 msgstr "Целевой путь и флаг --listen не могут использоваться вместе"
 
-#: cmd/incus/remote.go:547
+#: cmd/incus/remote.go:565
 #, fuzzy
 msgid "--tls-p12 can't be used with --tls-cert or --tls-key"
 msgstr "--no-profiles не может использоваться с --refresh"
@@ -912,7 +922,14 @@ msgid ""
 "A PK certificate is already enrolled; remove it first to enroll a new one"
 msgstr ""
 
-#: cmd/incus/remote.go:913
+#: cmd/incus/remote.go:1130
+#, c-format
+msgid ""
+"A certificate already exists for an SSH agent key, remove %s to use another "
+"key"
+msgstr ""
+
+#: cmd/incus/remote.go:952
 msgid "A client certificate is already present"
 msgstr "Сертификат клиента хранится на сервере"
 
@@ -965,11 +982,11 @@ msgstr "АРХИТЕКТУРА"
 msgid "ATTRIBUTES"
 msgstr ""
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:1333
 msgid "AUTH TYPE"
 msgstr "Тип авторизации"
 
-#: cmd/incus/remote.go:155
+#: cmd/incus/remote.go:156
 msgid "Accept certificate"
 msgstr "Принять сертификат"
 
@@ -1045,11 +1062,11 @@ msgstr "Добавить участника в группу"
 msgid "Add new aliases"
 msgstr "Добавление новых псевдонимов"
 
-#: cmd/incus/remote.go:138
+#: cmd/incus/remote.go:139
 msgid "Add new remote servers"
 msgstr "Добавление новых дистанционных серверов"
 
-#: cmd/incus/remote.go:139
+#: cmd/incus/remote.go:140
 #, fuzzy
 msgid ""
 "Add new remote servers\n"
@@ -1136,6 +1153,12 @@ msgstr "Добавить правило к списку правил"
 msgid "Additional Help Topics"
 msgstr "Дополнительные разделы справки:"
 
+#: cmd/incus/admin_init_interactive.go:147
+msgid ""
+"Additional restrictions can be applied through the host firewall or network "
+"ACLs."
+msgstr ""
+
 #: cmd/incus/admin_recover.go:126
 msgid ""
 "Additional storage pool configuration property (KEY=VALUE, empty when done):"
@@ -1147,7 +1170,7 @@ msgstr ""
 msgid "Address to bind to (default: none)"
 msgstr "Адрес для связи (по умолчанию: нет)"
 
-#: cmd/incus/admin_init_interactive.go:576
+#: cmd/incus/admin_init_interactive.go:581
 msgid "Address to bind to (not including port)"
 msgstr "Адрес для связи (не включая порт)"
 
@@ -1171,7 +1194,7 @@ msgstr "Адрес: %v"
 msgid "Addresses"
 msgstr "Адрес: %s"
 
-#: cmd/incus/remote.go:439
+#: cmd/incus/remote.go:457
 #, fuzzy
 msgid "Addresses cannot be empty"
 msgstr "Название пула не может быть пустым"
@@ -1239,7 +1262,7 @@ msgstr "Все профили удалены из %s"
 msgid "All projects"
 msgstr "Все проекты"
 
-#: cmd/incus/remote.go:335
+#: cmd/incus/remote.go:353
 msgid "All server addresses are unavailable"
 msgstr "Все адреса сервера недоступны"
 
@@ -1362,12 +1385,16 @@ msgstr ""
 msgid "Attributes"
 msgstr ""
 
-#: cmd/incus/remote.go:1265
+#: cmd/incus/remote.go:167
+msgid "Authenticate with a key held by the SSH agent"
+msgstr ""
+
+#: cmd/incus/remote.go:1333
 #, fuzzy
 msgid "Authentication type"
 msgstr "Автоматическое согласование: %v"
 
-#: cmd/incus/remote.go:785
+#: cmd/incus/remote.go:816
 #, c-format
 msgid "Authentication type '%s' not supported by server"
 msgstr "Тип аутентификации \"%s\" не поддерживается сервером"
@@ -1395,7 +1422,7 @@ msgstr "Автоматический (неинтерактивный) режим
 msgid "Available Commands"
 msgstr "Доступные команды:"
 
-#: cmd/incus/remote.go:195
+#: cmd/incus/remote.go:197
 msgid "Available projects:"
 msgstr "Доступные проекты:"
 
@@ -1477,7 +1504,7 @@ msgstr "Отпечаток сертификата: %s"
 msgid "Base image fingerprint (short)"
 msgstr "Отпечаток сертификата: %s"
 
-#: cmd/incus/remote.go:162
+#: cmd/incus/remote.go:163
 msgid "Binary helper for retrieving credentials"
 msgstr "Вспомогательная подпрограмма для получения учетных данных"
 
@@ -1578,7 +1605,7 @@ msgstr "Кэшировано: %s"
 msgid "Caches:"
 msgstr "Кеши:"
 
-#: cmd/incus/admin_init_interactive.go:601
+#: cmd/incus/admin_init_interactive.go:606
 #, c-format
 msgid "Can't bind address %q: %w"
 msgstr "Не удается привязать адрес %q: %w"
@@ -1610,7 +1637,7 @@ msgstr "Не удается прочитать из файла окружени�
 msgid "Can't read from stdin: %w"
 msgstr "Невозможно прочитать из стандартного ввода: %w"
 
-#: cmd/incus/remote.go:1577
+#: cmd/incus/remote.go:1645
 msgid "Can't remove the default remote"
 msgstr "Не удается удалить дистанционный сервер по умолчанию"
 
@@ -1680,7 +1707,7 @@ msgstr "Запуск экземпляра"
 msgid "Cannot copy within the same volume %s"
 msgstr "Копирование тома хранения: %s"
 
-#: cmd/incus/remote.go:618
+#: cmd/incus/remote.go:652
 msgid "Cannot mix HTTPS and Unix URLs"
 msgstr ""
 
@@ -1746,7 +1773,7 @@ msgstr "Сертификат добавляет токен для %s удале�
 msgid "Certificate description"
 msgstr "Описание сертификата"
 
-#: cmd/incus/remote.go:394
+#: cmd/incus/remote.go:412
 #, c-format
 msgid ""
 "Certificate fingerprint mismatch between certificate token and server %q"
@@ -1761,7 +1788,7 @@ msgstr ""
 "Несоответствие отпечатка сертификата между токеном присоединения и "
 "участником кластера %q"
 
-#: cmd/incus/remote.go:696
+#: cmd/incus/remote.go:727
 #, c-format
 msgid "Certificate fingerprint: %s"
 msgstr "Отпечаток сертификата: %s"
@@ -1790,7 +1817,7 @@ msgstr "Выберите %s:"
 msgid "Client %s certificate add token:"
 msgstr "Сертификат клиента %s добавляет токен:"
 
-#: cmd/incus/remote.go:842
+#: cmd/incus/remote.go:881
 msgid "Client certificate now trusted by server:"
 msgstr "Сервер теперь доверяет клиентскому сертификату:"
 
@@ -2191,7 +2218,7 @@ msgstr ""
 "Не удалось записать новый сертификат для дистанционного клиента '%s' с "
 "ошибкой: %v"
 
-#: cmd/incus/remote.go:718
+#: cmd/incus/remote.go:749
 #, c-format
 msgid "Could not write server cert file %q: %w"
 msgstr "Невозможно записать файл сертификата сервера %q: %w"
@@ -2200,7 +2227,7 @@ msgstr "Невозможно записать файл сертификата с
 msgid "Couldn't find a matching entry"
 msgstr "Не удалось найти соответствующую запись"
 
-#: cmd/incus/admin_init_interactive.go:452
+#: cmd/incus/admin_init_interactive.go:457
 #, c-format
 msgid "Couldn't statfs %s: %w"
 msgstr "Не удалось получить данные statfs %s: %w"
@@ -2230,7 +2257,7 @@ msgid ""
 "machine"
 msgstr "Создать виртуальную машину"
 
-#: cmd/incus/admin_init_interactive.go:385
+#: cmd/incus/admin_init_interactive.go:390
 #, c-format
 msgid "Create a new %s pool?"
 msgstr "Создать новый пул %s?"
@@ -2765,7 +2792,7 @@ msgstr "Не удалось получить имя нового момента�
 msgid "Directory import is not available on this platform"
 msgstr "На этой платформе недоступен импорт директорий"
 
-#: cmd/incus/exec.go:79
+#: cmd/incus/exec.go:81
 msgid "Directory to run the command in (default /root)"
 msgstr "Директория в которой выполняется команда (по умолчанию /root)"
 
@@ -2773,11 +2800,11 @@ msgstr "Директория в которой выполняется коман
 msgid "Disable authentication when using SSH SFTP listener"
 msgstr "Отключить аутентификацию при использовании SSH SFTP сервера"
 
-#: cmd/incus/exec.go:75
+#: cmd/incus/exec.go:77
 msgid "Disable pseudo-terminal allocation"
 msgstr "Отключить выделение псевдотерминалов"
 
-#: cmd/incus/exec.go:76
+#: cmd/incus/exec.go:78
 msgid "Disable stdin (reads from /dev/null)"
 msgstr "Отключить стандартный ввод (чтение из /dev/null)"
 
@@ -2839,19 +2866,19 @@ msgid "Displays CPU usage, memory usage, and disk usage per instance"
 msgstr ""
 "Отображение информации об использовании ресурсов для каждого экземпляра"
 
-#: cmd/incus/admin_init_interactive.go:222
+#: cmd/incus/admin_init_interactive.go:227
 msgid "Do you want to configure a new local storage pool?"
 msgstr "Хотите настроить новый локальный пул хранения?"
 
-#: cmd/incus/admin_init_interactive.go:234
+#: cmd/incus/admin_init_interactive.go:239
 msgid "Do you want to configure a new remote storage pool?"
 msgstr "Вы хотите настроить новый дистанционный пул хранения?"
 
-#: cmd/incus/admin_init_interactive.go:249
+#: cmd/incus/admin_init_interactive.go:254
 msgid "Do you want to configure a new storage pool?"
 msgstr "Хотите настроить новый пул хранения?"
 
-#: cmd/incus/admin_init_interactive.go:518
+#: cmd/incus/admin_init_interactive.go:523
 msgid "Do you want to continue without thin provisioning?"
 msgstr "Хотите продолжить без тонкого выделения ресурсов?"
 
@@ -3086,7 +3113,7 @@ msgstr ""
 "задать значение\n"
 "  для адреса, если оно еще не задано."
 
-#: cmd/incus/remote.go:882
+#: cmd/incus/remote.go:921
 msgid "Encrypt the private key with a password"
 msgstr ""
 
@@ -3115,7 +3142,19 @@ msgstr ""
 msgid "Entry TTL"
 msgstr "TTL записи"
 
-#: cmd/incus/exec.go:72
+#: cmd/incus/exec.go:163
+#, c-format
+msgid "Environment variable %q isn't set"
+msgstr ""
+
+#: cmd/incus/exec.go:74
+#, fuzzy
+msgid ""
+"Environment variable to pass through from the local environment (may be "
+"passed multiple times)"
+msgstr "Устанавливаемая переменная окружения (например, HOME=/home/foo)"
+
+#: cmd/incus/exec.go:73
 #, fuzzy
 msgid ""
 "Environment variable to set (e.g. HOME=/home/foo) (may be passed multiple "
@@ -3290,11 +3329,11 @@ msgstr ""
 "  набора запросов к базе данных для устранения некоторых несоответствий в "
 "данных."
 
-#: cmd/incus/exec.go:46
+#: cmd/incus/exec.go:47
 msgid "Execute commands in instances"
 msgstr "Выполнение команд в экземплярах"
 
-#: cmd/incus/exec.go:47
+#: cmd/incus/exec.go:48
 msgid ""
 "Execute commands in instances\n"
 "\n"
@@ -3649,7 +3688,7 @@ msgstr "Не удалось запустить sshfs: %w"
 msgid "Failed to accept incoming connection: %w"
 msgstr "Не удалось принять входящее соединение: %w"
 
-#: cmd/incus/remote.go:345
+#: cmd/incus/remote.go:363
 msgid "Failed to add remote"
 msgstr "Не удалось добавить дистанционный сервер"
 
@@ -3709,7 +3748,7 @@ msgstr "Не удалось создать резервную копию: %v"
 msgid "Failed to create bitmap: %w"
 msgstr "Не удалось создать резервную копию: %v"
 
-#: cmd/incus/remote.go:416
+#: cmd/incus/remote.go:434
 #, c-format
 msgid "Failed to create certificate: %w"
 msgstr "Не удалось создать сертификат: %w"
@@ -3764,7 +3803,7 @@ msgstr "Не удалось получить резервную копию се�
 msgid "Failed to fetch storage volume backup file: %w"
 msgstr "Не удалось получить файл резервной копии тома хранения: %w"
 
-#: cmd/incus/remote.go:428
+#: cmd/incus/remote.go:446
 #, c-format
 msgid "Failed to find project: %w"
 msgstr "Проект не найден: %w"
@@ -3773,6 +3812,11 @@ msgstr "Проект не найден: %w"
 #, fuzzy, c-format
 msgid "Failed to get bitmap: %w"
 msgstr "Не удалось запросить дамп: %w"
+
+#: cmd/incus/remote.go:1136 cmd/incus/remote.go:1154
+#, fuzzy, c-format
+msgid "Failed to get certificate: %w"
+msgstr "Не удалось создать сертификат: %w"
 
 #: cmd/incus/low_level.go:599 cmd/incus/low_level.go:624
 #, fuzzy, c-format
@@ -3855,7 +3899,7 @@ msgstr "Не удалось прочитать из файла: %w"
 msgid "Failed to read from stdin: %w"
 msgstr "Не удалось прочитать из стандартного ввода: %w"
 
-#: cmd/incus/exec.go:268
+#: cmd/incus/exec.go:279
 #, fuzzy, c-format
 msgid "Failed to receive the command output: %w"
 msgstr "Не удалось обработать конфигурацию: %w"
@@ -3974,7 +4018,7 @@ msgstr "Не удалось обновить состояние участник
 msgid "Failed to walk path for %s: %s"
 msgstr "Не удалось пройти по пути для %s: %s"
 
-#: cmd/incus/remote.go:402
+#: cmd/incus/remote.go:420
 #, c-format
 msgid "Failed to write server cert file %q: %w"
 msgstr "Не удалось записать файл сертификата сервера %q: %w"
@@ -4018,6 +4062,10 @@ msgstr "Отпечаток: %s"
 #, fuzzy
 msgid "Fingerprint (short)"
 msgstr "Отпечаток: %s"
+
+#: cmd/incus/remote.go:1092
+msgid "Fingerprint or comment of the SSH agent key to use"
+msgstr ""
 
 #: cmd/incus/image.go:985
 #, c-format
@@ -4082,7 +4130,7 @@ msgstr "Принудительное перезаписывание сущест
 msgid "Force overwriting existing backup file"
 msgstr "Принудительное перезаписывание существующего файла резервной копии"
 
-#: cmd/incus/exec.go:74
+#: cmd/incus/exec.go:76
 msgid "Force pseudo-terminal allocation"
 msgstr "Принудительное создание псевдотерминалов"
 
@@ -4197,7 +4245,7 @@ msgstr "Формат (json|форматированный|yaml)"
 msgid "Format (man|md|rest|yaml)"
 msgstr "Формат (man|md|rest|yaml)"
 
-#: cmd/incus/remote.go:1049
+#: cmd/incus/remote.go:1090
 msgid "Format (pem|pfx)"
 msgstr "Формат (pem|pfx)"
 
@@ -4276,7 +4324,7 @@ msgstr "ИДЕНТИФИКАТОР"
 msgid "GID: %d"
 msgstr "ИДЕНТИФИКАТОР: %d"
 
-#: cmd/incus/remote.go:1268
+#: cmd/incus/remote.go:1336
 msgid "GLOBAL"
 msgstr "ГЛОБАЛЬНО"
 
@@ -4301,11 +4349,11 @@ msgstr ""
 msgid "GUID NAME"
 msgstr "НАЗВАНИЕ"
 
-#: cmd/incus/remote.go:1155
+#: cmd/incus/remote.go:1223
 msgid "Generate a client token derived from the client certificate"
 msgstr "Сгенерировать клиентский токен на основе клиентского сертификата"
 
-#: cmd/incus/remote.go:1156
+#: cmd/incus/remote.go:1224
 msgid ""
 "Generate a client trust token derived from the existing client certificate "
 "and private key.\n"
@@ -4358,12 +4406,12 @@ msgstr ""
 msgid "Generate manpages for all commands"
 msgstr "Сгенерировать справочные страницы для всех команд"
 
-#: cmd/incus/remote.go:874
+#: cmd/incus/remote.go:913
 msgid "Generate the client certificate"
 msgstr "Сгенерировать клиентский сертификат"
 
-#: cmd/incus/remote.go:314 cmd/incus/remote.go:625 cmd/incus/remote.go:931
-#: cmd/incus/remote.go:1075 cmd/incus/remote.go:1181
+#: cmd/incus/remote.go:328 cmd/incus/remote.go:970 cmd/incus/remote.go:1142
+#: cmd/incus/remote.go:1249
 msgid "Generating a client certificate. This may take a minute..."
 msgstr "Генерация клиентского сертификата. Это может занять минуту..."
 
@@ -4572,7 +4620,7 @@ msgstr ""
 msgid "Granularity of the dirty bitmap in bytes"
 msgstr ""
 
-#: cmd/incus/exec.go:78
+#: cmd/incus/exec.go:80
 msgid "Group ID to run the command as (default 0)"
 msgstr ""
 "Идентификатор группы, от имени которой выполнять команду (по умолчанию 0)"
@@ -4672,7 +4720,7 @@ msgstr "IP адреса"
 msgid "IP addresses:"
 msgstr "IP адреса:"
 
-#: cmd/incus/remote.go:133 cmd/incus/remote.go:1647
+#: cmd/incus/remote.go:134 cmd/incus/remote.go:1715
 msgid "IP/FQDN/URL"
 msgstr ""
 
@@ -4990,7 +5038,7 @@ msgstr "Недопустимый формат: %s"
 msgid "Invalid IP address or DNS name"
 msgstr "некорректный IP адрес или DNS имя"
 
-#: cmd/incus/remote.go:276
+#: cmd/incus/remote.go:278
 #, fuzzy, c-format
 msgid "Invalid TLS client keypair: %w"
 msgstr "Недопустимый токен присоединения: %w"
@@ -5001,7 +5049,7 @@ msgstr "Недопустимый токен присоединения: %w"
 msgid "Invalid URL %q: %w"
 msgstr "Недопустимый URL %q: %w"
 
-#: cmd/incus/remote.go:461
+#: cmd/incus/remote.go:479
 #, c-format
 msgid "Invalid URL scheme \"%s\" in \"%s\""
 msgstr "Неверная схема URL \"%s\" в \"%s\""
@@ -5031,7 +5079,7 @@ msgstr "Недопустимое значение логического тип�
 msgid "Invalid certificate"
 msgstr "Недопустимый сертификат"
 
-#: cmd/incus/remote.go:1065
+#: cmd/incus/remote.go:1108
 #, c-format
 msgid "Invalid certificate format %q"
 msgstr "Недопустимый формат сертификата %q"
@@ -5123,7 +5171,7 @@ msgstr "недопустимый тип точки обмена трафиком
 msgid "Invalid port %q"
 msgstr "Недопустимый формат %q"
 
-#: cmd/incus/remote.go:597
+#: cmd/incus/remote.go:631
 #, c-format
 msgid "Invalid protocol: %s"
 msgstr "Неправильный протокол: %s"
@@ -5189,7 +5237,7 @@ msgid "Keep the image up to date after initial copy"
 msgstr ""
 "Поддерживать образ в актуальном состоянии после первоначального копирования"
 
-#: cmd/incus/remote.go:1753 cmd/incus/remote.go:1757
+#: cmd/incus/remote.go:1821 cmd/incus/remote.go:1825
 msgid "Keepalive timeouts must be positive integers"
 msgstr ""
 
@@ -5706,11 +5754,11 @@ msgstr ""
 " u - Количество ссылок (чем используется)\n"
 " U - Текущее использование диска"
 
-#: cmd/incus/remote.go:1240
+#: cmd/incus/remote.go:1308
 msgid "List the available remotes"
 msgstr "Показать доступные дистанционные сервера"
 
-#: cmd/incus/remote.go:1241
+#: cmd/incus/remote.go:1309
 #, fuzzy
 msgid ""
 "List the available remotes\n"
@@ -5918,7 +5966,7 @@ msgstr "MTU"
 msgid "MTU: %d"
 msgstr "MTU: %d"
 
-#: cmd/incus/remote.go:161
+#: cmd/incus/remote.go:162
 msgid "Maintain remote connection for faster commands"
 msgstr "Поддерживать удалённое соединение для более быстрой обработки команд"
 
@@ -6167,7 +6215,7 @@ msgstr "Управление доверенными клиентами"
 msgid "Manage warnings"
 msgstr "Управлять предупреждениями"
 
-#: cmd/incus/remote.go:875
+#: cmd/incus/remote.go:914
 msgid ""
 "Manually trigger the generation of a client certificate\n"
 "\n"
@@ -6271,7 +6319,7 @@ msgstr ""
 "Минимальный уровень важности для сообщений журнала (доступно только при "
 "использовании красивого форматирования)"
 
-#: cmd/incus/admin_init_interactive.go:470
+#: cmd/incus/admin_init_interactive.go:475
 msgid "Minimum size is 1GiB"
 msgstr "Минимальный размер 1 ГиБ"
 
@@ -6439,7 +6487,7 @@ msgstr ""
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1262 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1330 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1590
 #: cmd/incus/storage_volume_bitmap.go:212
@@ -6520,6 +6568,12 @@ msgstr "Сетевые адаптеры:"
 msgid "NO"
 msgstr "НЕТ"
 
+#: cmd/incus/admin_init_interactive.go:146
+msgid ""
+"NOTE: IP forwarding gets enabled on the host so that traffic can be routed "
+"between this network and the outside."
+msgstr ""
+
 #: cmd/incus/info.go:110 cmd/incus/info.go:196 cmd/incus/info.go:283
 #: cmd/incus/info.go:386
 #, c-format
@@ -6546,7 +6600,7 @@ msgstr "Версия NVRAM: %v"
 #: cmd/incus/network_address_set.go:102 cmd/incus/network_integration.go:389
 #: cmd/incus/network_peer.go:88 cmd/incus/network_zone.go:99
 #: cmd/incus/network_zone.go:742 cmd/incus/profile.go:690
-#: cmd/incus/project.go:500 cmd/incus/remote.go:1262 cmd/incus/snapshot.go:317
+#: cmd/incus/project.go:500 cmd/incus/remote.go:1330 cmd/incus/snapshot.go:317
 #: cmd/incus/storage.go:639 cmd/incus/storage_bucket.go:440
 #: cmd/incus/storage_bucket.go:757 cmd/incus/storage_volume.go:1496
 #: cmd/incus/storage_volume.go:1546 cmd/incus/storage_volume.go:1590
@@ -6556,29 +6610,29 @@ msgstr "Версия NVRAM: %v"
 msgid "Name"
 msgstr "Название"
 
-#: cmd/incus/admin_init_interactive.go:419
+#: cmd/incus/admin_init_interactive.go:424
 msgid "Name of the CEPHfs volume:"
 msgstr "Название тома CephFS:"
 
-#: cmd/incus/admin_init_interactive.go:400
+#: cmd/incus/admin_init_interactive.go:405
 msgid "Name of the OSD storage pool"
 msgstr "Название пула хранения OSD"
 
-#: cmd/incus/admin_init_interactive.go:501
+#: cmd/incus/admin_init_interactive.go:506
 #, c-format
 msgid "Name of the existing %s pool or dataset:"
 msgstr "Название существующего пула или набора данных %s:"
 
-#: cmd/incus/admin_init_interactive.go:394
-#: cmd/incus/admin_init_interactive.go:488
+#: cmd/incus/admin_init_interactive.go:399
+#: cmd/incus/admin_init_interactive.go:493
 msgid "Name of the existing CEPH cluster"
 msgstr "Название существующего кластера CEPH"
 
-#: cmd/incus/admin_init_interactive.go:413
+#: cmd/incus/admin_init_interactive.go:418
 msgid "Name of the existing CEPHfs cluster"
 msgstr "Название существующего кластера CEPHfs"
 
-#: cmd/incus/admin_init_interactive.go:494
+#: cmd/incus/admin_init_interactive.go:499
 msgid "Name of the existing OSD storage pool"
 msgstr "Название существующего OSD пула хранения"
 
@@ -6586,17 +6640,17 @@ msgstr "Название существующего OSD пула хранени�
 msgid "Name of the existing bridge or host interface:"
 msgstr "Название существующего мостового или хост-интерфейса:"
 
-#: cmd/incus/admin_init_interactive.go:293
+#: cmd/incus/admin_init_interactive.go:298
 msgid "Name of the new storage pool"
 msgstr "Название нового пула хранения"
 
-#: cmd/incus/remote.go:200
+#: cmd/incus/remote.go:202
 msgid "Name of the project to use for this remote:"
 msgstr ""
 "Название проекта, который будет использоваться для этого дистанционного "
 "сервера:"
 
-#: cmd/incus/admin_init_interactive.go:426
+#: cmd/incus/admin_init_interactive.go:431
 msgid "Name of the shared LVM volume group:"
 msgstr "Название общедоступной группы томов LVM:"
 
@@ -6605,7 +6659,7 @@ msgstr "Название общедоступной группы томов LVM:
 msgid "Name of the storage backend (%s):"
 msgstr "Название бэкенда хранилища (%s):"
 
-#: cmd/incus/admin_init_interactive.go:331
+#: cmd/incus/admin_init_interactive.go:336
 #, c-format
 msgid "Name of the storage backend to use (%s)"
 msgstr "Название бэкенда хранилища для использования (%s)"
@@ -6809,7 +6863,7 @@ msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
 msgstr "Новая пара ключ/значение для применения к конкретному устройству"
 
-#: cmd/incus/admin_init_interactive.go:270
+#: cmd/incus/admin_init_interactive.go:275
 #, c-format
 msgid "No %s storage backends available"
 msgstr "Бэкенд хранения данных %s недоступен"
@@ -6905,7 +6959,7 @@ msgstr "Соответствующих бэкендов не найдено"
 msgid "No signature matches"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:267
+#: cmd/incus/admin_init_interactive.go:272
 msgid "No storage backends available"
 msgstr "Нет доступных бэкендов хранения данных"
 
@@ -6936,7 +6990,7 @@ msgstr ""
 msgid "Number of dirty bytes"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:406
+#: cmd/incus/admin_init_interactive.go:411
 msgid "Number of placement groups"
 msgstr "Количество групп размещения"
 
@@ -6988,7 +7042,7 @@ msgstr ""
 msgid "Only \"custom\" volumes can be rebuilt"
 msgstr ""
 
-#: cmd/incus/remote.go:583
+#: cmd/incus/remote.go:617
 msgid "Only https URLs are supported for oci and simplestreams"
 msgstr ""
 "Для OCI и SimpleStream поддерживаются только URL-адреса по протоколу HTTPS"
@@ -7043,7 +7097,7 @@ msgstr "Оптимизированное хранилище"
 msgid "Override the source project"
 msgstr "Переопределить исходный проект"
 
-#: cmd/incus/exec.go:73
+#: cmd/incus/exec.go:75
 msgid "Override the terminal mode (auto, interactive or non-interactive)"
 msgstr ""
 "Переопределить режим работы терминала (автоматический, интерактивный или "
@@ -7082,6 +7136,10 @@ msgstr "ТОЧКА ОБМЕНА ТРАФИКОМ"
 msgid "PERSISTENT"
 msgstr ""
 
+#: cmd/incus/remote.go:1120
+msgid "PFX export isn't possible for SSH agent keys"
+msgstr ""
+
 #: cmd/incus/list.go:108
 msgid "PID"
 msgstr "ИДЕНТИФИКАТОР ПРОЦЕССА"
@@ -7115,11 +7173,11 @@ msgstr "ПРОЕКТ"
 msgid "PROJECTS"
 msgstr "ПРОЕКТЫ"
 
-#: cmd/incus/remote.go:1264
+#: cmd/incus/remote.go:1332
 msgid "PROTOCOL"
 msgstr "ПРОТОКОЛ"
 
-#: cmd/incus/image.go:1079 cmd/incus/remote.go:1266
+#: cmd/incus/image.go:1079 cmd/incus/remote.go:1334
 msgid "PUBLIC"
 msgstr "ПУБЛИЧНЫЙ"
 
@@ -7135,8 +7193,8 @@ msgstr "Пакетов отправлено"
 msgid "Partitions:"
 msgstr "Разделы:"
 
-#: cmd/incus/main.go:585 cmd/incus/remote.go:233 cmd/incus/remote.go:923
-#: cmd/incus/remote.go:1114
+#: cmd/incus/main.go:585 cmd/incus/remote.go:235 cmd/incus/remote.go:962
+#: cmd/incus/remote.go:1182
 #, c-format
 msgid "Password for %s: "
 msgstr "Пароль для %s: "
@@ -7155,16 +7213,16 @@ msgstr "Путь %s не существует"
 msgid "Path to a local web UI directory"
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:438
+#: cmd/incus/admin_init_interactive.go:443
 msgid "Path to the existing block device:"
 msgstr "Путь к существующему блочному устройству:"
 
-#: cmd/incus/remote.go:883
+#: cmd/incus/remote.go:922
 #, fuzzy
 msgid "Path to the generated TLS client certificate"
 msgstr "Сгенерировать клиентский сертификат"
 
-#: cmd/incus/remote.go:884
+#: cmd/incus/remote.go:923
 msgid "Path to the generated TLS client key"
 msgstr ""
 
@@ -7188,7 +7246,7 @@ msgstr "Выполнить инкрементное копирование"
 msgid "Please create those missing entries and then hit ENTER:"
 msgstr "Пожалуйста, создайте эти недостающие записи и нажмите ENTER:"
 
-#: cmd/incus/remote.go:336
+#: cmd/incus/remote.go:354
 #, fuzzy
 msgid ""
 "Please provide alternate server addresses separated with commas (empty to "
@@ -7201,7 +7259,7 @@ msgstr ""
 msgid "Please provide join token:"
 msgstr "Пожалуйста, укажите токен присоединения:"
 
-#: cmd/incus/remote.go:708
+#: cmd/incus/remote.go:739
 msgid "Please type 'y', 'n' or the fingerprint:"
 msgstr "Пожалуйста, введите «y», «n» или отпечаток:"
 
@@ -7217,7 +7275,7 @@ msgstr "Название пула не может быть пустым"
 msgid "Port description"
 msgstr "Описание порта"
 
-#: cmd/incus/admin_init_interactive.go:589
+#: cmd/incus/admin_init_interactive.go:594
 msgid "Port to bind to"
 msgstr "Порт для подключений"
 
@@ -7299,7 +7357,7 @@ msgstr "Красивая отрисовка (сокращенно --format=prett
 msgid "Print help"
 msgstr "Вывести справку"
 
-#: cmd/incus/remote.go:1046
+#: cmd/incus/remote.go:1087
 msgid "Print or retrieve the client certificate used by this Incus client"
 msgstr ""
 "Распечатайте или извлеките сертификат клиента, используемый этим клиентом "
@@ -7444,7 +7502,7 @@ msgstr "Описание проекта"
 msgid "Project of the network"
 msgstr "Проект для дистанционного сервера"
 
-#: cmd/incus/remote.go:160
+#: cmd/incus/remote.go:161
 msgid "Project to use for the remote"
 msgstr "Проект для дистанционного сервера"
 
@@ -7461,7 +7519,7 @@ msgstr "Свойства:"
 msgid "Property not found"
 msgstr "Свойство не найдено"
 
-#: cmd/incus/remote.go:1264
+#: cmd/incus/remote.go:1332
 #, fuzzy
 msgid "Protocol"
 msgstr "протокол"
@@ -7480,7 +7538,7 @@ msgstr "Указанный путь к сертификату не сущест�
 msgid "Proxy timeout (exits when no connections)"
 msgstr "Таймаут прокси (выходит, когда нет соединений)"
 
-#: cmd/incus/remote.go:159
+#: cmd/incus/remote.go:160
 msgid "Public image server"
 msgstr "Публичный сервер образов"
 
@@ -7658,23 +7716,23 @@ msgstr "Обновление экземпляра: %s"
 msgid "Refreshing the image: %s"
 msgstr "обновление образа: %s"
 
-#: cmd/incus/remote.go:537 cmd/incus/remote.go:1470
+#: cmd/incus/remote.go:555 cmd/incus/remote.go:1538
 #, c-format
 msgid "Remote %s already exists"
 msgstr "Дистанционный сервер %s уже существует"
 
-#: cmd/incus/remote.go:1461 cmd/incus/remote.go:1565 cmd/incus/remote.go:1633
-#: cmd/incus/remote.go:1682 cmd/incus/remote.go:1763
+#: cmd/incus/remote.go:1529 cmd/incus/remote.go:1633 cmd/incus/remote.go:1701
+#: cmd/incus/remote.go:1750 cmd/incus/remote.go:1831
 #, c-format
 msgid "Remote %s doesn't exist"
 msgstr "Дистанционный сервер %s не существует"
 
-#: cmd/incus/remote.go:1573
+#: cmd/incus/remote.go:1641
 #, c-format
 msgid "Remote %s is global and cannot be removed"
 msgstr "Сервер %s является глобальным и не может быть удален"
 
-#: cmd/incus/remote.go:1465 cmd/incus/remote.go:1569 cmd/incus/remote.go:1686
+#: cmd/incus/remote.go:1533 cmd/incus/remote.go:1637 cmd/incus/remote.go:1754
 #, c-format
 msgid "Remote %s is static and cannot be modified"
 msgstr "Дистанционный сервер %s является статическим и не может быть изменен"
@@ -7687,30 +7745,30 @@ msgstr ""
 "\n"
 "lxc %s [<remote>:]<container> [[<remote>:]<container>...]%s"
 
-#: cmd/incus/remote.go:526
+#: cmd/incus/remote.go:544
 msgid "Remote names may not contain colons"
 msgstr "Имена дистанционных серверов не могут содержать двоеточия"
 
-#: cmd/incus/remote.go:523
+#: cmd/incus/remote.go:541
 #, fuzzy
 msgid "Remote names may not contain colons; please provide an explicit one"
 msgstr "Имена дистанционных серверов не могут содержать двоеточия"
 
-#: cmd/incus/remote.go:156
+#: cmd/incus/remote.go:157
 msgid "Remote trust token"
 msgstr "Токен доверия дистанционного сервера"
 
-#: cmd/incus/remote.go:163
+#: cmd/incus/remote.go:164
 #, fuzzy
 msgid "Remote-specific TLS client certificate (PEM)"
 msgstr "Сгенерировать клиентский сертификат"
 
-#: cmd/incus/remote.go:164
+#: cmd/incus/remote.go:165
 #, fuzzy
 msgid "Remote-specific TLS client key (PEM or encrypted OpenSSH)"
 msgstr "Сгенерировать клиентский сертификат"
 
-#: cmd/incus/remote.go:165
+#: cmd/incus/remote.go:166
 msgid "Remote-specific TLS client keypair (PKCS#12)"
 msgstr ""
 
@@ -7808,7 +7866,7 @@ msgstr "Убрать порты из балансировщика нагрузк
 msgid "Remove profiles from instances"
 msgstr "Убрать профиль из экземпляра"
 
-#: cmd/incus/remote.go:1537 cmd/incus/remote.go:1538
+#: cmd/incus/remote.go:1605 cmd/incus/remote.go:1606
 msgid "Remove remotes"
 msgstr "Удалить дистанционные сервера"
 
@@ -7878,7 +7936,7 @@ msgstr "Переименование профилей"
 msgid "Rename projects"
 msgstr "Переименование проектов"
 
-#: cmd/incus/remote.go:1426 cmd/incus/remote.go:1427
+#: cmd/incus/remote.go:1494 cmd/incus/remote.go:1495
 msgid "Rename remotes"
 msgstr "Переименовать дистанционные сервера"
 
@@ -8095,7 +8153,7 @@ msgstr "СОСТОЯНИЕ"
 msgid "STATEFUL"
 msgstr "ЗАПУЩЕНО"
 
-#: cmd/incus/remote.go:1267
+#: cmd/incus/remote.go:1335
 msgid "STATIC"
 msgstr "СТАТИЧЕН"
 
@@ -8167,15 +8225,15 @@ msgstr "Серийный номер: %v"
 msgid "Serial: %s"
 msgstr "Серийный номер: %s"
 
-#: cmd/incus/remote.go:158
+#: cmd/incus/remote.go:159
 msgid "Server authentication type (tls or oidc)"
 msgstr "Тип аутентификации сервера (tls или oidc)"
 
-#: cmd/incus/remote.go:706
+#: cmd/incus/remote.go:737
 msgid "Server certificate NACKed by user"
 msgstr "Сертификат сервера отклонен пользователем"
 
-#: cmd/incus/remote.go:838
+#: cmd/incus/remote.go:877
 msgid "Server doesn't trust us after authentication"
 msgstr "Сервер не доверяет нам после аутентификации"
 
@@ -8189,7 +8247,7 @@ msgstr "Сервер не является участником кластера
 msgid "Server name"
 msgstr "Сервер: %s"
 
-#: cmd/incus/remote.go:157
+#: cmd/incus/remote.go:158
 msgid "Server protocol (incus, oci or simplestreams)"
 msgstr "Протокол сервера (incus, oci или simplestreams)"
 
@@ -8211,7 +8269,7 @@ msgstr "Задать параметры конфигурации Кластер�
 msgid "Set a cluster member's configuration keys"
 msgstr "Задать параметры конфигурации участника кластера"
 
-#: cmd/incus/remote.go:1725 cmd/incus/remote.go:1726
+#: cmd/incus/remote.go:1793 cmd/incus/remote.go:1794
 msgid "Set a keepalive timeout for a remote"
 msgstr ""
 
@@ -8313,7 +8371,7 @@ msgstr ""
 "Поддерживаемые значения для типа - \"custom\", \"container\" и \"virtual-"
 "machine\"."
 
-#: cmd/incus/remote.go:1653 cmd/incus/remote.go:1654
+#: cmd/incus/remote.go:1721 cmd/incus/remote.go:1722
 #, fuzzy
 msgid "Set the URL(s) for the remote"
 msgstr "Указать URL-адрес дистанционного ресурса"
@@ -8695,7 +8753,7 @@ msgstr ""
 msgid "Show the current project"
 msgstr "Показать текущий проект"
 
-#: cmd/incus/remote.go:1013 cmd/incus/remote.go:1014
+#: cmd/incus/remote.go:1052 cmd/incus/remote.go:1053
 msgid "Show the default remote"
 msgstr "Показать дистанционный сервер по умолчанию"
 
@@ -8759,7 +8817,7 @@ msgstr "Неизвестный тип файла '%s"
 msgid "Size"
 msgstr "Размер: %s"
 
-#: cmd/incus/admin_init_interactive.go:459
+#: cmd/incus/admin_init_interactive.go:464
 msgid "Size in GiB of the new loop device"
 msgstr "Размер нового loop устройства в ГиБ"
 
@@ -9060,7 +9118,7 @@ msgstr "подкачка (пик)"
 msgid "Switch the current project"
 msgstr "Переключить текущий проект"
 
-#: cmd/incus/remote.go:1605 cmd/incus/remote.go:1606
+#: cmd/incus/remote.go:1673 cmd/incus/remote.go:1674
 msgid "Switch the default remote"
 msgstr "Переключить дистанционный сервер по умолчанию"
 
@@ -9085,7 +9143,7 @@ msgstr "ЦЕЛЬ"
 msgid "TIMESTAMP"
 msgstr ""
 
-#: cmd/incus/remote.go:556
+#: cmd/incus/remote.go:574
 #, fuzzy
 msgid "TLS client certificates can only be used with the incus protocol"
 msgstr "--refresh может использоваться только с экземплярами"
@@ -9170,7 +9228,7 @@ msgstr ""
 " занять много времени, особенно если для них было настроено нестандартное "
 "время ожидания."
 
-#: cmd/incus/admin_init_interactive.go:308
+#: cmd/incus/admin_init_interactive.go:313
 #, c-format
 msgid "The %s storage pool already exists"
 msgstr "Пул хранения %s уже существует"
@@ -9190,12 +9248,12 @@ msgid ""
 "output when displaying a table (table or csv format)."
 msgstr ""
 
-#: cmd/incus/admin_init_interactive.go:524
+#: cmd/incus/admin_init_interactive.go:529
 msgid "The LVM thin provisioning tools couldn't be found on the system"
 msgstr ""
 "В системе не были обнаружены инструменты LVM для тонкого выделения ресурсов"
 
-#: cmd/incus/admin_init_interactive.go:512
+#: cmd/incus/admin_init_interactive.go:517
 msgid ""
 "The LVM thin provisioning tools couldn't be found.\n"
 "LVM can still be used without thin provisioning but this will disable over-"
@@ -9411,7 +9469,7 @@ msgstr "Свойство с тегом %q не существует"
 msgid "The recovery process will be scanning the following storage pools:"
 msgstr "Процесс восстановления будет сканировать следующие пулы хранения:"
 
-#: cmd/incus/remote.go:803
+#: cmd/incus/remote.go:842
 #, c-format
 msgid ""
 "The remote server doesn't trust our client certificate (fingerprint: %s)"
@@ -9433,7 +9491,7 @@ msgstr "Запрошенный бэкенд '%s не поддерживаетс�
 msgid "The requested interface doesn't exist. Please choose another one."
 msgstr "Запрошенного интерфейса не существует. Выберите другой."
 
-#: cmd/incus/admin_init_interactive.go:159
+#: cmd/incus/admin_init_interactive.go:164
 #, c-format
 msgid ""
 "The requested network bridge \"%s\" already exists. Please choose another "
@@ -9442,7 +9500,7 @@ msgstr ""
 "Запрошенный сетевой мост «%s» уже существует. Пожалуйста, выберите другое "
 "название."
 
-#: cmd/incus/admin_init_interactive.go:304
+#: cmd/incus/admin_init_interactive.go:309
 #, c-format
 msgid ""
 "The requested storage pool \"%s\" already exists. Please choose another name."
@@ -9645,7 +9703,7 @@ msgstr "Передача экземпляра: %s"
 msgid "Transmit policy"
 msgstr "Политика передачи"
 
-#: cmd/incus/remote.go:810
+#: cmd/incus/remote.go:849
 #, c-format
 msgid "Trust token for %s: "
 msgstr "Доверенный токен для %s: "
@@ -9718,7 +9776,7 @@ msgstr "НЕОГРАНИЧЕННО"
 msgid "UPLOAD DATE"
 msgstr "ДАТА ВЫГРУЗКИ"
 
-#: cmd/incus/cluster.go:147 cmd/incus/remote.go:1263
+#: cmd/incus/cluster.go:147 cmd/incus/remote.go:1331
 #: cmd/incus/usage/usage.go:873
 msgid "URL"
 msgstr "URL"
@@ -9791,7 +9849,7 @@ msgstr ""
 msgid "Unable to parse owner %s: %w"
 msgstr "Не удалось разобрать файл предварительной настройки ОС (preseed): %w"
 
-#: cmd/incus/remote.go:389 cmd/incus/remote.go:407
+#: cmd/incus/remote.go:407 cmd/incus/remote.go:425
 msgid "Unavailable remote server"
 msgstr "Дистанционный сервер недоступен"
 
@@ -9853,7 +9911,7 @@ msgstr "Неизвестный тип консоли %q"
 msgid "Unknown file type '%s'"
 msgstr "Неизвестный тип файла '%s"
 
-#: cmd/incus/remote.go:1352
+#: cmd/incus/remote.go:1420
 #, fuzzy, c-format
 msgid "Unknown filter key %q"
 msgstr "Неизвестный тип файла '%s"
@@ -10175,6 +10233,10 @@ msgstr ""
 "Использовать формат, оптимизированный для драйвера хранилища (может быть "
 "восстановлен только в аналогичном пуле, игнорируется для томов хранения ISO)"
 
+#: cmd/incus/remote.go:1091
+msgid "Use the certificate of the key held by the SSH agent"
+msgstr ""
+
 #: cmd/incus/main.go:186
 msgid "Use with help or --help to view sub-commands"
 msgstr "Используйте с командой help или --help для просмотра подкоманд"
@@ -10185,7 +10247,7 @@ msgstr "Используйте с командой help или --help для п�
 msgid "Used: %v"
 msgstr "Использовано: %v"
 
-#: cmd/incus/exec.go:77
+#: cmd/incus/exec.go:79
 msgid "User ID to run the command as (default 0)"
 msgstr ""
 "Идентификатор пользователя, от имени которого будет выполняться команда (по "
@@ -10338,7 +10400,7 @@ msgstr "Ожидать завершения операции"
 msgid "Warning:"
 msgstr "Показать предупреждения"
 
-#: cmd/incus/admin_init_interactive.go:541
+#: cmd/incus/admin_init_interactive.go:546
 msgid ""
 "We detected that you are running inside an unprivileged container.\n"
 "This means that unless you manually configured your host otherwise,\n"
@@ -10372,11 +10434,11 @@ msgid "What IP address or DNS name should be used to reach this server?"
 msgstr ""
 "Какой IP-адрес или DNS-имя следует использовать для доступа к этому серверу?"
 
-#: cmd/incus/admin_init_interactive.go:171
+#: cmd/incus/admin_init_interactive.go:176
 msgid "What IPv4 address should be used?"
 msgstr "Какой IPv4-адрес следует использовать?"
 
-#: cmd/incus/admin_init_interactive.go:192
+#: cmd/incus/admin_init_interactive.go:197
 msgid "What IPv6 address should be used?"
 msgstr "Какой IPv6-адрес следует использовать?"
 
@@ -10386,11 +10448,11 @@ msgstr ""
 "Какое имя участника следует использовать для идентификации этого сервера в "
 "кластере?"
 
-#: cmd/incus/admin_init_interactive.go:152
+#: cmd/incus/admin_init_interactive.go:157
 msgid "What should the new bridge be called?"
 msgstr "Как следует назвать новый мост?"
 
-#: cmd/incus/admin_init_interactive.go:341
+#: cmd/incus/admin_init_interactive.go:346
 msgid "Where should this storage pool store its data?"
 msgstr "Где этот пул хранения должен хранить свои данные?"
 
@@ -10479,16 +10541,16 @@ msgstr ""
 msgid "Whether the project uses a dedicated set of storage volumes"
 msgstr ""
 
-#: cmd/incus/remote.go:1268
+#: cmd/incus/remote.go:1336
 msgid "Whether the remote is global to the system"
 msgstr ""
 
-#: cmd/incus/remote.go:1266
+#: cmd/incus/remote.go:1334
 #, fuzzy
 msgid "Whether the remote is public"
 msgstr "Опубликовать этот образ"
 
-#: cmd/incus/remote.go:1267
+#: cmd/incus/remote.go:1335
 msgid "Whether the remote is statically defined"
 msgstr ""
 
@@ -10519,12 +10581,12 @@ msgstr ""
 "Показать сохраненные параметры предварительной настройки в формате \"init\" "
 "YAML ?"
 
-#: cmd/incus/admin_init_interactive.go:616
+#: cmd/incus/admin_init_interactive.go:621
 msgid "Would you like stale cached images to be updated automatically?"
 msgstr ""
 "Хотите, чтобы устаревшие кэшированные образы автоматически обновлялись?"
 
-#: cmd/incus/admin_init_interactive.go:562
+#: cmd/incus/admin_init_interactive.go:567
 msgid "Would you like the server to be available over the network?"
 msgstr "Хотите, чтобы сервер был доступен по сети?"
 
@@ -10532,11 +10594,11 @@ msgstr "Хотите, чтобы сервер был доступен по се�
 msgid "Would you like those to be recovered?"
 msgstr "Хотите их восстановить?"
 
-#: cmd/incus/admin_init_interactive.go:183
+#: cmd/incus/admin_init_interactive.go:188
 msgid "Would you like to NAT IPv4 traffic on your bridge?"
 msgstr "Хотите использовать NAT для IPv4 трафика на вашем мосту?"
 
-#: cmd/incus/admin_init_interactive.go:204
+#: cmd/incus/admin_init_interactive.go:209
 msgid "Would you like to NAT IPv6 traffic on your bridge?"
 msgstr "Хотите использовать NAT для IPv6 трафика на вашем мосту?"
 
@@ -10544,7 +10606,7 @@ msgstr "Хотите использовать NAT для IPv6 трафика н�
 msgid "Would you like to continue with scanning for lost volumes?"
 msgstr "Хотите продолжить поиск потерянных томов?"
 
-#: cmd/incus/admin_init_interactive.go:356
+#: cmd/incus/admin_init_interactive.go:361
 #, c-format
 msgid "Would you like to create a new btrfs subvolume under %s?"
 msgstr "Хотите создать новый вложенный btrfs том в разделе %s?"
@@ -10553,11 +10615,11 @@ msgstr "Хотите создать новый вложенный btrfs том �
 msgid "Would you like to create a new local network bridge?"
 msgstr "Хотите создать новый локальный сетевой мост?"
 
-#: cmd/incus/admin_init_interactive.go:372
+#: cmd/incus/admin_init_interactive.go:377
 msgid "Would you like to create a new zfs dataset under rpool/incus?"
 msgstr "Хотите создать новый набор данных (dataset) в ZFS пуле rpool/incus?"
 
-#: cmd/incus/admin_init_interactive.go:550
+#: cmd/incus/admin_init_interactive.go:555
 msgid "Would you like to have your containers share their parent's allocation?"
 msgstr ""
 "Хотите, чтобы ваши контейнеры использовали ресурсы, выделенные их "
@@ -10572,7 +10634,7 @@ msgid "Would you like to use an existing bridge or host interface?"
 msgstr ""
 "Хотите использовать существующий мостовой интерфейс или интерфейс хоста?"
 
-#: cmd/incus/admin_init_interactive.go:432
+#: cmd/incus/admin_init_interactive.go:437
 msgid ""
 "Would you like to use an existing empty block device (e.g. a disk or "
 "partition)?"
@@ -10592,11 +10654,11 @@ msgstr "ДА (YES)"
 msgid "You are currently missing the following:"
 msgstr "В настоящее время у вас отсутствует следующее:"
 
-#: cmd/incus/exec.go:144
+#: cmd/incus/exec.go:146
 msgid "You can't pass -t and -T at the same time"
 msgstr "Нельзя одновременно передавать параметры -t и -T"
 
-#: cmd/incus/exec.go:148
+#: cmd/incus/exec.go:150
 msgid "You can't pass -t or -T at the same time as --mode"
 msgstr "Нельзя одновременно передавать параметры -t или -T и --mode"
 
@@ -10697,7 +10759,7 @@ msgstr "аргумент командной строки"
 msgid "condition"
 msgstr "условие"
 
-#: cmd/incus/project.go:527 cmd/incus/remote.go:1281
+#: cmd/incus/project.go:527 cmd/incus/remote.go:1349
 msgid "current"
 msgstr "используемый"
 
@@ -10923,7 +10985,7 @@ msgstr ""
 "    Создать и запустить виртуальную машину v2, переопределив размер диска и "
 "шину"
 
-#: cmd/incus/exec.go:59
+#: cmd/incus/exec.go:60
 msgid ""
 "incus exec c1 bash\n"
 "\tRun the \"bash\" command in instance \"c1\"\n"
@@ -11480,7 +11542,7 @@ msgid ""
 "    Upload a file to local instance \"c1\"."
 msgstr ""
 
-#: cmd/incus/remote.go:1727
+#: cmd/incus/remote.go:1795
 msgid ""
 "incus remote set-keepalive my-remote 30\n"
 "    Set a keepalive with 30 seconds timeout for my-remote\n"
@@ -11898,7 +11960,7 @@ msgstr ""
 msgid "key"
 msgstr "параметр"
 
-#: cmd/incus/remote.go:1291
+#: cmd/incus/remote.go:1359
 msgid "last"
 msgstr ""
 
@@ -11914,7 +11976,7 @@ msgstr "Порт для подключений"
 msgid "member"
 msgstr "участник"
 
-#: cmd/incus/remote.go:705
+#: cmd/incus/remote.go:736
 msgid "n"
 msgstr "нет (n)"
 
@@ -11952,7 +12014,7 @@ msgstr ""
 msgid "not enough arguments; expected a value for %s"
 msgstr "Недостаточно аргументов; ожидалось значение для %s"
 
-#: cmd/incus/remote.go:697
+#: cmd/incus/remote.go:728
 msgid "ok (y/n/[fingerprint])?"
 msgstr "принять y(да)/n(нет)/[отпечаток]?"
 
@@ -12065,7 +12127,7 @@ msgstr "цель %s"
 msgid "template"
 msgstr "шаблон"
 
-#: cmd/incus/remote.go:133 cmd/incus/usage/usage.go:871
+#: cmd/incus/remote.go:134 cmd/incus/usage/usage.go:871
 msgid "token"
 msgstr "токен"
 
@@ -12145,7 +12207,7 @@ msgstr "Показать доступные дистанционные серв�
 msgid "with --expanded"
 msgstr ""
 
-#: cmd/incus/remote.go:707
+#: cmd/incus/remote.go:738
 msgid "y"
 msgstr "да (y)"
 
