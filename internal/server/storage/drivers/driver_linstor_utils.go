@@ -17,6 +17,7 @@ import (
 	linstorClient "github.com/LINBIT/golinstor/client"
 	"github.com/LINBIT/golinstor/clonestatus"
 	"github.com/google/uuid"
+	"golang.org/x/sys/unix"
 
 	"github.com/lxc/incus/v7/internal/linux"
 	"github.com/lxc/incus/v7/internal/migration"
@@ -520,11 +521,11 @@ func (d *linstor) getLinstorDevPath(vol Volume) (string, error) {
 	return devPath, nil
 }
 
-// waitDevPath waits for the satellite to create the given device.
+// waitDevPath waits for the satellite to create the given device and for DRBD to have data for it.
 func (d *linstor) waitDevPath(devPath string) error {
 	deadline := time.Now().Add(time.Minute)
 
-	for !util.PathExists(devPath) {
+	for !linstorDevReady(devPath) {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("Timed out waiting for device %q", devPath)
 		}
@@ -533,6 +534,19 @@ func (d *linstor) waitDevPath(devPath string) error {
 	}
 
 	return nil
+}
+
+// linstorDevReady checks that the device exists and isn't still waiting for its data.
+func linstorDevReady(devPath string) bool {
+	fd, err := unix.Open(devPath, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		// Other failures such as a device in use elsewhere are left to the caller.
+		return !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.ENODATA)
+	}
+
+	_ = unix.Close(fd)
+
+	return true
 }
 
 // deleteDisklessResource deletes the diskless resource for the given volume in the current node if one exists.
