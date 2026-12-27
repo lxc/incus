@@ -56,7 +56,7 @@ type Network interface {
 
 	// Status.
 	State() (*api.NetworkState, error)
-	Leases(projectName string, clientType request.ClientType) ([]api.NetworkLease, error)
+	Leases(projectName string, clientType request.ClientType, unknown bool) ([]api.NetworkLease, error)
 
 	// Address Forwards.
 	ForwardCreate(forward api.NetworkForwardsPost, clientType request.ClientType) error

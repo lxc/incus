@@ -670,7 +670,7 @@ func (d *zone) Content() (*strings.Builder, error) {
 
 					for _, instProjectName := range zoneProjectInstances(forwardZoneProjectName) {
 						// Load the leases of the project.
-						leases, err := n.Leases(instProjectName, request.ClientTypeNormal)
+						leases, err := n.Leases(instProjectName, request.ClientTypeNormal, false)
 						if err != nil {
 							return nil, err
 						}
@@ -697,7 +697,7 @@ func (d *zone) Content() (*strings.Builder, error) {
 			} else {
 				for _, instProjectName := range zoneProjectInstances(d.projectName) {
 					// Load the leases of the project.
-					leases, err := n.Leases(instProjectName, request.ClientTypeNormal)
+					leases, err := n.Leases(instProjectName, request.ClientTypeNormal, false)
 					if err != nil {
 						return nil, err
 					}
