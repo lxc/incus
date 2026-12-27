@@ -205,6 +205,25 @@ var (
 	qemuOverlayLimitsMu sync.Mutex
 )
 
+// qemuMigrationTargetError is a failure reported by the migration target itself.
+type qemuMigrationTargetError struct {
+	message string
+}
+
+// Error returns the failure reported by the target.
+func (e qemuMigrationTargetError) Error() string {
+	return fmt.Sprintf("Error from migration control target: %s", e.message)
+}
+
+// qemuLiveHandOver tracks the hand-over of a live migration to its target.
+type qemuLiveHandOver struct {
+	committed  bool            // Set once the guest may run on the target.
+	keepPaused bool            // Whether to wait for the target's result with the guest paused.
+	asked      <-chan struct{} // Closed once the target asks to run the guest, nil when it doesn't ask.
+	grant      func() error    // Lets the target run the guest.
+	result     <-chan error    // Receives what the target made of the migration.
+}
+
 // qemuLiveMigrations tracks instances with a live migration send in progress.
 var (
 	qemuLiveMigrations   = map[string]*qemuLiveMigration{}
@@ -451,6 +470,9 @@ type qemu struct {
 
 	// Cancelled if the migration source fails partway through.
 	migrationReceiveCtx context.Context
+
+	// Asks the migration source before running the guest.
+	migrationReceiveHandOver func() error
 
 	// Indicate whether the root disk will be live-migrated.
 	migrationRootDisk bool
@@ -3513,6 +3535,14 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 
 		// Receive the state.
 		err = d.restoreState(monitor)
+		if err != nil {
+			return err
+		}
+	}
+
+	// The source may still resume the guest, so only run it here once the source lets go of it.
+	if stateful && d.migrationReceiveHandOver != nil {
+		err = d.migrationReceiveHandOver()
 		if err != nil {
 			return err
 		}
@@ -10904,6 +10934,9 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 		// Offer to carry the persistent bitmaps in the state transfer.
 		offerHeader.DirtyBitmaps = new(true)
 
+		// Offer to have the target ask before it runs the guest.
+		offerHeader.HandOver = new(true)
+
 		// Offer a connection per dependent volume so they can all be synced before the guest pauses.
 		if args.FilesystemConnExtra != nil {
 			offerHeader.DiskChannels = new(uint32(localMigration.MaxExtraConns))
@@ -11112,11 +11145,20 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 
 	g, ctx := errgroup.WithContext(migrateCtx)
 
-	// Tracks whether a live cluster move completed the state hand-over to the target.
-	committed := false
-
 	// Receives what the target made of the migration.
 	chTarget := make(chan error, 1)
+
+	// Tracks the hand-over of the guest to the target.
+	handOver := &qemuLiveHandOver{keepPaused: args.KeepPaused, result: chTarget}
+
+	var chAsked chan struct{}
+	if stateConn != nil && respHeader.GetHandOver() {
+		chAsked = make(chan struct{})
+		handOver.asked = chAsked
+		handOver.grant = func() error {
+			return args.ControlSend(&migration.MigrationControl{Success: new(true), HandOver: new(true)})
+		}
+	}
 
 	// Start control connection monitor.
 	g.Go(func() error {
@@ -11127,15 +11169,33 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 
 		// This will read the result message from the target side and detect disconnections.
 		go func() {
-			resp := migration.MigrationControl{}
-			err := args.ControlReceive(&resp, false)
-			if err != nil {
-				err = fmt.Errorf("Error reading migration control target: %w", err)
-			} else if !resp.GetSuccess() {
-				err = fmt.Errorf("Error from migration control target: %s", resp.GetMessage())
-			}
+			asked := false
 
-			controlResult <- err
+			for {
+				resp := migration.MigrationControl{}
+				err := args.ControlReceive(&resp, false)
+				if err != nil {
+					controlResult <- fmt.Errorf("Error reading migration control target: %w", err)
+					return
+				}
+
+				if !resp.GetSuccess() {
+					controlResult <- qemuMigrationTargetError{message: resp.GetMessage()}
+					return
+				}
+
+				// The target asks before it runs the guest, its result follows.
+				if chAsked != nil && resp.GetHandOver() && !asked {
+					asked = true
+					close(chAsked)
+
+					continue
+				}
+
+				controlResult <- nil
+
+				return
+			}
 		}()
 
 		// End as soon as we get control message/disconnection from the target side or a local error.
@@ -11182,12 +11242,7 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 				defer instanceRefClear(d)
 			}
 
-			var targetResult <-chan error
-			if args.KeepPaused {
-				targetResult = chTarget
-			}
-
-			err = d.migrateSendLive(ctx, pool, args.ClusterMoveSourceName, args.StoragePool, blockSize, filesystemConn, diskConns, stateConn, stateConnExtra, volSourceArgs, respHeader.GetDirtyBitmaps(), &committed, targetResult)
+			err = d.migrateSendLive(ctx, pool, args.ClusterMoveSourceName, args.StoragePool, blockSize, filesystemConn, diskConns, stateConn, stateConnExtra, volSourceArgs, respHeader.GetDirtyBitmaps(), handOver)
 			if err != nil {
 				return err
 			}
@@ -11221,7 +11276,7 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 	{
 		err := g.Wait()
 		if err != nil {
-			if !committed {
+			if !handOver.committed {
 				if migrateCtx.Err() != nil {
 					err = context.Cause(migrateCtx)
 				}
@@ -11230,6 +11285,15 @@ func (d *qemu) MigrateSend(args instance.MigrateSendArgs) error {
 				d.volatileSetPersistDisable = false
 
 				op.Done(err)
+				return err
+			}
+
+			// The guest may run on the other server, so it's left paused here.
+			if !clusterMove {
+				err = fmt.Errorf("Failed getting the result from the target, leaving the instance paused: %w", err)
+				reverter.Success()
+				op.Done(err)
+
 				return err
 			}
 
@@ -12063,8 +12127,8 @@ func (d *qemu) migrationHandOverRevertDevices() {
 }
 
 // migrateSendLive performs live migration send process.
-// When targetResult is set, the guest is left paused once the target reports success rather than resumed.
-func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clusterMoveSourceName string, storagePool string, rootDiskSize int64, filesystemConn io.ReadWriteCloser, diskConns []io.ReadWriteCloser, stateConn io.ReadWriteCloser, stateConnExtra []io.ReadWriteCloser, volSourceArgs *localMigration.VolumeSourceArgs, dirtyBitmaps bool, committed *bool, targetResult <-chan error) error {
+// With keepPaused, the guest is left paused once the target reports success rather than resumed.
+func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clusterMoveSourceName string, storagePool string, rootDiskSize int64, filesystemConn io.ReadWriteCloser, diskConns []io.ReadWriteCloser, stateConn io.ReadWriteCloser, stateConnExtra []io.ReadWriteCloser, volSourceArgs *localMigration.VolumeSourceArgs, dirtyBitmaps bool, handOver *qemuLiveHandOver) error {
 	monitor, err := d.qmpConnect()
 	if err != nil {
 		return err
@@ -12489,7 +12553,7 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 		}
 
 		// The source stops or stays paused at the hand-over, so merge the snapshots back now to keep its disk whole.
-		if clusterMoveSourceName != "" || targetResult != nil {
+		if clusterMoveSourceName != "" || handOver.keepPaused {
 			for _, overlay := range snapshotOverlays {
 				err = d.mergeEphemeralSnapshot(monitor, overlay)
 				if err != nil {
@@ -12533,10 +12597,28 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 
 	d.logger.Debug("Stateful migration checkpoint send finished")
 
+	// A target that asks can't have the guest running yet, so a failure up to here still resumes it.
+	if handOver.asked != nil {
+		select {
+		case <-handOver.asked:
+		case err = <-handOver.result:
+			if err == nil {
+				err = errors.New("Target finished without asking for the instance")
+			}
+
+			return fmt.Errorf("Failed handing over to target: %w", err)
+		}
+
+		// A target that is already gone can't be answered.
+		if ctx.Err() != nil {
+			return fmt.Errorf("Failed handing over to target: %w", context.Cause(ctx))
+		}
+	}
+
 	// The state hand-over is complete, past this point the migration can no longer be reverted.
 	d.liveMigrationHandedOver()
 	if clusterMoveSourceName != "" {
-		*committed = true
+		handOver.committed = true
 
 		// The target owns the instance state now, none of the local copies may be written back.
 		mirror.Discard(d.RunPath())
@@ -12546,18 +12628,39 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 	// When the guest won't resume here, it runs from the target from now on, so stop attracting its
 	// traffic here right away rather than once the target confirms or the source stops. Should the
 	// target fail to take it over, the reverter restores that before resuming the guest here.
-	if clusterMoveSourceName != "" || targetResult != nil {
+	if clusterMoveSourceName != "" || handOver.keepPaused {
 		d.migrationHandOverDevices()
 		reverter.Add(d.migrationHandOverRevertDevices)
 	}
 
+	// Let the target run the guest, from here on only its own failure report resumes a paused guest.
+	if handOver.asked != nil {
+		handOver.committed = clusterMoveSourceName != "" || handOver.keepPaused
+
+		err = handOver.grant()
+		if err != nil {
+			d.logger.Warn("Failed handing over to target", logger.Ctx{"err": err})
+		}
+	}
+
 	// Hold the guest paused until the target has it running so it never runs on both servers.
 	// Should the target fail, the reverter resumes the guest here.
-	if targetResult != nil {
+	if handOver.keepPaused {
 		d.logger.Debug("Waiting for the target to run the instance")
 
-		err = <-targetResult
+		err = <-handOver.result
 		if err != nil {
+			var targetErr qemuMigrationTargetError
+
+			// Without a report from the target, the guest may be running there.
+			if handOver.committed && !errors.As(err, &targetErr) {
+				reverter.Success()
+
+				return err
+			}
+
+			handOver.committed = false
+
 			return fmt.Errorf("Failed starting instance on target: %w", err)
 		}
 	}
@@ -12580,7 +12683,7 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 		return nil
 	}
 
-	if targetResult != nil {
+	if handOver.keepPaused {
 		// Leave the guest paused as requested, a start request resumes it and a delete stops it.
 		d.logger.Debug("Left instance paused after hand-over")
 	} else {
@@ -12765,9 +12868,16 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 	var useStateConn bool
 	var channels uint32
 	var diskChannels uint32
+	var chGranted chan struct{}
 	if args.Live && offerHeader.Criu != nil && *offerHeader.Criu == migration.CRIUType_VM_QEMU {
 		respHeader.Criu = migration.CRIUType_VM_QEMU.Enum()
 		useStateConn = true
+
+		// Ask the source before running the guest when it knows how to answer.
+		if offerHeader.GetHandOver() {
+			respHeader.HandOver = new(true)
+			chGranted = make(chan struct{})
+		}
 
 		// Use parallel channels when offered and we're the one opening the connections.
 		// A copy gets a new UUID, which QEMU refuses on those channels.
@@ -12877,15 +12987,33 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 
 		// This will read the result message from the source side and detect disconnections.
 		go func() {
-			resp := migration.MigrationControl{}
-			err := args.ControlReceive(&resp, false)
-			if err != nil {
-				err = fmt.Errorf("Error reading migration control source: %w", err)
-			} else if !resp.GetSuccess() {
-				err = fmt.Errorf("Error from migration control source: %s", resp.GetMessage())
-			}
+			granted := false
 
-			controlResult <- err
+			for {
+				resp := migration.MigrationControl{}
+				err := args.ControlReceive(&resp, false)
+				if err != nil {
+					controlResult <- fmt.Errorf("Error reading migration control source: %w", err)
+					return
+				}
+
+				if !resp.GetSuccess() {
+					controlResult <- fmt.Errorf("Error from migration control source: %s", resp.GetMessage())
+					return
+				}
+
+				// The source lets us run the guest.
+				if chGranted != nil && resp.GetHandOver() && !granted {
+					granted = true
+					close(chGranted)
+
+					continue
+				}
+
+				controlResult <- nil
+
+				return
+			}
 		}()
 
 		// End as soon as we get control message/disconnection from the source side or a local error.
@@ -13177,6 +13305,25 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 				d.migrationReceiveDiskConns = diskConns
 				d.migrationReceiveCtx = ctx
 
+				if chGranted != nil {
+					d.migrationReceiveHandOver = func() error {
+						d.logger.Debug("Asking the source for the instance")
+
+						err := args.ControlSend(&migration.MigrationControl{Success: new(true), HandOver: new(true)})
+						if err != nil {
+							return fmt.Errorf("Failed asking the source for the instance: %w", err)
+						}
+
+						select {
+						case <-chGranted:
+						case <-ctx.Done():
+							return fmt.Errorf("Failed getting the instance from the source: %w", context.Cause(ctx))
+						}
+
+						return nil
+					}
+				}
+
 				d.disksToMigrate = append(d.disksToMigrate, dependentVolumes...)
 
 				dependentVolumeMove := args.ClusterMoveSourceName != "" && len(d.disksToMigrate) > 0
@@ -13211,8 +13358,9 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 
 		// If the transfer failed or the context is cancelled by this stage, then an error has occurred.
 		// Wait for all routines to finish and collect the first error that occurred.
-		// A live guest runs here by now, so it stays whatever happened to the source since.
-		if fsTransferErr != nil || (ctx.Err() != nil && !args.Live) {
+		// A guest handed over by the source runs here by now, so it stays whatever happened to the source since.
+		handedOver := args.Live && chGranted != nil
+		if fsTransferErr != nil || (ctx.Err() != nil && !handedOver) {
 			err := g.Wait()
 
 			// Send failure response to source.
@@ -13243,8 +13391,8 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		if err != nil {
 			d.logger.Warn("Failed sending migration success to source", logger.Ctx{"err": err})
 
-			// A guest that runs here can't be cleaned up.
-			if !args.Live {
+			// A guest that was handed over can't be cleaned up.
+			if !handedOver {
 				return fmt.Errorf("Failed sending migration success to source: %w", err)
 			}
 		}
