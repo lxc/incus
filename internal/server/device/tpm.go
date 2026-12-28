@@ -346,8 +346,11 @@ func (d *tpm) maybeProvision(tpmDevPath string) error {
 		return fmt.Errorf("Failed to read TPM state directory %q: %w", tpmDevPath, err)
 	}
 
-	if len(entries) > 0 {
-		return nil
+	// swtpm_setup failure can leave its lock file behind
+	for _, entry := range entries {
+		if tpmStateFile(entry.Name()) {
+			return nil
+		}
 	}
 
 	platformCert, platformKey := d.state.GlobalConfig.InstancesTPMPlatformCert()
