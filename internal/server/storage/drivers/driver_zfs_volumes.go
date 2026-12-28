@@ -1446,29 +1446,32 @@ func (d *zfs) RefreshVolume(vol Volume, srcVol Volume, srcSnapshots []Volume, al
 	var targetSnapshots []Volume
 	var srcSnapshotsAll []Volume
 
-	if !srcVol.IsSnapshot() {
-		// Get target snapshots
-		targetSnapshots, err = vol.Snapshots(op)
-		if err != nil {
-			return fmt.Errorf("Failed to get target snapshots: %w", err)
-		}
+	// Get target snapshots
+	targetSnapshots, err = vol.Snapshots(op)
+	if err != nil {
+		return fmt.Errorf("Failed to get target snapshots: %w", err)
+	}
 
+	if !srcVol.IsSnapshot() {
 		srcSnapshotsAll, err = srcVol.Snapshots(op)
 		if err != nil {
 			return fmt.Errorf("Failed to get source snapshots: %w", err)
 		}
 	}
 
-	// If there are no target or source snapshots, perform a simple copy using zfs.
-	// We cannot use generic vfs volume copy here, as zfs will complain if a generic
-	// copy/refresh is followed by an optimized refresh.
-	if len(targetSnapshots) == 0 || len(srcSnapshotsAll) == 0 {
+	// If there are no target snapshots, perform a simple copy using zfs.
+	if len(targetSnapshots) == 0 {
 		err = d.DeleteVolume(vol, op)
 		if err != nil {
 			return err
 		}
 
 		return d.CreateVolumeFromCopy(vol, srcVol, len(srcSnapshots) > 0, false, op)
+	}
+
+	// Without source snapshots, do a generic refresh to keep the target's own snapshots.
+	if len(srcSnapshotsAll) == 0 {
+		return genericVFSCopyVolume(d, nil, vol, srcVol, srcSnapshots, true, allowInconsistent, op)
 	}
 
 	// Temporarily remove the quota from the target volume as the rollbacks and incremental
@@ -3983,15 +3986,22 @@ func (d *zfs) restoreVolume(vol Volume, snapshotName string, isMigration bool, o
 		return err
 	}
 
+	found := false
 	for _, dataset := range datasets {
 		if !strings.HasSuffix(dataset, fmt.Sprintf("@snapshot-%s", snapshotName)) {
 			continue
 		}
 
+		found = true
+
 		_, err = subprocess.RunCommand("zfs", "rollback", fmt.Sprintf("%s%s", d.dataset(vol, false), dataset))
 		if err != nil {
 			return err
 		}
+	}
+
+	if !found {
+		return fmt.Errorf("Snapshot %q is missing from the storage pool", snapshotName)
 	}
 
 	if vol.contentType == ContentTypeFS && d.isBlockBacked(vol) && renegerateFilesystemUUIDNeeded(vol.ConfigBlockFilesystem()) {

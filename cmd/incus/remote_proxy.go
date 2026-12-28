@@ -81,9 +81,10 @@ func (h *remoteProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	*h.connections++
 	h.mu.Unlock()
 
-	// Don't allow cross-origin requests.
+	// Don't allow cross-origin requests on network listeners.
 	origin := r.Header.Get("Origin")
-	if origin != "" && origin != h.url {
+	if h.url != "" && origin != "" && origin != h.url {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 

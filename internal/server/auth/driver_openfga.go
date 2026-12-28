@@ -374,6 +374,40 @@ func (f *FGA) canViewSharedNetworks(ctx context.Context, user string, details *r
 	return resp.GetAllowed(), nil
 }
 
+// inherited returns whether the user gets the entitlement on all objects of the type through a project (or the server if empty).
+func (f *FGA) inherited(ctx context.Context, user string, entitlement Entitlement, objectType ObjectType, projectName string) (bool, error) {
+	validator, ok := objectValidators[objectType]
+	if !ok || slices.Contains([]ObjectType{ObjectTypeUser, ObjectTypeServer, ObjectTypeSecurityTag}, objectType) {
+		return false, nil
+	}
+
+	// Check an object that can't exist, only tied to its parent for the duration of the check.
+	probe := string(objectType) + objectTypeDelimiter + objectElementDelimiter + objectElementDelimiter + "probe"
+	probeProject := string(ObjectTypeProject) + objectTypeDelimiter + objectElementDelimiter + objectElementDelimiter + "probe"
+
+	var tuples []client.ClientContextualTupleKey
+	if !validator.requireProject || objectType == ObjectTypeProject {
+		tuples = append(tuples, client.ClientContextualTupleKey{User: ObjectServer().String(), Relation: relationServer, Object: probe})
+	} else if projectName == "" {
+		tuples = append(tuples, client.ClientContextualTupleKey{User: ObjectServer().String(), Relation: relationServer, Object: probeProject})
+		tuples = append(tuples, client.ClientContextualTupleKey{User: probeProject, Relation: relationProject, Object: probe})
+	} else {
+		tuples = append(tuples, client.ClientContextualTupleKey{User: ObjectProject(projectName).String(), Relation: relationProject, Object: probe})
+	}
+
+	resp, err := f.client.Check(ctx).Body(client.ClientCheckRequest{
+		User:             user,
+		Relation:         string(entitlement),
+		Object:           probe,
+		ContextualTuples: tuples,
+	}).Execute()
+	if err != nil {
+		return false, err
+	}
+
+	return resp.GetAllowed(), nil
+}
+
 // GetPermissionChecker returns a function that can be used to check whether a user has the required entitlement on an authorization object.
 func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitlement Entitlement, objectType ObjectType) (PermissionChecker, error) {
 	allowFunc := func(b bool) func(Object) bool {
@@ -401,48 +435,101 @@ func (f *FGA) GetPermissionChecker(ctx context.Context, r *http.Request, entitle
 	logCtx["username"] = username
 	logCtx["protocol"] = details.Protocol
 
-	f.logger.Debug("Listing related objects for user", logCtx)
+	listObjects := func() (map[string]struct{}, error) {
+		f.logger.Debug("Listing related objects for user", logCtx)
 
-	// The ListObjects API silently caps its results (1000 by default), so use the streamed variant instead.
-	resp, err := f.client.StreamedListObjects(ctx).Body(client.ClientStreamedListObjectsRequest{
-		User:     ObjectUser(username).String(),
-		Relation: string(entitlement),
-		Type:     string(objectType),
-	}).Execute()
-	if err != nil {
-		return nil, fmt.Errorf("Failed to OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
+		// The ListObjects API silently caps its results (1000 by default), so use the streamed variant instead.
+		resp, err := f.client.StreamedListObjects(ctx).Body(client.ClientStreamedListObjectsRequest{
+			User:     ObjectUser(username).String(),
+			Relation: string(entitlement),
+			Type:     string(objectType),
+		}).Execute()
+		if err != nil {
+			return nil, fmt.Errorf("Failed to OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
+		}
+
+		defer resp.Close()
+
+		objects := map[string]struct{}{}
+		for object := range resp.Objects {
+			objects[object.Object] = struct{}{}
+		}
+
+		// A failed stream also ends the list, so don't treat a partial one as complete.
+		err = <-resp.Errors
+		if err != nil {
+			return nil, fmt.Errorf("Failed to list OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
+		}
+
+		// Shared networks can be viewed, but only through the project they're shared with.
+		if objectType == ObjectTypeNetwork && entitlement == EntitlementCanView {
+			viewer, err := f.canViewSharedNetworks(ctx, ObjectUser(username).String(), details)
+			if err != nil {
+				return nil, fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+			}
+
+			if viewer {
+				sharedNetworks, err := f.listObjects(ctx, ObjectProject(details.ProjectName).String(), relationSharedWith, ObjectTypeNetwork, nil)
+				if err != nil {
+					return nil, fmt.Errorf("Failed to list OpenFGA networks shared with project %q: %w", details.ProjectName, err)
+				}
+
+				for _, network := range sharedNetworks {
+					objects[network] = struct{}{}
+				}
+			}
+		}
+
+		return objects, nil
 	}
 
-	defer resp.Close()
+	// Skip listing the objects when a role on the requested project (or on the server) covers them.
+	f.logger.Debug("Checking inherited OpenFGA relation", logCtx)
 
-	objects := map[string]struct{}{}
-	for object := range resp.Objects {
-		objects[object.Object] = struct{}{}
-	}
-
-	// A failed stream also ends the list, so don't treat a partial one as complete.
-	err = <-resp.Errors
-	if err != nil {
-		return nil, fmt.Errorf("Failed to list OpenFGA objects of type %q with relation %q for user %q: %w", objectType, entitlement, username, err)
-	}
-
-	// Shared networks can be viewed, but only through the project they're shared with.
-	if objectType == ObjectTypeNetwork && entitlement == EntitlementCanView {
-		viewer, err := f.canViewSharedNetworks(ctx, ObjectUser(username).String(), details)
+	if !details.IsAllProjectsRequest && details.ProjectName != "" && objectValidators[objectType].requireProject && objectType != ObjectTypeProject {
+		allowed, err := f.inherited(ctx, ObjectUser(username).String(), entitlement, objectType, details.ProjectName)
 		if err != nil {
 			return nil, fmt.Errorf("Failed to check OpenFGA relation: %w", err)
 		}
 
-		if viewer {
-			sharedNetworks, err := f.listObjects(ctx, ObjectProject(details.ProjectName).String(), relationSharedWith, ObjectTypeNetwork, nil)
-			if err != nil {
-				return nil, fmt.Errorf("Failed to list OpenFGA networks shared with project %q: %w", details.ProjectName, err)
-			}
+		if allowed {
+			// Only list if objects from other projects show up.
+			var objects map[string]struct{}
 
-			for _, network := range sharedNetworks {
-				objects[network] = struct{}{}
-			}
+			listOnce := sync.OnceFunc(func() {
+				var err error
+
+				objects, err = listObjects()
+				if err != nil {
+					f.logger.Warn("Failed listing related objects for user", logger.Ctx{"err": err, "object_type": objectType, "entitlement": entitlement})
+				}
+			})
+
+			return func(object Object) bool {
+				if object.Project() == details.ProjectName {
+					return true
+				}
+
+				listOnce()
+				_, ok := objects[object.String()]
+
+				return ok
+			}, nil
 		}
+	} else {
+		allowed, err := f.inherited(ctx, ObjectUser(username).String(), entitlement, objectType, "")
+		if err != nil {
+			return nil, fmt.Errorf("Failed to check OpenFGA relation: %w", err)
+		}
+
+		if allowed {
+			return allowFunc(true), nil
+		}
+	}
+
+	objects, err := listObjects()
+	if err != nil {
+		return nil, err
 	}
 
 	return func(object Object) bool {

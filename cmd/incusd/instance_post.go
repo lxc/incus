@@ -246,6 +246,12 @@ func instancePost(d *Daemon, r *http.Request) response.Response {
 		curDevices = nil
 	}
 
+	// Dependent volumes created by the move don't exist yet.
+	attachedDevices, err = checkCreatedDependentVolumes(s, r, inst, instProject, attachedDevices)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	err = checkAttachedAccess(s, r, instProject, attachedProfiles, curProfiles, attachedDevices, curDevices)
 	if err != nil {
 		return response.SmartError(err)
@@ -826,6 +832,9 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			return err
 		}
 
+		// Keep the template trigger set by the rename.
+		instVolatileApplyTemplate = inst.LocalConfig()["volatile.apply_template"]
+
 		// Clear the rename part of the request.
 		req.Name = ""
 	}
@@ -1048,6 +1057,14 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 
 		if instGroupName != "" {
 			err = inst.VolatileSet(map[string]string{"volatile.cluster.group": instGroupName})
+			if err != nil {
+				return err
+			}
+		}
+
+		// The copy and rename are internal, so restore the original template trigger.
+		if inst.LocalConfig()["volatile.apply_template"] != instVolatileApplyTemplate {
+			err = inst.VolatileSet(map[string]string{"volatile.apply_template": instVolatileApplyTemplate})
 			if err != nil {
 				return err
 			}

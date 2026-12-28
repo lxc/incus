@@ -709,6 +709,9 @@ test_remote_keepalive() {
     grep -qx err "${TEST_DIR}/keepalive.err"
     ! incus exec localhost:c1 -- false || false
 
+    # Requests carrying an origin (web UI) go through the proxy.
+    curl -s --unix-socket "${INCUS_CONF}/keepalive/localhost.socket" -H "Origin: http://127.0.0.1:8443" http://incus/1.0/projects | jq -e '.status_code == 200'
+
     # Event streams are served from the proxy's shared upstream connection.
     incus_remote monitor localhost: --type=lifecycle > "${TEST_DIR}/keepalive.log" &
     monitorPID=$!
