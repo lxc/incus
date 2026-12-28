@@ -839,16 +839,11 @@ func (d *nicBridged) checkAddressConflict() error {
 		return nil
 	}
 
-	filters := make([]cluster.InstanceFilter, 0, len(candidateIDs))
-	for _, id := range candidateIDs {
-		filters = append(filters, cluster.InstanceFilter{ID: &id})
-	}
-
 	defaultVLAN := nicBridgedDefaultVLAN(networkName)
 	ourVLANs := nicBridgedVLANs(d.config, defaultVLAN)
 
 	// Bridge networks are always in the default project.
-	return network.UsedByInstanceDevices(d.state, api.ProjectDefaultName, networkName, "bridge", func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
+	return network.UsedByInstanceDevicesByID(d.state, api.ProjectDefaultName, networkName, "bridge", candidateIDs, func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error {
 		// Skip our own device. This avoids triggering duplicate device errors during
 		// updates or when making temporary copies of our instance during migrations.
 		sameLogicalInstance := instance.IsSameLogicalInstance(d.inst, &inst)
@@ -918,7 +913,7 @@ func (d *nicBridged) checkAddressConflict() error {
 		}
 
 		return nil
-	}, filters...)
+	})
 }
 
 // nicBridgedDefaultVLAN returns the VLAN of bridge ports not setting one (-1 if not limited to one).

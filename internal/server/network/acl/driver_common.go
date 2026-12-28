@@ -81,24 +81,29 @@ func (d *common) init(s *state.State, id int64, projectName string, info *api.Ne
 	d.projectName = projectName
 	d.state = s
 
-	if d.info.Ingress == nil {
-		d.info.Ingress = []api.NetworkACLRule{}
+	normalise(d.info)
+}
+
+// normalise fills in the empty fields and normalises the rules.
+func normalise(info *api.NetworkACL) {
+	if info.Ingress == nil {
+		info.Ingress = []api.NetworkACLRule{}
 	}
 
-	for i := range d.info.Ingress {
-		d.info.Ingress[i].Normalise()
+	for i := range info.Ingress {
+		info.Ingress[i].Normalise()
 	}
 
-	if d.info.Egress == nil {
-		d.info.Egress = []api.NetworkACLRule{}
+	if info.Egress == nil {
+		info.Egress = []api.NetworkACLRule{}
 	}
 
-	for i := range d.info.Egress {
-		d.info.Egress[i].Normalise()
+	for i := range info.Egress {
+		info.Egress[i].Normalise()
 	}
 
-	if d.info.Config == nil {
-		d.info.Config = make(map[string]string)
+	if info.Config == nil {
+		info.Config = make(map[string]string)
 	}
 }
 
@@ -243,7 +248,12 @@ func (d *common) isUsed() (bool, error) {
 
 // Etag returns the values used for etag generation.
 func (d *common) Etag() []any {
-	return []any{d.info.Name, d.info.Description, d.info.Ingress, d.info.Egress, d.info.Config}
+	return etag(d.info)
+}
+
+// etag returns the values used for etag generation of the given ACL.
+func etag(info *api.NetworkACL) []any {
+	return []any{info.Name, info.Description, info.Ingress, info.Egress, info.Config}
 }
 
 // validateName checks name is valid.
@@ -710,7 +720,7 @@ func (d *common) validateFirewallUsage(config *api.NetworkACLPut) error {
 }
 
 // Update applies the supplied config to the ACL.
-func (d *common) Update(config *api.NetworkACLPut, clientType request.ClientType) error {
+func (d *common) Update(config *api.NetworkACLPut, clientType request.ClientType, ifMatch string) error {
 	// Validate the configuration.
 	err := d.validateConfig(config)
 	if err != nil {
@@ -730,6 +740,21 @@ func (d *common) Update(config *api.NetworkACLPut, clientType request.ClientType
 		oldConfig := d.info.NetworkACLPut
 
 		err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Re-check the ETag now, the ACL may have been updated since it was loaded.
+			if ifMatch != "" {
+				_, current, err := dbCluster.GetNetworkACLAPI(ctx, tx.Tx(), d.projectName, d.info.Name)
+				if err != nil {
+					return err
+				}
+
+				normalise(current)
+
+				err = localUtil.EtagCompare(ifMatch, etag(current))
+				if err != nil {
+					return err
+				}
+			}
+
 			// Update database. Its important this occurs before we attempt to apply to networks using the ACL
 			// as usage functions will inspect the database.
 			return dbCluster.UpdateNetworkACLAPI(ctx, tx.Tx(), d.id, config)

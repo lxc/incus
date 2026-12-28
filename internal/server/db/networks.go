@@ -175,13 +175,9 @@ func (c *ClusterTx) getCreatedNetworksInfo(ctx context.Context, projectName stri
 
 	// Populate config with both the global and local member entries.
 	globalNodeID := int64(0)
-	configFilters := make([]cluster.NetworkConfigFilter, 0, len(networksByID)*2)
-	for networkID := range networksByID {
-		configFilters = append(configFilters, cluster.NetworkConfigFilter{NodeID: &c.nodeID, NetworkID: &networkID}, cluster.NetworkConfigFilter{NodeID: &globalNodeID, NetworkID: &networkID})
-	}
-
-	if len(configFilters) > 0 {
-		dbConfigs, err := cluster.GetNetworkConfig(ctx, c.tx, configFilters...)
+	if len(networksByID) > 0 {
+		// Filtering per network makes the query fail with many networks.
+		dbConfigs, err := cluster.GetNetworkConfig(ctx, c.tx, cluster.NetworkConfigFilter{NodeID: &c.nodeID}, cluster.NetworkConfigFilter{NodeID: &globalNodeID})
 		if err != nil {
 			return nil, err
 		}

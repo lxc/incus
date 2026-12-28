@@ -80,12 +80,19 @@ func EtagHash(data any) (string, error) {
 // EtagCheck validates the hash of the current state with the hash
 // provided by the client.
 func EtagCheck(r *http.Request, data any) error {
-	match := r.Header.Get("If-Match")
+	return EtagCompare(EtagIfMatch(r), data)
+}
+
+// EtagIfMatch returns the hash provided by the client, empty if none.
+func EtagIfMatch(r *http.Request) string {
+	return strings.Trim(r.Header.Get("If-Match"), "\"")
+}
+
+// EtagCompare validates the hash of the current state with the expected one, an empty one always matches.
+func EtagCompare(match string, data any) error {
 	if match == "" {
 		return nil
 	}
-
-	match = strings.Trim(match, "\"")
 
 	hash, err := EtagHash(data)
 	if err != nil {

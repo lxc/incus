@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/cowsql/go-cowsql/cluster"
 	cowsqltls "github.com/cowsql/go-cowsql/cluster/tls"
 
 	incus "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/internal/server/db"
 	"github.com/lxc/incus/v7/internal/server/state"
+	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	localtls "github.com/lxc/incus/v7/shared/tls"
 )
@@ -77,4 +80,27 @@ func NewNotifier(s *state.State, networkCert *localtls.CertInfo, serverCert *loc
 
 		return nil
 	}, nil
+}
+
+// RequireSameVersion fails unless all cluster members run the same version.
+// It's for changes to what gets sent to other members, as older ones wouldn't understand it.
+func RequireSameVersion(ctx context.Context, s *state.State) error {
+	var same bool
+
+	err := s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		same, err = tx.NodesHaveSameVersion(ctx)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	if !same {
+		return api.StatusErrorf(http.StatusServiceUnavailable, "Cluster members are running different versions")
+	}
+
+	return nil
 }

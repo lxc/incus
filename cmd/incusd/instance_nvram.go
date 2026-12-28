@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/request"
 	"github.com/lxc/incus/v7/internal/server/response"
 	localUtil "github.com/lxc/incus/v7/internal/server/util"
@@ -656,6 +658,14 @@ func instanceNVRAMGUIDVarDelete(d *Daemon, r *http.Request) response.Response {
 		return response.SmartError(err)
 	}
 
+	// Hold a lock from reading the store to writing it back.
+	unlock, err := locking.Lock(r.Context(), fmt.Sprintf("InstanceNVRAM_%s_%s", projectName, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	store, inst, resp := getNVRAMStore(d, r, projectName, name)
 	if resp != nil {
 		return resp
@@ -756,6 +766,14 @@ func instanceNVRAMGUIDVarPut(d *Daemon, r *http.Request) response.Response {
 	if err != nil {
 		return response.SmartError(err)
 	}
+
+	// Hold a lock from reading the store to writing it back.
+	unlock, err := locking.Lock(r.Context(), fmt.Sprintf("InstanceNVRAM_%s_%s", projectName, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
 
 	store, inst, resp := getNVRAMStore(d, r, projectName, name)
 	if resp != nil {
@@ -895,6 +913,14 @@ func instanceNVRAMPatch(d *Daemon, r *http.Request) response.Response {
 	if err != nil {
 		return response.SmartError(err)
 	}
+
+	// Hold a lock from reading the store to writing it back.
+	unlock, err := locking.Lock(r.Context(), fmt.Sprintf("InstanceNVRAM_%s_%s", projectName, name))
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
 
 	store, inst, resp := getNVRAMStore(d, r, projectName, name)
 	if resp != nil {

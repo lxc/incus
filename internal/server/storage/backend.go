@@ -7088,7 +7088,7 @@ func (b *backend) detectChangedConfig(curConfig, newConfig map[string]string) (m
 }
 
 // UpdateCustomVolume applies the supplied config to the custom volume.
-func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc string, newConfig map[string]string, op *operations.Operation) error {
+func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc string, newConfig map[string]string, ifMatch string, op *operations.Operation) error {
 	l := b.logger.AddContext(logger.Ctx{"project": projectName, "volName": volName, "newDesc": newDesc, "newConfig": newConfig})
 	l.Debug("UpdateCustomVolume started")
 	defer l.Debug("UpdateCustomVolume finished")
@@ -7132,7 +7132,7 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 		return err
 	}
 
-	// Apply config changes if there are any.
+	// Check config changes if there are any.
 	changedConfig, userOnly := b.detectChangedConfig(curVol.Config, newConfig)
 	if len(changedConfig) != 0 {
 		// Forbid changing the config for ISO custom volumes as they are read-only.
@@ -7225,14 +7225,6 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 				return errors.New("Cannot set migration.follow_instance on a custom storage volume attached to more than one instance")
 			}
 		}
-
-		curVol := b.GetVolume(drivers.VolumeTypeCustom, contentType, volStorageName, curVol.Config)
-		if !userOnly {
-			err = b.driver.UpdateVolume(curVol, changedConfig)
-			if err != nil {
-				return err
-			}
-		}
 	}
 
 	// Unset idmap keys if volume is unmapped.
@@ -7241,12 +7233,43 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 		delete(newConfig, "volatile.idmap.next")
 	}
 
-	// Update the database before notifying the instances, as the storage has already been changed.
+	// Record the change before applying it, so that only one of the requests sent with the same ETag goes through.
 	if len(changedConfig) != 0 || newDesc != curVol.Description {
 		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			current, err := tx.GetStoragePoolVolume(ctx, b.ID(), projectName, db.StoragePoolVolumeTypeCustom, volName, true)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{volName, current.Type, current.Config})
+			if err != nil {
+				return err
+			}
+
 			return tx.UpdateStoragePoolVolume(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, newConfig)
 		})
 		if err != nil {
+			return err
+		}
+	}
+
+	if len(changedConfig) != 0 && !userOnly {
+		err = b.driver.UpdateVolume(b.GetVolume(drivers.VolumeTypeCustom, contentType, volStorageName, curVol.Config), changedConfig)
+		if err != nil {
+			// Put the old configuration back, unless another update got recorded since.
+			_ = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+				current, err := tx.GetStoragePoolVolume(ctx, b.ID(), projectName, db.StoragePoolVolumeTypeCustom, volName, true)
+				if err != nil {
+					return err
+				}
+
+				if current.Description != newDesc || localUtil.CompareConfigs(current.Config, newConfig, nil) != nil {
+					return nil
+				}
+
+				return tx.UpdateStoragePoolVolume(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), curVol.Description, curVol.Config)
+			})
+
 			return err
 		}
 	}
@@ -7352,7 +7375,7 @@ func (b *backend) UpdateCustomVolume(projectName string, volName string, newDesc
 
 // UpdateCustomVolumeSnapshot updates the description of a custom volume snapshot.
 // Volume config is not allowed to be updated and will return an error.
-func (b *backend) UpdateCustomVolumeSnapshot(projectName string, volName string, newDesc string, newConfig map[string]string, newExpiryDate time.Time, op *operations.Operation) error {
+func (b *backend) UpdateCustomVolumeSnapshot(projectName string, volName string, newDesc string, newConfig map[string]string, newExpiryDate time.Time, ifMatch string, op *operations.Operation) error {
 	l := b.logger.AddContext(logger.Ctx{"project": projectName, "volName": volName, "newDesc": newDesc, "newConfig": newConfig, "newExpiryDate": newExpiryDate})
 	l.Debug("UpdateCustomVolumeSnapshot started")
 	defer l.Debug("UpdateCustomVolumeSnapshot finished")
@@ -7388,6 +7411,22 @@ func (b *backend) UpdateCustomVolumeSnapshot(projectName string, volName string,
 	// Update the database if description changed. Use current config.
 	if newDesc != curVol.Description || newExpiryDate != curExpiryDate {
 		err = b.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			// Check the ETag against the current state.
+			current, err := tx.GetStoragePoolVolume(ctx, b.ID(), projectName, db.StoragePoolVolumeTypeCustom, volName, true)
+			if err != nil {
+				return err
+			}
+
+			expiry, err := tx.GetStorageVolumeSnapshotExpiry(ctx, current.ID)
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, []any{current.Description, expiry})
+			if err != nil {
+				return err
+			}
+
 			return tx.UpdateStorageVolumeSnapshot(ctx, projectName, volName, db.StoragePoolVolumeTypeCustom, b.ID(), newDesc, curVol.Config, newExpiryDate)
 		})
 		if err != nil {

@@ -202,6 +202,44 @@ func LoadByName(s *state.State, name string) (Pool, error) {
 	return LoadByRecord(s, poolID, *dbPool, poolNodes)
 }
 
+// LoadByNameWithConfig is LoadByName with the config that isn't member specific replaced by the one provided.
+func LoadByNameWithConfig(s *state.State, name string, config map[string]string) (Pool, error) {
+	var poolID int64
+	var dbPool *api.StoragePool
+	var poolNodes map[int64]db.StoragePoolNode
+
+	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		// Load the database record.
+		poolID, dbPool, poolNodes, err = tx.GetStoragePoolInAnyState(ctx, name)
+
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	nodeSpecificConfig := db.NodeSpecificStorageConfig(dbPool.Driver)
+
+	newConfig := map[string]string{}
+	for k, v := range config {
+		if !slices.Contains(nodeSpecificConfig, k) {
+			newConfig[k] = v
+		}
+	}
+
+	for k, v := range dbPool.Config {
+		if slices.Contains(nodeSpecificConfig, k) {
+			newConfig[k] = v
+		}
+	}
+
+	dbPool.Config = newConfig
+
+	return LoadByRecord(s, poolID, *dbPool, poolNodes)
+}
+
 // LoadByInstance retrieves the pool from the database using the instance's pool.
 // If the pool's driver is not recognised then drivers.ErrUnknownDriver is returned. If the pool's
 // driver does not support the instance's type then drivers.ErrNotSupported is returned.

@@ -14,6 +14,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/cluster/request"
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
+	localUtil "github.com/lxc/incus/v7/internal/server/util"
 	"github.com/lxc/incus/v7/shared/api"
 )
 
@@ -147,7 +148,7 @@ func (d *zone) GetRecord(name string) (*api.NetworkZoneRecord, error) {
 }
 
 // UpdateRecord updates the configuration of the named DNS record in the network zone.
-func (d *zone) UpdateRecord(name string, req api.NetworkZoneRecordPut, clientType request.ClientType) error {
+func (d *zone) UpdateRecord(name string, req api.NetworkZoneRecordPut, clientType request.ClientType, ifMatch string) error {
 	s := d.state
 
 	// Validate.
@@ -177,6 +178,19 @@ func (d *zone) UpdateRecord(name string, req api.NetworkZoneRecordPut, clientTyp
 
 		if len(dbRecords) == 0 {
 			return api.StatusErrorf(http.StatusNotFound, "Network zone record not found")
+		}
+
+		// Re-check the ETag now, the record may have been updated since it was loaded.
+		if ifMatch != "" {
+			current, err := dbRecords[0].ToAPI(ctx, tx.Tx())
+			if err != nil {
+				return err
+			}
+
+			err = localUtil.EtagCompare(ifMatch, current.Writable())
+			if err != nil {
+				return err
+			}
 		}
 
 		// Update the record.

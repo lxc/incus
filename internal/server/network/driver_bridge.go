@@ -3076,7 +3076,7 @@ func (n *bridge) ForwardCreate(forward api.NetworkForwardsPost, clientType reque
 }
 
 // ForwardUpdate updates a network forward.
-func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, clientType request.ClientType) error {
+func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, clientType request.ClientType, ifMatch string) error {
 	var curForwardID int64
 	var curForward *api.NetworkForward
 
@@ -3151,6 +3151,34 @@ func (n *bridge) ForwardUpdate(listenAddress string, req api.NetworkForwardPut, 
 	defer reverter.Fail()
 
 	err = n.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Re-check the ETag now, the forward may have been updated since it was loaded.
+		if ifMatch != "" {
+			networkID := n.ID()
+			dbRecords, err := dbCluster.GetNetworkForwards(ctx, tx.Tx(), dbCluster.NetworkForwardFilter{
+				NetworkID:     &networkID,
+				ListenAddress: &listenAddress,
+			})
+			if err != nil {
+				return err
+			}
+
+			for _, dbRecord := range dbRecords {
+				if dbRecord.ID != curForwardID {
+					continue
+				}
+
+				current, err := dbRecord.ToAPI(ctx, tx.Tx())
+				if err != nil {
+					return err
+				}
+
+				err = localUtil.EtagCompare(ifMatch, current.Etag())
+				if err != nil {
+					return err
+				}
+			}
+		}
+
 		fwd := dbCluster.NetworkForward{
 			NetworkID:     n.ID(),
 			NodeID:        curNodeID,
@@ -3655,8 +3683,8 @@ func (n *bridge) UsesDNSMasq() bool {
 }
 
 func (n *bridge) deleteChildren() error {
-	// Get a list of interfaces
-	ifaces, err := net.Interfaces()
+	// Get all the links at once, looking them up one by one doesn't scale.
+	links, err := ip.LinkList()
 	if err != nil {
 		return err
 	}
@@ -3675,19 +3703,13 @@ func (n *bridge) deleteChildren() error {
 		"dummy",
 	}
 
-	for _, iface := range ifaces {
-		l, err := ip.LinkByName(iface.Name)
-		if err != nil {
-			// If we can't load the link, chances are the interface isn't one that we should be deleting.
-			continue
-		}
-
-		if slices.Contains(externalInterfaces, iface.Name) || !slices.Contains(kinds, l.Kind) {
+	for _, l := range links {
+		if slices.Contains(externalInterfaces, l.Name) || !slices.Contains(kinds, l.Kind) {
 			continue
 		}
 
 		// Also remove detached devices left behind by a failed start.
-		orphan := l.Master == "" && strings.HasPrefix(iface.Name, n.name+"-")
+		orphan := l.Master == "" && strings.HasPrefix(l.Name, n.name+"-")
 		if l.Master != n.name && !orphan {
 			continue
 		}

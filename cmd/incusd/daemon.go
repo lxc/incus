@@ -1881,6 +1881,9 @@ func (d *Daemon) init() error {
 			d.devmonitor = fsmonitor.NewNoop(prefixPath)
 		}
 
+		// Stop the guests that the previous daemon was still receiving from a live migration.
+		instanceDrivers.RecoverIncomingMigrations(d.State())
+
 		// Must occur after d.devmonitor has been initialized.
 		instances, err = instance.LoadNodeAll(d.State(), instancetype.Any)
 		if err != nil {

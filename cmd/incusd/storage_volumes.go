@@ -31,6 +31,7 @@ import (
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	"github.com/lxc/incus/v7/internal/server/db/operationtype"
 	"github.com/lxc/incus/v7/internal/server/instance"
+	"github.com/lxc/incus/v7/internal/server/locking"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/project"
 	"github.com/lxc/incus/v7/internal/server/request"
@@ -2556,6 +2557,13 @@ func storagePoolVolumePut(d *Daemon, r *http.Request) response.Response {
 		return resp
 	}
 
+	unlock, err := storageVolumeUpdateLock(r.Context(), poolName, projectName, volumeType, volumeName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	// Get the existing storage volume.
 	var dbVolume *db.StorageVolume
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -2608,7 +2616,7 @@ func storagePoolVolumePut(d *Daemon, r *http.Request) response.Response {
 				return response.SmartError(err)
 			}
 
-			err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, op)
+			err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, localUtil.EtagIfMatch(r), op)
 			if err != nil {
 				return response.SmartError(err)
 			}
@@ -2760,6 +2768,13 @@ func storagePoolVolumePatch(d *Daemon, r *http.Request) response.Response {
 		return resp
 	}
 
+	unlock, err := storageVolumeUpdateLock(r.Context(), poolName, projectName, volumeType, volumeName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	// Get the existing storage volume.
 	var dbVolume *db.StorageVolume
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
@@ -2808,7 +2823,7 @@ func storagePoolVolumePatch(d *Daemon, r *http.Request) response.Response {
 	op := &operations.Operation{}
 	op.SetRequestor(r)
 
-	err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, op)
+	err = pool.UpdateCustomVolume(projectName, dbVolume.Name, req.Description, req.Config, localUtil.EtagIfMatch(r), op)
 	if err != nil {
 		return response.SmartError(err)
 	}
@@ -3461,4 +3476,9 @@ func redactURLError(err error) error {
 	}
 
 	return err
+}
+
+// storageVolumeUpdateLock holds a volume from the ETag check to the update, as the database is only written once the change is applied.
+func storageVolumeUpdateLock(ctx context.Context, poolName string, projectName string, volumeType int, volumeName string) (locking.UnlockFunc, error) {
+	return locking.Lock(ctx, fmt.Sprintf("StorageVolumeUpdate_%s_%s_%d_%s", poolName, projectName, volumeType, volumeName))
 }

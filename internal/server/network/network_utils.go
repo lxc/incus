@@ -95,17 +95,31 @@ func nicAddressIP(value string) string {
 // UsedByInstanceDevices looks for instance NIC devices using the network and runs the supplied usageFunc for each.
 // Accepts optional filter arguments to specify a subset of instances.
 func UsedByInstanceDevices(s *state.State, networkProjectName string, networkName string, networkType string, usageFunc func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error, filters ...cluster.InstanceFilter) error {
+	return usedByInstanceDevices(s, networkProjectName, networkName, networkType, usageFunc, func(ctx context.Context, tx *db.ClusterTx, instanceFunc func(inst db.InstanceArgs, p api.Project) error) error {
+		return tx.InstanceList(ctx, instanceFunc, filters...)
+	})
+}
+
+// UsedByInstanceDevicesByID is the same as UsedByInstanceDevices but for the instances with the given database IDs.
+func UsedByInstanceDevicesByID(s *state.State, networkProjectName string, networkName string, networkType string, instanceIDs []int, usageFunc func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error) error {
+	return usedByInstanceDevices(s, networkProjectName, networkName, networkType, usageFunc, func(ctx context.Context, tx *db.ClusterTx, instanceFunc func(inst db.InstanceArgs, p api.Project) error) error {
+		return tx.InstanceListByID(ctx, instanceFunc, instanceIDs)
+	})
+}
+
+// usedByInstanceDevices runs usageFunc on the NIC devices using the network among the instances returned by list.
+func usedByInstanceDevices(s *state.State, networkProjectName string, networkName string, networkType string, usageFunc func(inst db.InstanceArgs, nicName string, nicConfig map[string]string) error, list func(ctx context.Context, tx *db.ClusterTx, instanceFunc func(inst db.InstanceArgs, p api.Project) error) error) error {
 	// Get the instances.
 	projects := map[string]api.Project{}
 	instances := []db.InstanceArgs{}
 
 	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
-		return tx.InstanceList(ctx, func(inst db.InstanceArgs, p api.Project) error {
+		return list(ctx, tx, func(inst db.InstanceArgs, p api.Project) error {
 			projects[inst.Project] = p
 			instances = append(instances, inst)
 
 			return nil
-		}, filters...)
+		})
 	})
 	if err != nil {
 		return err

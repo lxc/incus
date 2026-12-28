@@ -1030,6 +1030,13 @@ func storagePoolVolumeSnapshotTypePut(d *Daemon, r *http.Request) response.Respo
 		return resp
 	}
 
+	unlock, err := storageVolumeUpdateLock(r.Context(), poolName, projectName, volumeType, fullSnapshotName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	var poolID int64
 	var dbVolume *db.StorageVolume
 	var expiry time.Time
@@ -1189,6 +1196,13 @@ func storagePoolVolumeSnapshotTypePatch(d *Daemon, r *http.Request) response.Res
 		return resp
 	}
 
+	unlock, err := storageVolumeUpdateLock(r.Context(), poolName, projectName, volumeType, fullSnapshotName)
+	if err != nil {
+		return response.SmartError(err)
+	}
+
+	defer unlock()
+
 	var poolID int64
 	var dbVolume *db.StorageVolume
 	var expiry time.Time
@@ -1258,7 +1272,7 @@ func doStoragePoolVolumeSnapshotUpdate(s *state.State, r *http.Request, poolName
 
 	// Update the database.
 	if volumeType == db.StoragePoolVolumeTypeCustom {
-		err = pool.UpdateCustomVolumeSnapshot(projectName, volName, req.Description, nil, expiry, op)
+		err = pool.UpdateCustomVolumeSnapshot(projectName, volName, req.Description, nil, expiry, localUtil.EtagIfMatch(r), op)
 		if err != nil {
 			return response.SmartError(err)
 		}
