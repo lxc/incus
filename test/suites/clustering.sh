@@ -1913,6 +1913,15 @@ test_clustering_shutdown_nodes() {
     ns1="${prefix}1"
     spawn_incus_and_bootstrap_cluster "${ns1}" "${bridge}" "${INCUS_ONE_DIR}"
 
+    # Check that the instance shutdown timeout is honored when shutting down the only voter
+    INCUS_DIR="${INCUS_ONE_DIR}" ensure_import_testimage
+    INCUS_DIR="${INCUS_ONE_DIR}" incus launch testimage foo -c boot.host_shutdown_timeout=1 -c raw.lxc=lxc.signal.halt=SIGXCPU
+    INCUS_DIR="${INCUS_ONE_DIR}" incus admin shutdown
+    wait "$(cat "${INCUS_ONE_DIR}/incus.pid")"
+    respawn_incus_cluster_member "${ns1}" "${INCUS_ONE_DIR}"
+    INCUS_DIR="${INCUS_ONE_DIR}" incus warning list --format json | jq -e '.[] | select(.type == "Instance forcefully stopped") | .last_message | contains("within 1s")'
+    INCUS_DIR="${INCUS_ONE_DIR}" incus delete -f foo
+
     # Add a newline at the end of each line. YAML as weird rules..
     cert=$(sed ':a;N;$!ba;s/\n/\n\n/g' "${INCUS_ONE_DIR}/cluster.crt")
 
