@@ -626,11 +626,16 @@ func (d *common) deviceVolatileKeys(devName string) []string {
 	return keys
 }
 
-// deviceRestore adds back a device that devicesUpdate removed, with its old config and volatile keys, and starts it if the instance is running.
-func (d *common) deviceRestore(inst instance.Instance, dm deviceManager, name string, conf deviceConfig.Device, volatile map[string]string, instanceRunning bool) {
+// deviceRestore adds back a device removed by devicesUpdate, starting it if the instance is running.
+func (d *common) deviceRestore(inst instance.Instance, dm deviceManager, name string, conf deviceConfig.Device, volatile map[string]string, oldExpandedDevices deviceConfig.Devices, instanceRunning bool) {
 	l := d.logger.AddContext(logger.Ctx{"device": name})
 
-	// Drop the volatile keys the replacement set, and put back those of the device.
+	// Have the device see the devices it ran with rather than the refused ones.
+	newExpandedDevices := d.expandedDevices
+	d.expandedDevices = oldExpandedDevices
+	defer func() { d.expandedDevices = newExpandedDevices }()
+
+	// Drop the volatile keys set by the replacement and put back the old ones.
 	restore := maps.Clone(volatile)
 	for k := range d.deviceVolatileGetFunc(name)() {
 		_, found := restore[k]
@@ -1636,9 +1641,11 @@ func (d *common) devicesUpdate(inst instance.Instance, removeDevices deviceConfi
 				return nil, fmt.Errorf("Failed to remove device %q: %w", dev.Name(), err)
 			}
 
-			// Put the device back if a later step fails, so that the instance doesn't lose it (its keys from start are gone now).
-			name, conf, volatile := entry.Name, entry.Config, d.deviceVolatileGetFunc(entry.Name)()
-			reverter.Add(func() { d.deviceRestore(inst, dm, name, conf, volatile, instanceRunning) })
+			// Put the device back if a later step fails.
+			volatile := d.deviceVolatileGetFunc(entry.Name)()
+			reverter.Add(func() {
+				d.deviceRestore(inst, dm, entry.Name, entry.Config, volatile, oldExpandedDevices, instanceRunning)
+			})
 		}
 
 		// Check whether we are about to add the same device back with updated config and
