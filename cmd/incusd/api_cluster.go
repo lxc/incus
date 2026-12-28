@@ -2752,8 +2752,8 @@ func changeMemberRole(s *state.State, r *http.Request, address string, nodes []c
 
 // Try to handover the role of this member to another one.
 func handoverMemberRole(s *state.State, gateway cowsqlcluster.Gateway) error {
-	// If we aren't clustered, there's nothing to do.
-	if !s.ServerClustered {
+	// If we aren't clustered or never got online, there's nothing to do.
+	if !s.ServerClustered || s.Endpoints == nil {
 		return nil
 	}
 
@@ -2802,6 +2802,11 @@ func handoverMemberRole(s *state.State, gateway cowsqlcluster.Gateway) error {
 
 				// Give up when there is nobody to hand over to.
 				if errors.Is(err, membership.ErrNoOnlineVoter) {
+					// Keep the database open if we hold quorum alone and can still reach it.
+					if isSoleVoter(gateway) && cluster.HasConnectivity(s.Endpoints.NetworkCert(), s.ServerCert(), localClusterAddress, false) {
+						return nil
+					}
+
 					return err
 				}
 
@@ -2849,6 +2854,33 @@ func handoverMemberRole(s *state.State, gateway cowsqlcluster.Gateway) error {
 	}
 
 	return err
+}
+
+// isSoleVoter returns whether there's a single voter, asking raft directly as raft_nodes can be stale.
+func isSoleVoter(gateway cowsqlcluster.Gateway) bool {
+	ctx, cancel := context.WithTimeout(context.TODO(), 10*time.Second)
+	defer cancel()
+
+	cowsqlClient, err := gateway.RaftClient(ctx)
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = cowsqlClient.Close() }()
+
+	servers, err := cowsqlClient.Cluster(ctx)
+	if err != nil {
+		return false
+	}
+
+	voters := 0
+	for _, server := range servers {
+		if server.Role == db.RaftVoter {
+			voters++
+		}
+	}
+
+	return voters == 1
 }
 
 // Used to assign a new role to a the local cowsql node.
