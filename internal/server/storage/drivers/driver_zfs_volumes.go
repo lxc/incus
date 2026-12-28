@@ -1459,10 +1459,10 @@ func (d *zfs) RefreshVolume(vol Volume, srcVol Volume, srcSnapshots []Volume, al
 		}
 	}
 
-	// If there are no target or source snapshots, perform a simple copy using zfs.
+	// If there are no target snapshots, perform a simple copy using zfs.
 	// We cannot use generic vfs volume copy here, as zfs will complain if a generic
 	// copy/refresh is followed by an optimized refresh.
-	if len(targetSnapshots) == 0 || len(srcSnapshotsAll) == 0 {
+	if len(targetSnapshots) == 0 {
 		err = d.DeleteVolume(vol, op)
 		if err != nil {
 			return err
@@ -1494,6 +1494,16 @@ func (d *zfs) RefreshVolume(vol Volume, srcVol Volume, srcSnapshots []Volume, al
 
 	// Make sure the quota is restored on error too.
 	defer logger.WarnOnError(restoreQuota, "Failed to restore volume quota", logger.Ctx{"volume": vol.Name()})
+
+	// Without source snapshots there's no common base, so do a generic refresh to keep the target snapshots.
+	if len(srcSnapshotsAll) == 0 {
+		err = genericVFSCopyVolume(d, nil, vol, srcVol, srcSnapshots, true, allowInconsistent, op)
+		if err != nil {
+			return err
+		}
+
+		return restoreQuota()
+	}
 
 	transfer := func(src Volume, target Volume, origin Volume) error {
 		var sender *exec.Cmd

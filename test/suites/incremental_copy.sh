@@ -23,7 +23,7 @@ do_copy() {
     local target_pool="${2}"
 
     # Make sure the containers don't exist
-    incus rm -f c1 c2 || true
+    incus rm -f c1 c2 c3 || true
 
     if [ -z "${source_pool}" ]; then
         source_pool=$(incus profile device get default root pool)
@@ -101,5 +101,16 @@ do_copy() {
     ! incus config show c2/snap2 || false
     ! incus storage volume snapshot show "${target_pool}" container/c2 snap2 || false
 
-    incus rm -f c1 c2
+    # Refreshing from a source without snapshots must keep the target snapshots usable
+    incus init testimage c3 -s "${source_pool}"
+    incus start c3
+    incus stop -f c3
+    # shellcheck disable=2086
+    incus copy c3 c2 --refresh --instance-only ${targetPoolFlag}
+    incus config show c2/snap1
+    incus snapshot restore c2 snap1
+    incus start c2
+    incus exec c2 -- test -f /root/testfile1
+
+    incus rm -f c1 c2 c3
 }
