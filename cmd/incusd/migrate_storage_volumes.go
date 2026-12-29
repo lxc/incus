@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lxc/incus/v7/internal/migration"
+	"github.com/lxc/incus/v7/internal/server/db"
 	localMigration "github.com/lxc/incus/v7/internal/server/migration"
 	"github.com/lxc/incus/v7/internal/server/operations"
 	"github.com/lxc/incus/v7/internal/server/project"
@@ -323,6 +324,18 @@ func (c *migrationSink) DoStorage(st *state.State, projectName string, poolName 
 		logger.Errorf("Failed to receive storage volume migration header")
 		c.sendControl(err)
 		return err
+	}
+
+	// Snapshots may not be allowed in the project, moves between cluster members aren't new snapshots.
+	r := op.Request()
+	if !c.volumeOnly && len(offerHeader.SnapshotNames)+len(offerHeader.Snapshots) > 0 && (r == nil || !isClusterNotification(r)) {
+		err = st.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+			return allowVolumeSnapshots(ctx, tx, projectName)
+		})
+		if err != nil {
+			c.sendControl(err)
+			return err
+		}
 	}
 
 	// The function that will be executed to receive the sender's migration data.
