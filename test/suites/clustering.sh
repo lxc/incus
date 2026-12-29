@@ -706,6 +706,15 @@ test_clustering_storage() {
         INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume delete pool1 volstate --project statep --target=node1
         INCUS_DIR="${INCUS_ONE_DIR}" incus project delete statep
 
+        # Check a move to another member can't bring snapshots into a project blocking them.
+        INCUS_DIR="${INCUS_ONE_DIR}" incus project create snapp -c features.storage.volumes=true -c restricted=true -c restricted.migrations.servers=100.64.1.101:8443
+        INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume create pool1 volsnap --target=node1
+        INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume snapshot create pool1 volsnap snap0 --target=node1
+        ! INCUS_DIR="${INCUS_ONE_DIR}" incus query -X POST --wait -d '{\"name\": \"volsnap\", \"pool\": \"pool1\", \"project\": \"snapp\", \"migration\": true, \"source\": {\"location\": \"node1\"}}' "/1.0/storage-pools/pool1/volumes/custom/volsnap?target=node2" || false
+        INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume show pool1 volsnap --target=node1 | grep -q node1
+        INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume delete pool1 volsnap --target=node1
+        INCUS_DIR="${INCUS_ONE_DIR}" incus project delete snapp
+
         # Delete pool and check cleaned up.
         INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume delete pool1 vol1 --target=node1
         INCUS_DIR="${INCUS_ONE_DIR}" incus storage volume delete pool1 vol1 --target=node2
