@@ -3648,14 +3648,9 @@ func (b *backend) mountInstance(inst instance.Instance, readOnly bool, op *opera
 			if err != nil {
 				return nil, err
 			}
-		}
 
-		reverter.Add(func() {
-			for _, snap := range volSnaps {
-				currentSnapVol := b.GetVolume(vol.Type(), vol.ContentType(), project.Instance(inst.Project().Name, snap.Name), vol.Config())
-				_, _ = b.driver.UnmountVolumeSnapshot(currentSnapVol, op)
-			}
-		})
+			reverter.Add(func() { _, _ = b.driver.UnmountVolumeSnapshot(currentSnapVol, op) })
+		}
 
 		// Fetch backing chain for a qcow2 formatted volume.
 		backingPaths, err = b.qcow2BackingPaths(vol, diskPath, inst.Project().Name)
