@@ -159,6 +159,23 @@ test_network_routed() {
     done
 
     incus exec v1 -- ip -6 a show dev enp5s0 | grep -qF "${assignedV6}/128"
+
+    # Test a refused change gives the running VM its NIC back as it was.
+    ! incus config device set v1 eth0 ipv4.address="$(incus config get v2 volatile.eth0.ipv4.address)" || false
+    [ -z "$(incus config device get v1 eth0 ipv4.address)" ]
+    [ "$(incus config get v1 volatile.eth0.ipv4.address)" = "${assignedV4}" ]
+    [ "$(incus config get v1 volatile.eth0.ipv6.address)" = "${assignedV6}" ]
+    hostName="$(incus config get v1 volatile.eth0.host_name)"
+    [ -n "${hostName}" ]
+    ip -4 route show table all dev "${hostName}" | grep -qwF "${assignedV4}"
+    pgrep -af "^dnsmasq .*--interface=${hostName} " | grep -qF -- ",${assignedV4},[${assignedV6}]"
+    for _ in $(seq 60); do
+        incus exec v1 -- ip -4 a | grep -qF "${assignedV4}/32" && incus exec v1 -- ip -6 a | grep -qF "${assignedV6}/128" && break
+        sleep 1
+    done
+
+    ping -c1 -4 -W5 -I rvrf "${assignedV4}"
+    ping -c1 -6 -W5 -I rvrf "${assignedV6}"
     incus delete -f v2
 
     # Cleanup.

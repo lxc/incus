@@ -626,6 +626,56 @@ func (d *common) deviceVolatileKeys(devName string) []string {
 	return keys
 }
 
+// deviceRestore adds back a device removed by devicesUpdate, starting it if the instance is running.
+func (d *common) deviceRestore(inst instance.Instance, dm deviceManager, name string, conf deviceConfig.Device, volatile map[string]string, oldExpandedDevices deviceConfig.Devices, instanceRunning bool) {
+	l := d.logger.AddContext(logger.Ctx{"device": name})
+
+	// Have the device see the devices it ran with rather than the refused ones.
+	newExpandedDevices := d.expandedDevices
+	d.expandedDevices = oldExpandedDevices
+	defer func() { d.expandedDevices = newExpandedDevices }()
+
+	// Drop the volatile keys set by the replacement and put back the old ones.
+	restore := maps.Clone(volatile)
+	for k := range d.deviceVolatileGetFunc(name)() {
+		_, found := restore[k]
+		if !found {
+			restore[k] = ""
+		}
+	}
+
+	err := d.deviceVolatileSetFunc(name)(restore)
+	if err != nil {
+		l.Error("Failed restoring volatile keys of device", logger.Ctx{"err": err})
+		return
+	}
+
+	dev, err := d.deviceLoad(inst, name, conf, false)
+	if err != nil {
+		l.Error("Failed loading device to restore it", logger.Ctx{"err": err})
+		return
+	}
+
+	err = d.deviceAdd(dev, instanceRunning)
+	if err != nil {
+		l.Error("Failed adding device back", logger.Ctx{"err": err})
+		return
+	}
+
+	if instanceRunning {
+		err = dev.PreStartCheck()
+		if err != nil {
+			l.Error("Failed pre-start check for device to restore", logger.Ctx{"err": err})
+			return
+		}
+
+		_, err = dm.deviceStart(dev, instanceRunning)
+		if err != nil && !errors.Is(err, device.ErrUnsupportedDevType) {
+			l.Error("Failed starting device again", logger.Ctx{"err": err})
+		}
+	}
+}
+
 // deviceVolatileReset resets a device's volatile data when its removed or updated in such a way
 // that it is removed then added immediately afterwards.
 func (d *common) deviceVolatileReset(devName string, oldConfig, newConfig deviceConfig.Device) error {
@@ -1590,6 +1640,12 @@ func (d *common) devicesUpdate(inst instance.Instance, removeDevices deviceConfi
 			if err != nil && !errors.Is(err, device.ErrUnsupportedDevType) {
 				return nil, fmt.Errorf("Failed to remove device %q: %w", dev.Name(), err)
 			}
+
+			// Put the device back if a later step fails.
+			volatile := d.deviceVolatileGetFunc(entry.Name)()
+			reverter.Add(func() {
+				d.deviceRestore(inst, dm, entry.Name, entry.Config, volatile, oldExpandedDevices, instanceRunning)
+			})
 		}
 
 		// Check whether we are about to add the same device back with updated config and
