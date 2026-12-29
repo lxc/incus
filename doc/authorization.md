@@ -228,3 +228,22 @@ keep using TLS authorization:
 
     incus config set authorization.client.oidc=openfga
     incus config set authorization.client.tls-restricted=scriptlet
+
+(authorization-cedar)=
+## Cedar policy authorization
+
+Incus supports in-process [Cedar](https://www.cedarpolicy.com/) policy evaluation via the `cedar` authorization driver.
+
+Configure a Cedar policy document with `authorization.cedar.policy`, optionally provide static entities JSON with `authorization.cedar.entities`, and route one or more client classes to `cedar`:
+
+    incus config set authorization.cedar.policy="$(cat policy.cedar)"
+    incus config set authorization.client.oidc=cedar
+
+### Entities and request context
+
+- **Principal**: `Incus::User::"<username>"` for OIDC clients, or `Incus::Certificate::"<name|fingerprint>"` for TLS clients (controlled by `authorization.cedar.tls.identifier`, default `name`).
+- **Action**: `Incus::Action::"<entitlement>"` (for example, `can_view`, `can_edit`, `can_access_console`, `can_update_state`).
+- **Resource**: `Incus::<type>::"<id>"` (for example, `Incus::server::"incus"`, `Incus::project::"default"`, `Incus::instance::"default/c1"`).
+  Project-scoped resources have their `Incus::project` as a parent, and projects and server-scoped resources have `Incus::server::"incus"` as a parent.
+  Instance entities expose `security.tags` as the `tags` set attribute.
+- **Context**: `{ protocol, username, project, all_projects, method, path, url, claims }`.
