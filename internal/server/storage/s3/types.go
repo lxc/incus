@@ -24,6 +24,9 @@ const ErrorCodeAccessDenied = "AccessDenied"
 // ErrorInvalidRequest means there was an invalid request.
 const ErrorInvalidRequest = "InvalidRequest"
 
+// ErrorCodeRequestTimeTooSkewed means the request time is too far from the server's time.
+const ErrorCodeRequestTimeTooSkewed = "RequestTimeTooSkewed"
+
 // ErrorCodePreconditionFailed means a conditional request precondition wasn't met.
 const ErrorCodePreconditionFailed = "PreconditionFailed"
 
@@ -31,14 +34,15 @@ const ErrorCodePreconditionFailed = "PreconditionFailed"
 const ErrorCodeNotImplemented = "NotImplemented"
 
 var errorHTTPStatusCodes = map[string]int{
-	ErrorCodeNoSuchBucket:       http.StatusNotFound,
-	ErrorCodeNoSuchKey:          http.StatusNotFound,
-	ErrorCodeInternalError:      http.StatusInternalServerError,
-	ErrorCodeInvalidAccessKeyID: http.StatusForbidden,
-	ErrorCodeAccessDenied:       http.StatusForbidden,
-	ErrorInvalidRequest:         http.StatusBadRequest,
-	ErrorCodePreconditionFailed: http.StatusPreconditionFailed,
-	ErrorCodeNotImplemented:     http.StatusNotImplemented,
+	ErrorCodeNoSuchBucket:         http.StatusNotFound,
+	ErrorCodeNoSuchKey:            http.StatusNotFound,
+	ErrorCodeInternalError:        http.StatusInternalServerError,
+	ErrorCodeInvalidAccessKeyID:   http.StatusForbidden,
+	ErrorCodeAccessDenied:         http.StatusForbidden,
+	ErrorInvalidRequest:           http.StatusBadRequest,
+	ErrorCodePreconditionFailed:   http.StatusPreconditionFailed,
+	ErrorCodeRequestTimeTooSkewed: http.StatusForbidden,
+	ErrorCodeNotImplemented:       http.StatusNotImplemented,
 }
 
 // Error S3 error response.
