@@ -809,6 +809,21 @@ if section_enabled copies; then
     check_volume_marker vol7 current
     incus exec "${REMOTE}:v2" -- sh -c "echo live > /dev/shm/marker"
 
+    log "Delete a snapshot from before growing the attached custom volume"
+    incus storage volume create "${REMOTE}:shared" vol11 --type=block size=64MiB
+    incus storage volume snapshot create "${REMOTE}:shared" vol11 s0
+    incus storage volume set "${REMOTE}:shared" vol11 size=256MiB
+    incus storage volume attach "${REMOTE}:shared" vol11 v2
+    wait_disks "${REMOTE}:v2" scsi-0QEMU_QEMU_HARDDISK_incus_vol11
+    # More data past the old size than the snapshot's volume holds.
+    incus exec "${REMOTE}:v2" -- dd if=/dev/urandom of=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol11 bs=1M seek=64 count=128 oflag=direct conv=fsync status=none
+    sum="$(incus exec "${REMOTE}:v2" -- sh -c "dd if=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol11 bs=1M skip=64 count=128 iflag=direct status=none | md5sum")"
+    incus storage volume snapshot delete "${REMOTE}:shared" vol11 s0
+    [ "$(volume_snapshots shared vol11)" = "" ]
+    [ "$(incus exec "${REMOTE}:v2" -- sh -c "dd if=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol11 bs=1M skip=64 count=128 iflag=direct status=none | md5sum")" = "${sum}" ]
+    incus storage volume detach "${REMOTE}:shared" vol11 v2
+    incus storage volume delete "${REMOTE}:shared" vol11
+
     log "Restore the custom volume snapshot"
     incus storage volume detach "${REMOTE}:shared" vol7 v2
     incus storage volume snapshot restore "${REMOTE}:shared" vol7 s0
