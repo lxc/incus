@@ -799,6 +799,16 @@ if section_enabled copies; then
     check_vm v2 "$(member 2)"
     check_volume_marker vol7 current
 
+    log "Delete a snapshot of the attached custom volume through another member"
+    incus storage volume snapshot create "${REMOTE}:shared" vol7 s1
+    incus storage volume snapshot delete "${REMOTE}:shared" vol7 s1
+    [ "$(volume_snapshots shared vol7)" = "s0" ]
+    check_volume_marker vol7 current
+    incus restart -f "${REMOTE}:v2"
+    incus wait "${REMOTE}:v2" agent --timeout=600 --interval=2
+    check_volume_marker vol7 current
+    incus exec "${REMOTE}:v2" -- sh -c "echo live > /dev/shm/marker"
+
     log "Restore the custom volume snapshot"
     incus storage volume detach "${REMOTE}:shared" vol7 v2
     incus storage volume snapshot restore "${REMOTE}:shared" vol7 s0
