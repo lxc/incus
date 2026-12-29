@@ -122,6 +122,7 @@ var patches = []patch{
 	{name: "network_ovn_router_policy_uplink_spoofing", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNRouterPolicy)},
 	{name: "network_ovn_acl_rules", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLAddressSets)},
 	{name: "network_ovn_acl_direction", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLAddressSets)},
+	{name: "storage_snapshot_parent_block_type", stage: patchPostDaemonStorage, run: patchGenericStorage},
 }
 
 type patchRun func(name string, d *Daemon) error
