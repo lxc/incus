@@ -182,6 +182,10 @@ test_storage_buckets() {
         expiredURL="https://${expiredURL#http://}"
         ! curl -sS -k -f "${expiredURL}" -o /dev/null || false
 
+        # A request signed too long ago must be rejected.
+        staleDate=$(date -u -d "-1 hour" +%Y%m%dT%H%M%SZ)
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -H "X-Amz-Date: ${staleDate}" "${s3Endpoint}/${bucketPrefix}.foo/${incusTestFile}" | grep -q "<Code>RequestTimeTooSkewed</Code>"
+
         # Unsupported sub-resources must be refused and leave the object alone.
         objectURL="${s3Endpoint}/${bucketPrefix}.foo/${incusTestFile}"
         curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X PUT -d "<Tagging/>" "${objectURL}?tagging" | grep -q "<Code>NotImplemented</Code>"

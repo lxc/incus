@@ -1101,6 +1101,19 @@ test_projects_restrictions() {
     incus delete c1
     incus project unset p1 restricted.snapshots
 
+    # Volume snapshots can't be brought in through a copy or an import.
+    incus project create p1-vol -c restricted=true
+    incus --project default storage volume create "${pool}" v-snap
+    incus --project default storage volume snapshot create "${pool}" v-snap snap0
+    incus --project default storage volume export "${pool}" v-snap "${INCUS_DIR}/v-snap.tar.gz"
+    ! incus --project default storage volume copy "${pool}/v-snap" "${pool}/v-snap-copy" --target-project p1-vol || false
+    incus --project default storage volume copy "${pool}/v-snap" "${pool}/v-snap-copy" --target-project p1-vol --volume-only
+    ! incus --project p1-vol storage volume import "${pool}" "${INCUS_DIR}/v-snap.tar.gz" v-snap-import || false
+    incus --project p1-vol storage volume delete "${pool}" v-snap-copy
+    incus --project default storage volume delete "${pool}" v-snap
+    incus project delete p1-vol
+    rm "${INCUS_DIR}/v-snap.tar.gz"
+
     # Setting restricted.containers.privilege to 'allow' makes it possible to create
     # privileged containers.
     incus project set p1 restricted.containers.privilege=allow
