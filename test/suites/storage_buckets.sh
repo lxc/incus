@@ -195,6 +195,20 @@ test_storage_buckets() {
         cmp "${incusTestFile}" "${incusTestFile}.get"
         rm "${incusTestFile}.get"
 
+        # A multipart upload is tied to its key and takes each part once.
+        mpURL="${s3Endpoint}/${bucketPrefix}.foo/multipart"
+        uploadID=$(curl -sS -k -f --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X POST "${mpURL}?uploads" | sed -n 's:.*<UploadId>\(.*\)</UploadId>.*:\1:p')
+        [ -n "${uploadID}" ]
+        curl -sS -k -f --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X PUT -d "part" "${mpURL}?partNumber=1&uploadId=${uploadID}"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X PUT -d "part" "${mpURL}.other?partNumber=2&uploadId=${uploadID}" | grep -q "Upload not found"
+        mpPart="<Part><PartNumber>1</PartNumber></Part>"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X POST -d "<CompleteMultipartUpload>${mpPart}</CompleteMultipartUpload>" "${mpURL}.other?uploadId=${uploadID}" | grep -q "Upload not found"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X POST -d "<CompleteMultipartUpload>${mpPart}${mpPart}</CompleteMultipartUpload>" "${mpURL}?uploadId=${uploadID}" | grep -q "Duplicate part 1"
+        curl -sS -k --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X POST -d "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>00</ETag></Part></CompleteMultipartUpload>" "${mpURL}?uploadId=${uploadID}" | grep -q "match its ETag"
+        curl -sS -k -f --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" -X POST -d "<CompleteMultipartUpload>${mpPart}</CompleteMultipartUpload>" "${mpURL}?uploadId=${uploadID}"
+        [ "$(curl -sS -k -f --aws-sigv4 "aws:amz:us-east-1:s3" --user "${adAccessKey}:${adSecretKey}" "${mpURL}")" = "part" ]
+        s3cmdrun "${incus_backend}" "${adAccessKey}" "${adSecretKey}" del "s3://${bucketPrefix}.foo/multipart"
+
         # Test paginated listing (ListObjects and ListObjectsV2).
         echo "page" > "${incusTestFile}.page"
         for i in 1 2 3; do
