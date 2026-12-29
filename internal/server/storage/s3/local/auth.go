@@ -27,6 +27,9 @@ const (
 	streamingPayload         = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD"
 	streamingPayloadTrailer  = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER"
 	streamingUnsignedTrailer = "STREAMING-UNSIGNED-PAYLOAD-TRAILER"
+
+	amzDateFormat      = "20060102T150405Z"
+	maxRequestTimeSkew = 15 * time.Minute
 )
 
 // authenticate verifies the SigV4 signature on the request and returns the
@@ -70,6 +73,16 @@ func (s *Server) authenticate(r *http.Request) (Role, *s3.Error) {
 	parsed.amzDate = r.Header.Get("X-Amz-Date")
 	if parsed.amzDate == "" {
 		return "", &s3.Error{Code: s3.ErrorInvalidRequest, Message: "Missing X-Amz-Date header."}
+	}
+
+	// Only accept recently signed requests.
+	signedAt, err := time.Parse(amzDateFormat, parsed.amzDate)
+	if err != nil || !strings.HasPrefix(parsed.amzDate, parsed.scopeDate) {
+		return "", &s3.Error{Code: s3.ErrorInvalidRequest, Message: "Invalid X-Amz-Date header."}
+	}
+
+	if time.Since(signedAt).Abs() > maxRequestTimeSkew {
+		return "", &s3.Error{Code: s3.ErrorCodeRequestTimeTooSkewed, Message: "The difference between the request time and the server's time is too large."}
 	}
 
 	// Resolve the body hash for the canonical request.
@@ -206,9 +219,14 @@ func (s *Server) authenticatePresignedV4(r *http.Request) (Role, *s3.Error) {
 		return "", &s3.Error{Code: s3.ErrorInvalidRequest, Message: "Missing X-Amz-Date."}
 	}
 
-	signedAt, err := time.Parse("20060102T150405Z", amzDate)
-	if err != nil {
+	signedAt, err := time.Parse(amzDateFormat, amzDate)
+	if err != nil || !strings.HasPrefix(amzDate, scopeDate) {
 		return "", &s3.Error{Code: s3.ErrorInvalidRequest, Message: "Invalid X-Amz-Date."}
+	}
+
+	// A future date would extend the validity past the allowed maximum.
+	if time.Until(signedAt) > maxRequestTimeSkew {
+		return "", &s3.Error{Code: s3.ErrorCodeRequestTimeTooSkewed, Message: "The difference between the request time and the server's time is too large."}
 	}
 
 	expiresStr := q.Get("X-Amz-Expires")
@@ -685,7 +703,7 @@ func deriveSigningKey(secret, date, region, service string) []byte {
 // SignRequest signs r in place using SigV4 with the given credential. It is
 // exposed for tests and not used by the server.
 func SignRequest(r *http.Request, accessKey, secretKey, region, service string, body []byte, now time.Time) error {
-	amzDate := now.UTC().Format("20060102T150405Z")
+	amzDate := now.UTC().Format(amzDateFormat)
 	scopeDate := now.UTC().Format("20060102")
 
 	r.Header.Set("X-Amz-Date", amzDate)
