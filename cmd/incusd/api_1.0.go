@@ -887,6 +887,7 @@ func doAPI10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 	authorizationChanged := false
 	openfgaChanged := false
 	authorizationScriptletChanged := false
+	cedarChanged := false
 	ovnChanged := false
 	linstorChanged := false
 	ovsChanged := false
@@ -942,6 +943,10 @@ func doAPI10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 		case "authorization.scriptlet":
 			authorizationChanged = true
 			authorizationScriptletChanged = true
+
+		case "authorization.cedar.policy", "authorization.cedar.entities", "authorization.cedar.tls.identifier":
+			authorizationChanged = true
+			cedarChanged = true
 
 		case "authorization.client.default", "authorization.client.unix", "authorization.client.tls", "authorization.client.tls-restricted", "authorization.client.oidc":
 			authorizationChanged = true
@@ -1170,6 +1175,10 @@ func doAPI10UpdateTriggers(d *Daemon, nodeChanged, clusterChanged map[string]str
 
 		if authorizationScriptletChanged {
 			reload = append(reload, auth.DriverScriptlet)
+		}
+
+		if cedarChanged {
+			reload = append(reload, auth.DriverCedar)
 		}
 
 		err := d.setupAuthorization(reload...)
