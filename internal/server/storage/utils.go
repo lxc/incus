@@ -274,6 +274,19 @@ func VolumeDBCreate(pool Pool, projectName string, volumeName string, volumeDesc
 		volumeConfig = map[string]string{}
 	}
 
+	// Snapshots received from pools of other drivers come without their parent's block type.
+	if snapshot && contentType == drivers.ContentTypeBlock && volumeConfig["block.type"] == "" && pool.Driver().Info().TargetFormat == drivers.BlockVolumeTypeQcow2 {
+		parentName, _, _ := api.GetParentAndSnapshotName(volumeName)
+		parentVol, err := VolumeDBGet(pool, projectName, parentName, volumeType)
+		if err != nil && !response.IsNotFoundError(err) {
+			return err
+		}
+
+		if parentVol != nil && parentVol.Config["block.type"] != "" {
+			volumeConfig["block.type"] = parentVol.Config["block.type"]
+		}
+	}
+
 	volType, err := VolumeDBTypeToType(volDBType)
 	if err != nil {
 		return err
