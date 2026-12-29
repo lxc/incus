@@ -14,6 +14,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/storage/drivers"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
+	"github.com/lxc/incus/v7/shared/util"
 )
 
 var earlyPatches = map[string]func(b *backend) error{
@@ -23,7 +24,8 @@ var earlyPatches = map[string]func(b *backend) error{
 }
 
 var latePatches = map[string]func(b *backend) error{
-	"storage_lvmcluster_qcow2_overhead": patchLvmclusterQcow2Overhead,
+	"storage_lvmcluster_qcow2_overhead":  patchLvmclusterQcow2Overhead,
+	"storage_snapshot_parent_block_type": patchSnapshotParentBlockType,
 }
 
 // Patches start here.
@@ -291,4 +293,56 @@ func patchLvmclusterQcow2Overhead(b *backend) error {
 	}
 
 	return nil
+}
+
+// patchSnapshotParentBlockType sets block.type on the block snapshot records that were received without it.
+func patchSnapshotParentBlockType(b *backend) error {
+	if b.driver.Info().TargetFormat != drivers.BlockVolumeTypeQcow2 {
+		return nil
+	}
+
+	volTypeCustom := db.StoragePoolVolumeTypeCustom
+	volTypeVM := db.StoragePoolVolumeTypeVM
+
+	return b.state.DB.Cluster.Transaction(b.state.ShutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
+		dbVols, err := tx.GetStoragePoolVolumes(ctx, b.ID(), false, db.StorageVolumeFilter{Type: &volTypeCustom}, db.StorageVolumeFilter{Type: &volTypeVM})
+		if err != nil {
+			return fmt.Errorf("Failed getting storage volumes: %w", err)
+		}
+
+		blockTypes := map[string]string{}
+		for _, dbVol := range dbVols {
+			_, _, isSnapshot := api.GetParentAndSnapshotName(dbVol.Name)
+			if !isSnapshot {
+				blockTypes[dbVol.Project+"/"+dbVol.Type+"/"+dbVol.Name] = dbVol.Config["block.type"]
+			}
+		}
+
+		for _, dbVol := range dbVols {
+			parentName, _, isSnapshot := api.GetParentAndSnapshotName(dbVol.Name)
+			if !isSnapshot || dbVol.ContentType != db.StoragePoolVolumeContentTypeNameBlock || dbVol.Config["block.type"] != "" {
+				continue
+			}
+
+			blockType := blockTypes[dbVol.Project+"/"+dbVol.Type+"/"+parentName]
+			if blockType == "" {
+				continue
+			}
+
+			volType := db.StoragePoolVolumeTypeCustom
+			if dbVol.Type == db.StoragePoolVolumeTypeNameVM {
+				volType = db.StoragePoolVolumeTypeVM
+			}
+
+			config := util.CloneMap(dbVol.Config)
+			config["block.type"] = blockType
+
+			err = tx.UpdateStoragePoolVolume(ctx, dbVol.Project, dbVol.Name, volType, b.ID(), dbVol.Description, config)
+			if err != nil {
+				return fmt.Errorf("Failed updating snapshot %q in project %q: %w", dbVol.Name, dbVol.Project, err)
+			}
+		}
+
+		return nil
+	})
 }
