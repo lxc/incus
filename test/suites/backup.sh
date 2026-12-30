@@ -900,9 +900,12 @@ test_backup_volume_export_with_project() {
         incus project set "$project-b" restricted=true
         incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/testvol.tar.gz" testvol3 --project "$project-b" 2>&1 | grep -F "isn't allowed in this project"
         incus project set "$project-b" restricted.backups.servers="127.0.0.1:${port}"
+        incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/testvol.tar.gz" testvol3 --project "$project-b" 2>&1 | grep -F "doesn't allow for snapshot creation"
+        incus project set "$project-b" restricted.snapshots=allow
         incus storage volume import-url "${custom_vol_pool}" "http://127.0.0.1:${port}/testvol.tar.gz" testvol3 --project "$project-b"
         incus storage volume delete "${custom_vol_pool}" testvol3 --project "$project-b"
         incus project unset "$project-b" restricted.backups.servers
+        incus project unset "$project-b" restricted.snapshots
         incus project unset "$project-b" restricted
     fi
 

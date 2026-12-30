@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,6 +39,33 @@ func (s *Server) uploadsRoot() (*os.Root, error) {
 	}
 
 	return os.OpenRoot(s.uploadsDir())
+}
+
+// maxUploadParts is the highest part number and part count of an upload.
+const maxUploadParts = 10000
+
+// loadUploadInfo returns the record of an in-flight upload of the given key.
+func loadUploadInfo(root *os.Root, uploadID string, key string) (*uploadInfo, *s3.Error) {
+	infoBytes, err := root.ReadFile(filepath.Join(uploadID, "upload.json"))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, &s3.Error{Code: s3.ErrorInvalidRequest, Message: "Upload not found."}
+		}
+
+		return nil, &s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}
+	}
+
+	info := &uploadInfo{}
+	err = json.Unmarshal(infoBytes, info)
+	if err != nil {
+		return nil, &s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}
+	}
+
+	if info.Key != key {
+		return nil, &s3.Error{Code: s3.ErrorInvalidRequest, Message: "Upload not found."}
+	}
+
+	return info, nil
 }
 
 func (s *Server) initiateMultipartUpload(w http.ResponseWriter, r *http.Request, key string) {
@@ -104,20 +132,15 @@ func (s *Server) uploadPart(w http.ResponseWriter, r *http.Request, key, uploadI
 
 	defer func() { _ = root.Close() }()
 
-	_, err = root.Stat(uploadID)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			(&s3.Error{Code: s3.ErrorInvalidRequest, Message: "Upload not found."}).Response(w)
-			return
-		}
-
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
+	_, s3Err := loadUploadInfo(root, uploadID, key)
+	if s3Err != nil {
+		s3Err.Response(w)
 		return
 	}
 
 	partStr := r.URL.Query().Get("partNumber")
 	partNumber, err := strconv.Atoi(partStr)
-	if err != nil || partNumber < 1 || partNumber > 10000 {
+	if err != nil || partNumber < 1 || partNumber > maxUploadParts {
 		(&s3.Error{Code: s3.ErrorInvalidRequest, Message: "Invalid partNumber."}).Response(w)
 		return
 	}
@@ -177,21 +200,9 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 
 	defer func() { _ = root.Close() }()
 
-	infoBytes, err := root.ReadFile(filepath.Join(uploadID, "upload.json"))
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			(&s3.Error{Code: s3.ErrorInvalidRequest, Message: "Upload not found."}).Response(w)
-			return
-		}
-
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
-		return
-	}
-
-	info := &uploadInfo{}
-	err = json.Unmarshal(infoBytes, info)
-	if err != nil {
-		(&s3.Error{Code: s3.ErrorCodeInternalError, Message: err.Error()}).Response(w)
+	info, s3Err := loadUploadInfo(root, uploadID, key)
+	if s3Err != nil {
+		s3Err.Response(w)
 		return
 	}
 
@@ -212,6 +223,23 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 	// Sort by part number to assemble in order.
 	sort.Slice(req.Parts, func(i, j int) bool { return req.Parts[i].PartNumber < req.Parts[j].PartNumber })
 
+	if len(req.Parts) == 0 || len(req.Parts) > maxUploadParts {
+		(&s3.Error{Code: s3.ErrorInvalidRequest, Message: "Invalid number of parts."}).Response(w)
+		return
+	}
+
+	for i, p := range req.Parts {
+		if p.PartNumber < 1 || p.PartNumber > maxUploadParts {
+			(&s3.Error{Code: s3.ErrorInvalidRequest, Message: "Invalid part number."}).Response(w)
+			return
+		}
+
+		if i > 0 && p.PartNumber == req.Parts[i-1].PartNumber {
+			(&s3.Error{Code: s3.ErrorInvalidRequest, Message: fmt.Sprintf("Duplicate part %d.", p.PartNumber)}).Response(w)
+			return
+		}
+	}
+
 	dataPath, err := s.objectPath(key)
 	if err != nil {
 		(&s3.Error{Code: s3.ErrorInvalidRequest, Message: err.Error()}).Response(w)
@@ -219,7 +247,7 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Fail conditional writes early, before the parts are assembled.
-	s3Err := checkWritePreconditions(r, dataPath)
+	s3Err = checkWritePreconditions(r, dataPath)
 	if s3Err != nil {
 		s3Err.Response(w)
 		return
@@ -250,12 +278,22 @@ func (s *Server) completeMultipartUpload(w http.ResponseWriter, r *http.Request,
 			return
 		}
 
-		n, copyErr := io.Copy(io.MultiWriter(out, combined), f)
+		partHash := md5.New()
+		n, copyErr := io.Copy(io.MultiWriter(out, combined, partHash), f)
 		_ = f.Close()
 		if copyErr != nil {
 			_ = out.Close()
 			_ = os.Remove(tmp)
 			(&s3.Error{Code: s3.ErrorCodeInternalError, Message: copyErr.Error()}).Response(w)
+			return
+		}
+
+		// Check the part against the ETag the client got when uploading it.
+		etag := strings.Trim(p.ETag, `"`)
+		if etag != "" && !strings.EqualFold(etag, hex.EncodeToString(partHash.Sum(nil))) {
+			_ = out.Close()
+			_ = os.Remove(tmp)
+			(&s3.Error{Code: s3.ErrorInvalidRequest, Message: fmt.Sprintf("Part %d doesn't match its ETag.", p.PartNumber)}).Response(w)
 			return
 		}
 

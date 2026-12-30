@@ -1197,6 +1197,50 @@ func clusterCopyCustomVolumeInternal(s *state.State, r *http.Request, sourceAddr
 	return doVolumeMigration(s, r, request.ProjectParam(r), projectName, poolName, req)
 }
 
+// allowVolumeSnapshots checks that the project allows for volume snapshots.
+func allowVolumeSnapshots(ctx context.Context, tx *db.ClusterTx, projectName string) error {
+	dbProject, err := dbCluster.GetProject(ctx, tx.Tx(), projectName)
+	if err != nil {
+		return err
+	}
+
+	p, err := dbProject.ToAPI(ctx, tx.Tx())
+	if err != nil {
+		return err
+	}
+
+	return project.AllowSnapshotCreation(p)
+}
+
+// allowVolumeSnapshotsCopy checks that the project allows for the snapshots of the source volume, if it has any.
+func allowVolumeSnapshotsCopy(ctx context.Context, s *state.State, projectName string, poolName string, srcProjectName string, srcPoolName string, srcVolName string) error {
+	if srcProjectName == "" {
+		srcProjectName = projectName
+	}
+
+	if srcPoolName == "" {
+		srcPoolName = poolName
+	}
+
+	return s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		srcPoolID, err := tx.GetStoragePoolID(ctx, srcPoolName)
+		if err != nil {
+			return err
+		}
+
+		snapshots, err := tx.GetLocalStoragePoolVolumeSnapshotsWithType(ctx, srcProjectName, srcVolName, db.StoragePoolVolumeTypeCustom, srcPoolID)
+		if err != nil {
+			return err
+		}
+
+		if len(snapshots) == 0 {
+			return nil
+		}
+
+		return allowVolumeSnapshots(ctx, tx, projectName)
+	})
+}
+
 func doCustomVolumeRefresh(s *state.State, r *http.Request, requestProjectName string, projectName string, poolName string, req *api.StorageVolumesPost) response.Response {
 	pool, err := storagePools.LoadByName(s, poolName)
 	if err != nil {
@@ -1206,6 +1250,14 @@ func doCustomVolumeRefresh(s *state.State, r *http.Request, requestProjectName s
 	var srcProjectName string
 	if req.Source.Project != "" {
 		srcProjectName, err = project.StorageVolumeProject(s.DB.Cluster, req.Source.Project, db.StoragePoolVolumeTypeCustom)
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
+
+	// Snapshots may not be allowed in the project.
+	if req.Source.Name != "" && !req.Source.VolumeOnly {
+		err = allowVolumeSnapshotsCopy(r.Context(), s, projectName, poolName, srcProjectName, req.Source.Pool, req.Source.Name)
 		if err != nil {
 			return response.SmartError(err)
 		}
@@ -1245,6 +1297,14 @@ func doVolumeCreateOrCopy(s *state.State, r *http.Request, requestProjectName st
 	var srcProjectName string
 	if req.Source.Project != "" {
 		srcProjectName, err = project.StorageVolumeProject(s.DB.Cluster, req.Source.Project, db.StoragePoolVolumeTypeCustom)
+		if err != nil {
+			return response.SmartError(err)
+		}
+	}
+
+	// Snapshots may not be allowed in the project.
+	if req.Source.Name != "" && !req.Source.VolumeOnly {
+		err = allowVolumeSnapshotsCopy(r.Context(), s, projectName, poolName, srcProjectName, req.Source.Pool, req.Source.Name)
 		if err != nil {
 			return response.SmartError(err)
 		}
@@ -1665,6 +1725,14 @@ func storagePoolVolumePost(d *Daemon, r *http.Request) response.Response {
 			return response.BadRequest(errors.New("Target cluster member is offline"))
 		}
 
+		// Snapshots may not be allowed in the target project.
+		if targetProjectName != projectName && !req.VolumeOnly {
+			err = allowVolumeSnapshotsCopy(r.Context(), s, targetProjectName, srcPoolName, projectName, srcPoolName, volumeName)
+			if err != nil {
+				return response.SmartError(err)
+			}
+		}
+
 		run := func(op *operations.Operation) error {
 			return migrateStorageVolume(s, r, volumeName, srcPoolName, targetMemberInfo.Name, projectName, req, op)
 		}
@@ -2062,6 +2130,14 @@ func storagePoolVolumeTypePostMove(s *state.State, r *http.Request, poolName str
 	})
 	if err != nil {
 		return response.SmartError(err)
+	}
+
+	// Snapshots may not be allowed in the target project.
+	if projectName != requestProjectName {
+		err = allowVolumeSnapshotsCopy(r.Context(), s, projectName, newPool.Name(), requestProjectName, pool.Name(), vol.Name)
+		if err != nil {
+			return response.SmartError(err)
+		}
 	}
 
 	// The volume stays on its member, so the target project must be allowed to use it.
@@ -3239,6 +3315,16 @@ func parseVolumeBackupInfo(ctx context.Context, s *state.State, backupFile *os.F
 		"optimized": *bInfo.OptimizedStorage,
 		"snapshots": bInfo.Snapshots,
 	})
+
+	// Snapshots may not be allowed in the project.
+	if len(bInfo.Snapshots) > 0 {
+		err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+			return allowVolumeSnapshots(ctx, tx, bInfo.Project)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
 		// Check storage pool exists.
