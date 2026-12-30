@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go/middleware"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
 
@@ -166,6 +167,13 @@ func Upload(reader *io.PipeReader, req *api.BackupTarget) error {
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(fmt.Sprintf("%s://%s", uri.Scheme, uri.Host))
 		o.UsePathStyle = true
+
+		// Some stores alter Accept-Encoding which then breaks the signature.
+		o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+			_, _ = stack.Finalize.Remove("DisableAcceptEncodingGzip")
+
+			return nil
+		})
 	})
 
 	return uploadMultipart(context.Background(), client, req.BucketName, req.Path, reader)
