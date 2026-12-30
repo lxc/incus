@@ -2122,7 +2122,7 @@ func (d *lxc) selinuxEnsureContext() (bool, error) {
 		return selinux.AllocateLevel(used)
 	}
 
-	ctx, needsPersist, release, err := selinux.InstanceContext(d.state.OS, instancetype.Container, d.localConfig, d.expandedConfig, allocLevel)
+	ctx, needsPersist, release, err := selinux.InstanceContext(d.state.OS, instancetype.Container, d.isOCI(), d.localConfig, d.expandedConfig, allocLevel)
 	if err != nil {
 		return false, err
 	}
