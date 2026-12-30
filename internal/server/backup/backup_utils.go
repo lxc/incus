@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,12 +10,16 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/lxc/incus/v7/internal/server/storage/s3util"
 	"github.com/lxc/incus/v7/internal/server/sys"
@@ -163,16 +168,141 @@ func Upload(reader *io.PipeReader, req *api.BackupTarget) error {
 		o.UsePathStyle = true
 	})
 
-	uploader := transfermanager.New(client)
+	return uploadMultipart(context.Background(), client, req.BucketName, req.Path, reader)
+}
 
-	_, err = uploader.UploadObject(context.Background(), &transfermanager.UploadObjectInput{
-		Bucket: aws.String(req.BucketName),
-		Key:    aws.String(req.Path),
-		Body:   reader,
+// uploadMaxParts is the highest part number allowed by S3.
+const uploadMaxParts = 10000
+
+// uploadBufferSize bounds the memory used by parts being uploaded in parallel.
+const uploadBufferSize = 40 * 1024 * 1024
+
+// uploadPartSize returns the size of a part.
+// Parts grow by 8MiB every 75 parts so that the largest S3 object (5TiB) fits within the part limit.
+func uploadPartSize(part int32) int64 {
+	return int64(1+(part-1)/75) * 8 * 1024 * 1024
+}
+
+// uploadMultipart sends a stream of unknown size as a multipart upload.
+func uploadMultipart(ctx context.Context, client *s3.Client, bucket string, key string, reader io.Reader) error {
+	upload, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
 	})
 	if err != nil {
 		return err
 	}
 
+	parts, err := uploadParts(ctx, client, bucket, key, upload.UploadId, reader)
+	if err == nil {
+		_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+			Bucket:          aws.String(bucket),
+			Key:             aws.String(key),
+			UploadId:        upload.UploadId,
+			MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
+		})
+	}
+
+	if err != nil {
+		// Don't leave the uploaded parts behind.
+		_, abortErr := client.AbortMultipartUpload(context.WithoutCancel(ctx), &s3.AbortMultipartUploadInput{
+			Bucket:   aws.String(bucket),
+			Key:      aws.String(key),
+			UploadId: upload.UploadId,
+		})
+		if abortErr != nil {
+			logger.Warn("Failed to abort backup upload", logger.Ctx{"bucket": bucket, "key": key, "err": abortErr})
+		}
+
+		return err
+	}
+
 	return nil
+}
+
+// uploadParts splits the stream into parts and uploads them.
+func uploadParts(ctx context.Context, client *s3.Client, bucket string, key string, uploadID *string, reader io.Reader) ([]types.CompletedPart, error) {
+	var mu sync.Mutex
+	var parts []types.CompletedPart
+	var readErr error
+
+	sem := semaphore.NewWeighted(uploadBufferSize)
+	g, ctx := errgroup.WithContext(ctx)
+
+	for part := int32(1); ; part++ {
+		size := uploadPartSize(part)
+
+		// Large parts get uploaded one at a time.
+		weight := min(size, uploadBufferSize)
+
+		err := sem.Acquire(ctx, weight)
+		if err != nil {
+			break
+		}
+
+		buf := make([]byte, size)
+
+		n, err := io.ReadFull(reader, buf)
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			sem.Release(weight)
+			readErr = err
+
+			break
+		}
+
+		// An upload needs at least one part.
+		if n == 0 && part > 1 {
+			sem.Release(weight)
+
+			break
+		}
+
+		if part > uploadMaxParts {
+			sem.Release(weight)
+			readErr = errors.New("Backup is too large for an S3 multipart upload")
+
+			break
+		}
+
+		g.Go(func() error {
+			defer sem.Release(weight)
+
+			res, err := client.UploadPart(ctx, &s3.UploadPartInput{
+				Bucket:     aws.String(bucket),
+				Key:        aws.String(key),
+				UploadId:   uploadID,
+				PartNumber: aws.Int32(part),
+				Body:       bytes.NewReader(buf[:n]),
+			})
+			if err != nil {
+				return err
+			}
+
+			mu.Lock()
+			parts = append(parts, types.CompletedPart{ETag: res.ETag, PartNumber: aws.Int32(part)})
+			mu.Unlock()
+
+			return nil
+		})
+
+		if n < len(buf) {
+			break
+		}
+	}
+
+	// A failed part is what interrupts the read loop, report it first.
+	err := g.Wait()
+	if err != nil {
+		return nil, err
+	}
+
+	if readErr != nil {
+		return nil, readErr
+	}
+
+	slices.SortFunc(parts, func(a types.CompletedPart, b types.CompletedPart) int {
+		return int(*a.PartNumber - *b.PartNumber)
+	})
+
+	return parts, nil
 }
