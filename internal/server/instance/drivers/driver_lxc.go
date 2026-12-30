@@ -214,7 +214,7 @@ var ociTmpfsOptionValue = regexp.MustCompile(`^(gid|mode|nr_blocks|nr_inodes|siz
 
 // lxcEncodeOCITmpfs encodes an OCI tmpfs mount as a lxc.mount.entry value from validated parts only.
 // The config comes from the image, so nothing that could turn the entry into another kind of mount is kept.
-func lxcEncodeOCITmpfs(destination string, options []string) (string, error) {
+func lxcEncodeOCITmpfs(destination string, options []string, selinuxContext string) (string, error) {
 	target := strings.TrimLeft(destination, "/")
 	if target == "" || strings.ContainsAny(target, " \t\n\v\f\r\\") {
 		return "", fmt.Errorf("Invalid OCI mount destination: %q", destination)
@@ -228,7 +228,12 @@ func lxcEncodeOCITmpfs(destination string, options []string) (string, error) {
 		}
 	}
 
-	return fmt.Sprintf("none %s tmpfs %s 0 0", target, strings.Join(append(slices.Clone(options), "create=dir"), ",")), nil
+	options = append(slices.Clone(options), "create=dir")
+	if selinuxContext != "" {
+		options = append(options, fmt.Sprintf("context=%q", selinuxContext))
+	}
+
+	return fmt.Sprintf("none %s tmpfs %s 0 0", target, strings.Join(options, ",")), nil
 }
 
 func lxcStatusCode(lxcState liblxc.State) api.StatusCode {
@@ -1127,6 +1132,15 @@ func (d *lxc) initLXC(config bool) (*liblxc.Container, error) {
 			err = lxcSetConfigItem(cc, "lxc.selinux.context", selinuxContext)
 			if err != nil {
 				return nil, err
+			}
+
+			// The /dev file system is mounted by liblxc without a context.
+			fileContext := d.selinuxFileContext()
+			if fileContext != "" {
+				err = lxcSetConfigItem(cc, "lxc.hook.mount", shellquote.Join(d.state.OS.ExecPath, "forkselinux", fileContext))
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -2130,6 +2144,35 @@ func (d *lxc) selinuxEnsureContext() (bool, error) {
 	return previousCtx == "", nil
 }
 
+// selinuxFileContext returns the SELinux file context of the instance (empty if not confined).
+func (d *lxc) selinuxFileContext() string {
+	if !d.state.OS.SELinuxEnabled {
+		return ""
+	}
+
+	ctx := d.localConfig["volatile.selinux.context"]
+	if ctx == "" {
+		return ""
+	}
+
+	return selinux.InstanceFileContext(d.state.OS, ctx, instancetype.Container, d.expandedConfig)
+}
+
+// selinuxMountOptions adds the instance SELinux file context to the options of a new tmpfs mount.
+func (d *lxc) selinuxMountOptions(options string) string {
+	fileContext := d.selinuxFileContext()
+	if fileContext == "" {
+		return options
+	}
+
+	option := fmt.Sprintf("context=%q", fileContext)
+	if options == "" {
+		return option
+	}
+
+	return options + "," + option
+}
+
 // selinuxLabelFiles applies SELinux file labels to the instance rootfs.
 func (d *lxc) selinuxLabelFiles(contextIsNew bool) error {
 	if !d.state.OS.SELinuxEnabled {
@@ -2165,7 +2208,7 @@ func (d *lxc) selinuxLabelFiles(contextIsNew bool) error {
 		return fmt.Errorf("Invalid security.selinux.label_rootfs value: %q", rootfsMode)
 	}
 
-	fileCtx := selinux.InstanceFileContext(d.state.OS, ctx, instancetype.Container, d.expandedConfig)
+	fileCtx := d.selinuxFileContext()
 	if fileCtx == "" {
 		return fmt.Errorf("Failed to derive file context from %q", ctx)
 	}
@@ -2531,6 +2574,9 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 				}
 
 				mntOptions := strings.Join(mount.Opts, ",")
+				if mount.FSType == "tmpfs" {
+					mntOptions = d.selinuxMountOptions(mntOptions)
+				}
 
 				if !d.IsPrivileged() && mount.OwnerShift == deviceConfig.MountOwnerShiftDynamic {
 					switch d.IdmappedStorage(mount.DevPath, mount.FSType) {
@@ -2772,7 +2818,7 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			}
 
 			// Never pass the image's own source, type or options through to liblxc.
-			entry, err := lxcEncodeOCITmpfs(destination, mount.Options)
+			entry, err := lxcEncodeOCITmpfs(destination, mount.Options, d.selinuxFileContext())
 			if err != nil {
 				return "", nil, err
 			}
@@ -2823,7 +2869,7 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			}
 
 			if runEmpty {
-				err = lxcSetConfigItem(cc, "lxc.mount.entry", "none run tmpfs mode=755,optional")
+				err = lxcSetConfigItem(cc, "lxc.mount.entry", fmt.Sprintf("none run tmpfs %s", d.selinuxMountOptions("mode=755,optional")))
 				if err != nil {
 					return "", nil, err
 				}
