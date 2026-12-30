@@ -416,21 +416,19 @@ func instanceBackupsPost(d *Daemon, r *http.Request) response.Response {
 		// Create the backup.
 		err := backupCreate(backupCtx, s, args, inst, op, writer)
 		if err != nil {
-			// If we receive a pipe closed error, we first check for an explicit error returned by the
-			// reader.
-			if errors.Is(err, io.ErrClosedPipe) {
-				select {
-				case readerErr := <-uploadRes:
-					err = readerErr
-				default:
-				}
-			}
-
 			// In order to actually fail piped exports, we use a dirty trick where we close the reader.
 			// This doesn't provide a clean error message in the case of direct backups, but it is a
 			// convenient tradeoff ensuring that the client reports an error.
 			if reader != nil {
 				_ = reader.Close()
+			}
+
+			// A failed upload is what breaks the pipe, report its error instead.
+			if req.Target != nil {
+				uploadErr := <-uploadRes
+				if uploadErr != nil && !errors.Is(uploadErr, io.ErrClosedPipe) {
+					err = uploadErr
+				}
 			}
 
 			return err
