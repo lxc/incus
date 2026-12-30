@@ -79,6 +79,7 @@ type OS struct {
 	SELinuxEnabled           bool
 	SELinuxContextDaemon     string
 	SELinuxContainerType     string
+	SELinuxOCIContainerType  string
 	SELinuxContainerFileType string
 	SELinuxVMType            string
 	SELinuxVMFileType        string
