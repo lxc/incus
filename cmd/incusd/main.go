@@ -146,6 +146,10 @@ func main() {
 	forkbpfCmd := cmdForkbpf{global: &globalCmd}
 	app.AddCommand(forkbpfCmd.command())
 
+	// forkselinux sub-command
+	forkselinuxCmd := cmdForkselinux{global: &globalCmd}
+	app.AddCommand(forkselinuxCmd.command())
+
 	// forkcoresched sub-command
 	forkcoreschedCmd := cmdForkcoresched{global: &globalCmd}
 	app.AddCommand(forkcoreschedCmd.command())
