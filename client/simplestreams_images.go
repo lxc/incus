@@ -115,6 +115,10 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 			if err == nil {
 				return resp, nil
 			}
+
+			if errors.Is(err, context.Canceled) {
+				return nil, err
+			}
 		}
 	}
 
@@ -162,7 +166,7 @@ func (r *ProtocolSimpleStreams) GetImageFile(fingerprint string, req ImageFileRe
 			}
 
 			// Handle cancellation
-			if err.Error() == "net/http: request canceled" {
+			if errors.Is(err, context.Canceled) {
 				return -1, err
 			}
 		}
