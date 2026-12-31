@@ -14643,6 +14643,11 @@ func (d *qemu) statusCode() api.StatusCode {
 		}
 
 		if op.Action() == operationlock.ActionStop {
+			// The stop hook removes the PID file once QEMU is gone, its remaining cleanup runs on a stopped VM.
+			if !util.PathExists(d.pidFilePath()) {
+				return api.Stopped
+			}
+
 			if util.IsTrue(d.LocalConfig()["volatile.last_state.ready"]) {
 				return api.Ready
 			}
