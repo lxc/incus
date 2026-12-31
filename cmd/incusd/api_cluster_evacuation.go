@@ -775,10 +775,10 @@ func restoreClusterMember(d *Daemon, r *http.Request, skipInstances bool) respon
 func restoreProjectInstances(s *state.State, r *http.Request, op *operations.Operation, originName string, limit *instanceLimiter, instances []instance.Instance, localInstances []instance.Instance) error {
 	restore := func(inst instance.Instance) error {
 		if slices.Contains(localInstances, inst) {
-			return restoreStartInstance(inst, op)
+			return restoreStartInstance(inst, op, limit)
 		}
 
-		return restoreClusterMemberFunc(inst, op, originName, r, s)
+		return restoreClusterMemberFunc(inst, op, originName, r, s, limit)
 	}
 
 	// Only the instances getting started follow the boot order.
@@ -812,11 +812,13 @@ func restoreProjectInstances(s *state.State, r *http.Request, op *operations.Ope
 }
 
 // restoreStartInstance starts an instance left on the member being restored.
-func restoreStartInstance(inst instance.Instance, op *operations.Operation) error {
+func restoreStartInstance(inst instance.Instance, op *operations.Operation, limit *instanceLimiter) error {
 	_ = op.ExtendMetadata(map[string]any{"evacuation_progress": fmt.Sprintf("Starting %q in project %q", inst.Name(), inst.Project().Name)})
 
 	// If configured for stateful stop, try restoring its state.
-	err := inst.Start(inst.CanMigrate() == "stateful-stop")
+	stateful := inst.CanMigrate() == "stateful-stop"
+
+	err := restoreRetry(inst, limit, func() error { return inst.Start(stateful) })
 	if err != nil {
 		return fmt.Errorf("Failed to start instance %q: %w", inst.Name(), err)
 	}
@@ -824,7 +826,32 @@ func restoreStartInstance(inst instance.Instance, op *operations.Operation) erro
 	return nil
 }
 
-func restoreClusterMemberFunc(inst instance.Instance, op *operations.Operation, originName string, r *http.Request, s *state.State) error {
+// restoreRetry runs an instance action a few times, as storage may still be coming up after a reboot.
+// The limit is released between attempts.
+func restoreRetry(inst instance.Instance, limit *instanceLimiter, action func() error) error {
+	attempt := 0
+	for {
+		attempt++
+
+		err := action()
+		if err == nil {
+			return nil
+		}
+
+		// Don't retry errors that another attempt can't fix.
+		if attempt >= 3 || api.StatusErrorCheck(err, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound) {
+			return err
+		}
+
+		logger.Warn("Failed restoring instance, retrying", logger.Ctx{"project": inst.Project().Name, "instance": inst.Name(), "attempt": attempt, "err": err})
+
+		limit.release()
+		time.Sleep(5 * time.Second)
+		limit.acquire(inst.Project().Name)
+	}
+}
+
+func restoreClusterMemberFunc(inst instance.Instance, op *operations.Operation, originName string, r *http.Request, s *state.State, limit *instanceLimiter) error {
 	var err error
 	var source incus.InstanceServer
 	var sourceNode db.NodeInfo
@@ -959,7 +986,7 @@ func restoreClusterMemberFunc(inst instance.Instance, op *operations.Operation, 
 		ExpiryDate:   inst.ExpiryDate(),
 	}
 
-	err = inst.Update(args, false)
+	err = restoreRetry(inst, limit, func() error { return inst.Update(args, false) })
 	if err != nil {
 		return fmt.Errorf("Failed to update instance %q: %w", inst.Name(), err)
 	}
@@ -976,7 +1003,7 @@ func restoreClusterMemberFunc(inst instance.Instance, op *operations.Operation, 
 
 	_ = op.ExtendMetadata(map[string]any{"evacuation_progress": fmt.Sprintf("Starting %q in project %q", inst.Name(), inst.Project().Name)})
 
-	err = inst.Start(false)
+	err = restoreRetry(inst, limit, func() error { return inst.Start(false) })
 	if err != nil {
 		return fmt.Errorf("Failed to start instance %q: %w", inst.Name(), err)
 	}

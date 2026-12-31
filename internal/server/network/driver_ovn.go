@@ -1116,6 +1116,16 @@ func (n *ovn) Validate(config map[string]string, clientType request.ClientType) 
 		if err != nil {
 			return err
 		}
+	} else if !ovnHasAddress(config) && ovnHasAddress(n.config) {
+		// Our logical router only exists while we have an address.
+		children, err := n.childNetworks()
+		if err != nil {
+			return err
+		}
+
+		if len(children) > 0 {
+			return fmt.Errorf("Network needs an IP address as the parent of %d other network(s)", len(children))
+		}
 	}
 
 	// Validate DNS zone names.
@@ -3311,6 +3321,11 @@ func (n *ovn) validateUplinkNetwork(p *api.Project, uplinkNetworkName string) (s
 	return "", errors.New(`Option "network" is required`)
 }
 
+// ovnHasAddress returns whether the network config has an IPv4 or IPv6 address.
+func ovnHasAddress(config map[string]string) bool {
+	return !util.IsNoneOrEmpty(config["ipv4.address"]) || !util.IsNoneOrEmpty(config["ipv6.address"])
+}
+
 // validateParentNetwork checks that the supplied parent network can be shared by a child.
 func (n *ovn) validateParentNetwork(config map[string]string) error {
 	if config["parent"] == n.name {
@@ -3345,6 +3360,13 @@ func (n *ovn) validateParentNetwork(config map[string]string) error {
 
 	if parentConfig["parent"] != "" {
 		return fmt.Errorf("Parent network %q is itself a child network", config["parent"])
+	}
+
+	// A network without addresses has no logical router to share, existing children are left alone.
+	node, found := n.nodes[n.state.DB.Cluster.GetNodeID()]
+	isNew := config["parent"] != n.config["parent"] || (found && db.NetworkStateToAPIStatus(node.State) != api.NetworkStatusCreated)
+	if isNew && !ovnHasAddress(parentConfig) {
+		return fmt.Errorf("Parent network %q has no IP addresses", config["parent"])
 	}
 
 	// Without an uplink the parent's router has no external address to translate to.
@@ -5100,8 +5122,9 @@ func (n *ovn) Delete(clientType request.ClientType) error {
 			return err
 		}
 
+		// A parent without addresses has no logical router.
 		err = parentNet.logicalRouterPolicySetup(n.ovnnb)
-		if err != nil {
+		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 			return err
 		}
 	}
@@ -10054,7 +10077,7 @@ func (n *ovn) getHealthCheck(loadBalancer api.NetworkLoadBalancerPut) (*networkO
 }
 
 // Leases returns a list of leases for the OVN network. Those are directly extracted from the OVN database.
-func (n *ovn) Leases(projectName string, clientType request.ClientType) ([]api.NetworkLease, error) {
+func (n *ovn) Leases(projectName string, clientType request.ClientType, unknown bool) ([]api.NetworkLease, error) {
 	var err error
 	leases := []api.NetworkLease{}
 
@@ -10671,7 +10694,7 @@ func (n *ovn) peerRoutes() ([]net.IPNet, error) {
 
 		// Get list of active switch ports (avoids repeated querying of OVN NB).
 		activeNICPorts, err := n.ovnnb.GetLogicalSwitchActivePorts(context.TODO(), member.getIntSwitchName())
-		if err != nil {
+		if err != nil && !errors.Is(err, networkOVN.ErrNotFound) {
 			return nil, fmt.Errorf("Failed getting active NIC ports: %w", err)
 		}
 

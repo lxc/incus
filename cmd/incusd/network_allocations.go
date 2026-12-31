@@ -289,7 +289,7 @@ func networkAllocationsGet(d *Daemon, r *http.Request) response.Response {
 		}
 
 		for _, instanceProjectName := range entry.projects {
-			leases, err := n.Leases(instanceProjectName, clusterRequest.ClientTypeNormal)
+			leases, err := n.Leases(instanceProjectName, clusterRequest.ClientTypeNormal, false)
 			if err != nil && !errors.Is(err, network.ErrNotImplemented) {
 				return response.SmartError(fmt.Errorf("Failed getting leases for network %q in project %q: %w", networkName, projectName, err))
 			}

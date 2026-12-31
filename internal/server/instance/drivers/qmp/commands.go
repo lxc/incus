@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lxc/incus/v7/internal/linux"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/logger"
 	"github.com/lxc/incus/v7/shared/revert"
@@ -1267,12 +1268,10 @@ func (m *Monitor) NBDServerStart(listenPath string, maxConnections int) (net.Con
 		return nil, fmt.Errorf("Failed to remove stale socket %q: %w", listenPath, err)
 	}
 
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: listenPath, Net: "unix"})
+	listener, err := linux.ListenUnix(listenPath)
 	if err != nil {
 		return nil, fmt.Errorf("Failed creating unix listener: %w", err)
 	}
-
-	listener.SetUnlinkOnClose(false)
 
 	listenerFile, err := listener.File()
 	_ = listener.Close()
@@ -1293,7 +1292,7 @@ func (m *Monitor) NBDServerStart(listenPath string, maxConnections int) (net.Con
 	}
 
 	// Connect to the NBD server and return the connection.
-	conn, err := net.Dial("unix", listenPath)
+	conn, err := linux.DialUnix(listenPath)
 	if err != nil {
 		return nil, fmt.Errorf("Failed connecting to NBD server: %w", err)
 	}
