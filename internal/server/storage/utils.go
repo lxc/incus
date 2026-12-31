@@ -628,7 +628,7 @@ func ImageVirtualSize(sysOS *sys.OS, imgPath string) (int64, error) {
 	// Force the qcow2 format rather than trusting qemu-img's detection and cap its CPU time and
 	// address space, as the image may be malicious.
 	cmd := []string{"prlimit", "--cpu=2", "--as=1073741824", "qemu-img", "info", "-f", "qcow2", "--output=json", imgPath}
-	imgJSON, err := apparmor.QemuImg(sysOS, cmd, imgPath, "", nil)
+	imgJSON, err := apparmor.QemuImg(sysOS, cmd, imgPath, "", nil, nil)
 	if err != nil {
 		return -1, fmt.Errorf("Failed reading image info %q: %w", imgPath, err)
 	}
@@ -944,7 +944,7 @@ func ImageUnpack(imageFile string, vol drivers.Volume, destBlockFile string, sys
 
 		cmd = append(cmd, imgPath, dstPath)
 
-		_, err = apparmor.QemuImg(sysOS, cmd, imgPath, dstPath, tracker)
+		_, err = apparmor.QemuImg(sysOS, cmd, imgPath, dstPath, nil, tracker)
 		if err != nil {
 			return -1, fmt.Errorf("Failed converting image to raw at %q: %w", dstPath, err)
 		}

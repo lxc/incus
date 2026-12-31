@@ -65,7 +65,8 @@ func handleWriter(out io.Writer, hand func(int64, int64)) io.Writer {
 // The first element of the cmd slice is expected to be a priority limiting command (such as nice or prlimit) and
 // will be added as an allowed command to the AppArmor profile. The remaining elements of the cmd slice are
 // expected to be the qemu-img command and its arguments.
-func QemuImg(sysOS *sys.OS, cmd []string, imgPath string, dstPath string, tracker *ioprogress.ProgressTracker) (string, error) {
+// The backingPaths are the trusted backing files of the image, they get read access.
+func QemuImg(sysOS *sys.OS, cmd []string, imgPath string, dstPath string, backingPaths []string, tracker *ioprogress.ProgressTracker) (string, error) {
 	// It is assumed that command starts with a program which sets resource limits, like prlimit or nice
 	allowedCmds := []string{"qemu-img", cmd[0]}
 
@@ -97,7 +98,17 @@ func QemuImg(sysOS *sys.OS, cmd []string, imgPath string, dstPath string, tracke
 		}
 	}
 
-	profileName, err := qemuImgProfileLoad(sysOS, imgPath, dstPath, allowedCmdPaths)
+	backingFullPaths := make([]string, 0, len(backingPaths))
+	for _, backingPath := range backingPaths {
+		backingFullPath, err := filepath.EvalSymlinks(backingPath)
+		if err == nil {
+			backingPath = backingFullPath
+		}
+
+		backingFullPaths = append(backingFullPaths, backingPath)
+	}
+
+	profileName, err := qemuImgProfileLoad(sysOS, imgPath, dstPath, backingFullPaths, allowedCmdPaths)
 	if err != nil {
 		return "", fmt.Errorf("Failed to load qemu-img profile: %w", err)
 	}
@@ -131,7 +142,7 @@ func QemuImg(sysOS *sys.OS, cmd []string, imgPath string, dstPath string, tracke
 }
 
 // qemuImgProfileLoad ensures that the qemu-img's policy is loaded into the kernel.
-func qemuImgProfileLoad(sysOS *sys.OS, imgPath string, dstPath string, allowedCmdPaths []string) (string, error) {
+func qemuImgProfileLoad(sysOS *sys.OS, imgPath string, dstPath string, backingPaths []string, allowedCmdPaths []string) (string, error) {
 	name := fmt.Sprintf("<%s>_<%s>", strings.ReplaceAll(strings.Trim(imgPath, "/"), "/", "-"), strings.ReplaceAll(strings.Trim(dstPath, "/"), "/", "-"))
 	profileName := profileName("qemu-img", name)
 	profilePath := filepath.Join(aaPath, "profiles", profileName)
@@ -140,7 +151,7 @@ func qemuImgProfileLoad(sysOS *sys.OS, imgPath string, dstPath string, allowedCm
 		return "", err
 	}
 
-	updated, err := qemuImgProfile(profileName, imgPath, dstPath, allowedCmdPaths)
+	updated, err := qemuImgProfile(profileName, imgPath, dstPath, backingPaths, allowedCmdPaths)
 	if err != nil {
 		return "", err
 	}
@@ -161,13 +172,14 @@ func qemuImgProfileLoad(sysOS *sys.OS, imgPath string, dstPath string, allowedCm
 }
 
 // qemuImgProfile generates the AppArmor profile template from the given destination path.
-func qemuImgProfile(profileName string, imgPath string, dstPath string, allowedCmdPaths []string) (string, error) {
+func qemuImgProfile(profileName string, imgPath string, dstPath string, backingPaths []string, allowedCmdPaths []string) (string, error) {
 	// Render the profile.
 	sb := &strings.Builder{}
 	err := qemuImgProfileTpl.Execute(sb, map[string]any{
 		"name":            profileName,
 		"pathToImg":       imgPath,
 		"dstPath":         dstPath,
+		"backingPaths":    backingPaths,
 		"allowedCmdPaths": allowedCmdPaths,
 		"libraryPath":     libraryPaths(),
 	})
