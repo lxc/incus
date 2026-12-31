@@ -16985,6 +16985,11 @@ func (d *qemu) CreateBitmap(deviceNames []string, data api.StorageVolumeBitmapsP
 			return fmt.Errorf("Failed fetching disk chain: %w", err)
 		}
 
+		// Skip disks without a block node (filesystem volumes).
+		if len(blockDevs) == 0 {
+			continue
+		}
+
 		blockName := blockDevs[len(blockDevs)-1]
 
 		bitmaps, err := monitor.BlockNodeDirtyBitmaps(blockName)
@@ -17023,6 +17028,10 @@ func (d *qemu) DeleteBitmap(deviceName string, bitmapName string) error {
 		return fmt.Errorf("Failed fetching disk chain: %w", err)
 	}
 
+	if len(blockDevs) == 0 {
+		return api.StatusErrorf(http.StatusNotFound, "Bitmap not found")
+	}
+
 	blockName := blockDevs[len(blockDevs)-1]
 
 	err = monitor.RemoveDirtyBitmap(blockName, bitmapName)
@@ -17046,6 +17055,11 @@ func (d *qemu) GetBitmaps(deviceName string) ([]api.StorageVolumeBitmap, error) 
 	blockDevs, err := d.fetchBlockDeviceChain(monitor, nodeName)
 	if err != nil {
 		return nil, fmt.Errorf("Failed fetching disk chain: %w", err)
+	}
+
+	// Disks without a block node (filesystem volumes) have no bitmaps.
+	if len(blockDevs) == 0 {
+		return []api.StorageVolumeBitmap{}, nil
 	}
 
 	// Look the node up directly, the device may sit behind a filter during an NBD export.
