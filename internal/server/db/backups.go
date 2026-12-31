@@ -267,6 +267,26 @@ func (c *ClusterTx) RenameInstanceBackup(ctx context.Context, id int, newName st
 	return nil
 }
 
+// MoveInstanceBackups hands the backups of an instance over to another one.
+func (c *ClusterTx) MoveInstanceBackups(ctx context.Context, instanceID int, newInstanceID int) error {
+	_, err := c.tx.ExecContext(ctx, "UPDATE instances_backups SET instance_id = ? WHERE instance_id = ?", newInstanceID, instanceID)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// MoveVolumeBackup hands a volume backup over to another volume under the given name.
+func (c *ClusterTx) MoveVolumeBackup(ctx context.Context, id int, newVolumeID int64, newName string) error {
+	_, err := c.tx.ExecContext(ctx, "UPDATE storage_volumes_backups SET storage_volume_id = ?, name = ? WHERE id = ?", newVolumeID, newName, id)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 // GetExpiredInstanceBackups returns a list of expired instance backups.
 func (c *ClusterTx) GetExpiredInstanceBackups(ctx context.Context) ([]InstanceBackup, error) {
 	var result []InstanceBackup
