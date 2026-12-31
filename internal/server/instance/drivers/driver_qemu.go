@@ -8919,6 +8919,7 @@ func (d *qemu) IsPrivileged() bool {
 // snapshot creates a snapshot of the instance.
 func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 	var monitor *qmp.Monitor
+	var wasFrozen bool
 
 	// Hold off moves until the snapshot is complete, state included.
 	unlock, err := d.snapshotLock()
@@ -8952,6 +8953,9 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 			return err
 		}
 
+		// A frozen VM stays frozen.
+		wasFrozen = d.IsFrozen()
+
 		// Dump the state.
 		err = d.saveState(monitor)
 		if err != nil {
@@ -8962,6 +8966,10 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 	// Create the snapshot.
 	err = d.snapshotCommon(d, name, expiry, stateful)
 	if err != nil {
+		if stateful && !wasFrozen {
+			_ = monitor.Start()
+		}
+
 		return err
 	}
 
@@ -8971,6 +8979,10 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 		err = os.Remove(d.StatePath())
 		if err != nil {
 			return err
+		}
+
+		if wasFrozen {
+			return nil
 		}
 
 		err = monitor.Start()
