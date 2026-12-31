@@ -549,6 +549,7 @@ func storagePoolVolumeSnapshotsTypeGet(d *Daemon, r *http.Request) response.Resp
 			tmp.Config = vol.Config
 			tmp.Description = vol.Description
 			tmp.Name = vol.Name
+			tmp.ContentType = vol.ContentType
 			tmp.CreatedAt = vol.CreatedAt
 
 			expiryDate := volume.ExpiryDate
