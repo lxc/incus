@@ -3,6 +3,7 @@ package drivers
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -477,7 +478,83 @@ func (d *common) VolatileSet(changes map[string]string) error {
 		d.localConfig[key] = value
 	}
 
+	// Keep the local copy of a started instance current.
+	if !d.isSnapshot && !d.volatileSetPersistDisable && util.PathExists(d.volatileLocalPath()) {
+		err := d.volatileLocalSave()
+		if err != nil {
+			d.logger.Warn("Failed saving local volatile config", logger.Ctx{"err": err})
+		}
+	}
+
 	return nil
+}
+
+// volatileLocalPath returns the path of the volatile config as this server last set it.
+func (d *common) volatileLocalPath() string {
+	return filepath.Join(d.RunPath(), "volatile.json")
+}
+
+// volatileLocalSave records the volatile config of a starting instance on this server.
+func (d *common) volatileLocalSave() error {
+	volatile := map[string]string{}
+	for k, v := range d.localConfig {
+		if strings.HasPrefix(k, internalInstance.ConfigVolatilePrefix) {
+			volatile[k] = v
+		}
+	}
+
+	data, err := json.Marshal(volatile)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(d.volatileLocalPath(), data, 0o600)
+}
+
+// volatileLocalStop prepares the cleanup of a stopped instance and returns whether its record moved to another server.
+func (d *common) volatileLocalStop() bool {
+	if !d.state.ServerClustered || d.Location() == d.state.ServerName {
+		return false
+	}
+
+	d.logger.Warn("Stopped instance now belongs to another server, only cleaning up locally", logger.Ctx{"location": d.Location()})
+	d.volatileSetPersistDisable = true
+
+	// The record holds the device state of the other server, clean up ours.
+	volatile := map[string]string{}
+
+	data, err := os.ReadFile(d.volatileLocalPath())
+	if err == nil {
+		err = json.Unmarshal(data, &volatile)
+	}
+
+	if err != nil {
+		d.logger.Warn("Failed loading local volatile config", logger.Ctx{"err": err})
+		return true
+	}
+
+	_ = d.VolatileSet(d.volatileRestoreChanges(volatile))
+
+	return true
+}
+
+// volatileRestoreChanges returns the changes that put the volatile config back to what it was.
+func (d *common) volatileRestoreChanges(volatile map[string]string) map[string]string {
+	changes := map[string]string{}
+	for k := range d.localConfig {
+		_, ok := volatile[k]
+		if strings.HasPrefix(k, internalInstance.ConfigVolatilePrefix) && !ok {
+			changes[k] = ""
+		}
+	}
+
+	for k, v := range volatile {
+		if d.localConfig[k] != v {
+			changes[k] = v
+		}
+	}
+
+	return changes
 }
 
 //

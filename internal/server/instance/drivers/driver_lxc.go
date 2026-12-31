@@ -2354,6 +2354,11 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 		return "", nil, err
 	}
 
+	err = d.volatileLocalSave()
+	if err != nil {
+		return "", nil, err
+	}
+
 	// Only root in the container needs to traverse those (through its group so it can't alter them).
 	rootGID := int64(0)
 	if nextIdmap != nil {
@@ -3894,6 +3899,7 @@ func (d *lxc) onStopNS(args map[string]string) error {
 	d.stopDHCPClient()
 
 	// Clean up devices.
+	d.volatileLocalStop()
 	d.cleanupDevices(false, netns)
 
 	return nil
@@ -3918,6 +3924,9 @@ func (d *lxc) onStop(args map[string]string) error {
 
 	// Make sure we can't call go-lxc functions by mistake
 	d.fromHook = true
+
+	// A container that kept running here after its record moved to another server is only cleaned up.
+	foreign := d.volatileLocalStop()
 
 	// Record power state, keeping it on server shutdown so the instance gets started back.
 	volatile := map[string]string{"volatile.last_state.ready": "false"}
@@ -3953,21 +3962,24 @@ func (d *lxc) onStop(args map[string]string) error {
 
 		// Clean up devices.
 		d.cleanupDevices(false, "")
+		_ = os.Remove(d.volatileLocalPath())
 
 		// Stop the DHCP client if it's somehow still around.
 		d.stopDHCPClient()
 
 		// Remove directory ownership (to avoid issue if uidmap is reused)
-		err := os.Chown(d.Path(), 0, 0)
-		if err != nil {
-			op.Done(fmt.Errorf("Failed clearing ownership: %w", err))
-			return
-		}
+		if !foreign {
+			err := os.Chown(d.Path(), 0, 0)
+			if err != nil {
+				op.Done(fmt.Errorf("Failed clearing ownership: %w", err))
+				return
+			}
 
-		err = os.Chmod(d.Path(), 0o100)
-		if err != nil {
-			op.Done(fmt.Errorf("Failed clearing permissions: %w", err))
-			return
+			err = os.Chmod(d.Path(), 0o100)
+			if err != nil {
+				op.Done(fmt.Errorf("Failed clearing permissions: %w", err))
+				return
+			}
 		}
 
 		// Stop the storage for this container
@@ -4016,6 +4028,10 @@ func (d *lxc) onStop(args map[string]string) error {
 			}
 
 			_ = unix.Unmount(filepath.Join(d.DevicesPath(), "lxcfs"), unix.MNT_DETACH)
+		}
+
+		if foreign {
+			return
 		}
 
 		// Determine if instance should be auto-restarted.
