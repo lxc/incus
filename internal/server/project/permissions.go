@@ -119,23 +119,37 @@ func AllowInstanceCreation(tx *db.ClusterTx, projectName string, req api.Instanc
 		}
 	}
 
-	err = checkInstanceCountLimit(info, instanceType)
-	if err != nil {
-		return err
-	}
-
-	err = checkTotalInstanceCountLimit(info)
-	if err != nil {
-		return err
-	}
-
-	// Add the instance being created.
-	info.Instances = append(info.Instances, api.Instance{
+	newInstance := api.Instance{
 		Name:        req.Name,
 		Project:     projectName,
 		InstancePut: req.InstancePut,
 		Type:        string(req.Type),
-	})
+	}
+
+	// A refresh replaces an existing instance rather than adding one.
+	refreshIdx := -1
+	if req.Source.Refresh {
+		refreshIdx = slices.IndexFunc(info.Instances, func(inst api.Instance) bool {
+			return inst.Name == req.Name
+		})
+	}
+
+	if refreshIdx >= 0 {
+		info.Instances[refreshIdx] = newInstance
+	} else {
+		err = checkInstanceCountLimit(info, instanceType)
+		if err != nil {
+			return err
+		}
+
+		err = checkTotalInstanceCountLimit(info)
+		if err != nil {
+			return err
+		}
+
+		// Add the instance being created.
+		info.Instances = append(info.Instances, newInstance)
+	}
 
 	// Special case restriction checks on volatile.* keys.
 	strip := false // nolint:staticcheck
