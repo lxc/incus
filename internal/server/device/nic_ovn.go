@@ -1383,6 +1383,11 @@ func (d *nicOVN) postStart() error {
 
 // Update applies configuration changes to a started device.
 func (d *nicOVN) Update(oldDevices deviceConfig.Devices, isRunning bool) error {
+	err := nicCheckOCIStaticNetwork(d.inst, d.config)
+	if err != nil {
+		return err
+	}
+
 	oldConfig := oldDevices[d.name]
 
 	// Populate device config with volatile fields if needed.
@@ -1494,7 +1499,7 @@ func (d *nicOVN) Update(oldDevices deviceConfig.Devices, isRunning bool) error {
 	}
 
 	// If an external address changed, update the BGP advertisements.
-	err := bgpRemovePrefix(&d.deviceCommon, oldConfig)
+	err = bgpRemovePrefix(&d.deviceCommon, oldConfig)
 	if err != nil {
 		return err
 	}

@@ -438,18 +438,22 @@ func (d *nicBridged) validateConfig(instConf instance.ConfigReader, partialValid
 
 		netConfig := n.Config()
 
-		if !util.IsNoneOrEmpty(d.config["ipv4.address"]) && !strings.Contains(d.config["ipv4.address"], "/") {
+		if !util.IsNoneOrEmpty(d.config["ipv4.address"]) {
 			dhcpv4Subnet := n.DHCPv4Subnet()
+
+			// A CIDR address is static OCI configuration and doesn't rely on DHCP.
+			isStatic := strings.Contains(d.config["ipv4.address"], "/")
+			deviceIP := net.ParseIP(nicAddressIP(d.config["ipv4.address"]))
 
 			// Check that DHCPv4 is enabled on parent network (needed to use static assigned IPs) when
 			// IP filtering isn't enabled (if it is we allow the use of static IPs for this purpose).
-			if dhcpv4Subnet == nil && util.IsFalseOrEmpty(d.config["security.ipv4_filtering"]) {
+			if !isStatic && dhcpv4Subnet == nil && util.IsFalseOrEmpty(d.config["security.ipv4_filtering"]) {
 				return fmt.Errorf(`Cannot specify "ipv4.address" when DHCP is disabled (unless using security.ipv4_filtering) on network %q`, n.Name())
 			}
 
 			// Check the static IP supplied is valid for the linked network. It should be part of the
 			// network's subnet, but not necessarily part of the dynamic allocation ranges.
-			if dhcpv4Subnet != nil && !dhcpalloc.DHCPValidIP(dhcpv4Subnet, nil, net.ParseIP(d.config["ipv4.address"])) {
+			if dhcpv4Subnet != nil && !dhcpalloc.DHCPValidIP(dhcpv4Subnet, nil, deviceIP) {
 				return fmt.Errorf("Device IP address %q not within network %q subnet", d.config["ipv4.address"], n.Name())
 			}
 
@@ -464,23 +468,27 @@ func (d *nicBridged) validateConfig(instConf instance.ConfigReader, partialValid
 			}
 
 			// IP should not be the same as the parent managed network address.
-			if ipAddr.Equal(net.ParseIP(d.config["ipv4.address"])) {
+			if ipAddr.Equal(deviceIP) {
 				return fmt.Errorf("IP address %q is assigned to parent managed network device %q", d.config["ipv4.address"], d.config["parent"])
 			}
 		}
 
-		if !util.IsNoneOrEmpty(d.config["ipv6.address"]) && !strings.Contains(d.config["ipv6.address"], "/") {
+		if !util.IsNoneOrEmpty(d.config["ipv6.address"]) {
 			dhcpv6Subnet := n.DHCPv6Subnet()
+
+			// A CIDR address is static OCI configuration and doesn't rely on DHCP.
+			isStatic := strings.Contains(d.config["ipv6.address"], "/")
+			deviceIP := net.ParseIP(nicAddressIP(d.config["ipv6.address"]))
 
 			// Check that DHCPv6 is enabled on parent network (needed to use static assigned IPs) when
 			// IP filtering isn't enabled (if it is we allow the use of static IPs for this purpose).
-			if (dhcpv6Subnet == nil || util.IsFalseOrEmpty(netConfig["ipv6.dhcp.stateful"])) && util.IsFalseOrEmpty(d.config["security.ipv6_filtering"]) {
+			if !isStatic && (dhcpv6Subnet == nil || util.IsFalseOrEmpty(netConfig["ipv6.dhcp.stateful"])) && util.IsFalseOrEmpty(d.config["security.ipv6_filtering"]) {
 				return fmt.Errorf(`Cannot specify "ipv6.address" when DHCP or "ipv6.dhcp.stateful" are disabled (unless using security.ipv6_filtering) on network %q`, n.Name())
 			}
 
 			// Check the static IP supplied is valid for the linked network. It should be part of the
 			// network's subnet, but not necessarily part of the dynamic allocation ranges.
-			if dhcpv6Subnet != nil && !dhcpalloc.DHCPValidIP(dhcpv6Subnet, nil, net.ParseIP(d.config["ipv6.address"])) {
+			if dhcpv6Subnet != nil && !dhcpalloc.DHCPValidIP(dhcpv6Subnet, nil, deviceIP) {
 				return fmt.Errorf("Device IP address %q not within network %q subnet", d.config["ipv6.address"], n.Name())
 			}
 
@@ -495,7 +503,7 @@ func (d *nicBridged) validateConfig(instConf instance.ConfigReader, partialValid
 			}
 
 			// IP should not be the same as the parent managed network address.
-			if ipAddr.Equal(net.ParseIP(d.config["ipv6.address"])) {
+			if ipAddr.Equal(deviceIP) {
 				return fmt.Errorf("IP address %q is assigned to parent managed network device %q", d.config["ipv6.address"], d.config["parent"])
 			}
 		}
@@ -1248,6 +1256,11 @@ func (d *nicBridged) postStart() error {
 
 // Update applies configuration changes to a started device.
 func (d *nicBridged) Update(oldDevices deviceConfig.Devices, isRunning bool) error {
+	err := nicCheckOCIStaticNetwork(d.inst, d.config)
+	if err != nil {
+		return err
+	}
+
 	oldConfig := oldDevices[d.name]
 	v := d.volatileGet()
 
@@ -1318,7 +1331,7 @@ func (d *nicBridged) Update(oldDevices deviceConfig.Devices, isRunning bool) err
 	}
 
 	// Rebuild dnsmasq entry if needed and reload.
-	err := d.rebuildDnsmasqEntry()
+	err = d.rebuildDnsmasqEntry()
 	if err != nil {
 		return err
 	}
