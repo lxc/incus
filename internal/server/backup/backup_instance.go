@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -86,6 +87,11 @@ func (b *InstanceBackup) Rename(newName string) error {
 		}
 	}
 
+	// Don't overwrite another backup.
+	if util.PathExists(newBackupPath) {
+		return api.StatusErrorf(http.StatusConflict, "Backup %q already exists", newName)
+	}
+
 	// Rename the backup directory.
 	err := os.Rename(oldBackupPath, newBackupPath)
 	if err != nil {
@@ -106,6 +112,8 @@ func (b *InstanceBackup) Rename(newName string) error {
 		return tx.RenameInstanceBackup(ctx, b.id, newName)
 	})
 	if err != nil {
+		_ = os.Rename(newBackupPath, oldBackupPath)
+
 		return err
 	}
 
