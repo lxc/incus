@@ -1072,7 +1072,7 @@ func (d *linstor) createResourceDefinitionFromSnapshot(snapVol Volume, vol Volum
 		return fmt.Errorf("Could not create resource definition from snapshot: %w", err)
 	}
 
-	rev.Add(func() { _ = linstor.Client.ResourceDefinitions.Delete(context.TODO(), resourceDefinitionName) })
+	rev.Add(func() { d.revertResourceDefinition(resourceDefinitionName) })
 
 	err = d.setResourceDefinitionExactSize(resourceDefinitionName)
 	if err != nil {
@@ -1126,6 +1126,14 @@ func (d *linstor) deleteResourceDefinition(resourceDefinitionName string) error 
 	}
 
 	return err
+}
+
+// revertResourceDefinition deletes the resource definition of a failed operation.
+func (d *linstor) revertResourceDefinition(resourceDefinitionName string) {
+	err := d.deleteResourceDefinition(resourceDefinitionName)
+	if err != nil && !errors.Is(err, linstorClient.NotFoundError) {
+		d.logger.Warn("Failed deleting resource definition of failed operation", logger.Ctx{"resourceDefinition": resourceDefinitionName, "err": err})
+	}
 }
 
 // deleteResourceDefinitionFromSnapshot deletes the resource definition created from a snapshot.
@@ -1279,7 +1287,7 @@ func (d *linstor) copyVolume(vol Volume, srcVol Volume) error {
 	}
 
 	// The controller may have created the target even when the request fails, so clean up on any error from here.
-	rev.Add(func() { _ = linstor.Client.ResourceDefinitions.Delete(context.TODO(), targetResourceDefinitionName) })
+	rev.Add(func() { d.revertResourceDefinition(targetResourceDefinitionName) })
 
 	_, err = linstor.Client.ResourceDefinitions.Clone(context.TODO(), srcResourceDefinition.Name, cloneRequest)
 	if err != nil {
