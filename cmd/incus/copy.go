@@ -226,15 +226,21 @@ func (c *cmdCopy) copyOrMove(cmd *cobra.Command, src *u.Parsed, dst *u.Parsed, k
 
 		// Allow setting device overrides
 		for k, m := range deviceMap {
-			if entry.Devices[k] == nil {
-				entry.Devices[k] = m
-				continue
-			}
-
 			if m["type"] == "none" {
 				// When overriding with "none" type, clear the entire device.
 				entry.Devices[k] = map[string]string{"type": "none"}
 				continue
+			}
+
+			if entry.Devices[k] == nil {
+				// Start from the device inherited from the profiles, unless those are replaced.
+				inherited, ok := entry.ExpandedDevices[k]
+				if !ok || c.flagProfile != nil || c.flagNoProfiles {
+					entry.Devices[k] = m
+					continue
+				}
+
+				entry.Devices[k] = maps.Clone(inherited)
 			}
 
 			maps.Copy(entry.Devices[k], m)
@@ -309,15 +315,21 @@ func (c *cmdCopy) copyOrMove(cmd *cobra.Command, src *u.Parsed, dst *u.Parsed, k
 
 		// Allow setting device overrides
 		for k, m := range deviceMap {
-			if entry.Devices[k] == nil {
-				entry.Devices[k] = m
-				continue
-			}
-
 			if m["type"] == "none" {
 				// When overriding with "none" type, clear the entire device.
 				entry.Devices[k] = map[string]string{"type": "none"}
 				continue
+			}
+
+			if entry.Devices[k] == nil {
+				// Start from the device inherited from the profiles, unless those are replaced.
+				inherited, ok := entry.ExpandedDevices[k]
+				if !ok || c.flagProfile != nil || c.flagNoProfiles {
+					entry.Devices[k] = m
+					continue
+				}
+
+				entry.Devices[k] = maps.Clone(inherited)
 			}
 
 			maps.Copy(entry.Devices[k], m)
