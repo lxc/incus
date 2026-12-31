@@ -1106,7 +1106,11 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 	if req.Stateful {
 		sourceName, _, _ := api.GetParentAndSnapshotName(source.Name())
 		if sourceName != req.Name {
-			return response.BadRequest(fmt.Errorf("Instance name cannot be changed during stateful copy (%q to %q)", sourceName, req.Name))
+			// A move goes through a temporary name.
+			tmpName, err := instance.MoveTemporaryName(source)
+			if err != nil || tmpName != req.Name {
+				return response.BadRequest(fmt.Errorf("Instance name cannot be changed during stateful copy (%q to %q)", sourceName, req.Name))
+			}
 		}
 	}
 
