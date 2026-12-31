@@ -4637,9 +4637,20 @@ func (d *lxc) Restore(sourceContainer instance.Instance, stateful bool, diskOnly
 				return err
 			}
 
-			// On function return, set the flag back on.
+			// On function return, set the flag back on, keeping the restored configuration.
 			defer func() {
-				args.Ephemeral = ephemeral
+				args := db.InstanceArgs{
+					Architecture: d.Architecture(),
+					Config:       d.LocalConfig(),
+					Description:  d.Description(),
+					Devices:      d.LocalDevices(),
+					Ephemeral:    ephemeral,
+					Profiles:     d.Profiles(),
+					Project:      d.Project().Name,
+					Type:         d.Type(),
+					Snapshot:     d.IsSnapshot(),
+				}
+
 				_ = d.Update(args, false)
 			}()
 		}
