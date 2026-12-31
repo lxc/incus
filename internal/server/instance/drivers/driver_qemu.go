@@ -1315,6 +1315,16 @@ func (d *qemu) runStopHook(target string, reason string) error {
 		monitor.Disconnect()
 	}
 
+	// A guest that kept running here after its record moved to another server is only cleaned up.
+	if d.volatileLocalStop() {
+		err = d.cleanupDiscarded()
+		if err != nil {
+			op.Done(err)
+		}
+
+		return err
+	}
+
 	// Record power state, keeping it on server shutdown so the instance gets started back.
 	volatile := map[string]string{"volatile.last_state.ready": "false"}
 	if d.state.HostShutdownCtx.Err() == nil {
@@ -1344,6 +1354,7 @@ func (d *qemu) runStopHook(target string, reason string) error {
 	_ = os.Remove(d.pidFilePath())
 	_ = os.Remove(d.monitorPath())
 	_ = os.Remove(d.spicePath())
+	_ = os.Remove(d.volatileLocalPath())
 
 	// Stop the storage for the instance.
 	err = d.unmount()
@@ -2693,6 +2704,11 @@ func (d *qemu) start(stateful bool, op *operationlock.InstanceOperation) (err er
 	}
 
 	err = os.MkdirAll(d.RunPath(), 0o700)
+	if err != nil {
+		return err
+	}
+
+	err = d.volatileLocalSave()
 	if err != nil {
 		return err
 	}
@@ -4294,22 +4310,7 @@ func (d *qemu) recoverIncomingMigration(volatile map[string]string) error {
 	}
 
 	// The local state was never used by a running guest.
-	mirror.Discard(d.RunPath())
-	_ = d.removeNvramRunCopies()
-
-	d.numaReservationClear()
-	d.cleanupDevices()
-
-	for _, path := range []string{d.pidFilePath(), d.monitorPath(), d.spicePath(), d.migrationIncomingPath()} {
-		_ = os.Remove(path)
-	}
-
-	err = d.unmount()
-	if err != nil && !errors.Is(err, storageDrivers.ErrInUse) {
-		return fmt.Errorf("Failed unmounting instance: %w", err)
-	}
-
-	err = apparmor.InstanceUnload(d.state.OS, d)
+	err = d.cleanupDiscarded()
 	if err != nil {
 		return err
 	}
@@ -4326,23 +4327,24 @@ func (d *qemu) recoverIncomingMigration(volatile map[string]string) error {
 	return nil
 }
 
-// volatileRestoreChanges returns the changes that put the volatile config back to what it was.
-func (d *qemu) volatileRestoreChanges(volatile map[string]string) map[string]string {
-	changes := map[string]string{}
-	for k := range d.localConfig {
-		_, ok := volatile[k]
-		if strings.HasPrefix(k, internalInstance.ConfigVolatilePrefix) && !ok {
-			changes[k] = ""
-		}
+// cleanupDiscarded cleans up after a stopped guest whose local state must not reach the instance volume.
+func (d *qemu) cleanupDiscarded() error {
+	mirror.Discard(d.RunPath())
+	_ = d.removeNvramRunCopies()
+
+	d.numaReservationClear()
+	d.cleanupDevices()
+
+	for _, path := range []string{d.pidFilePath(), d.monitorPath(), d.spicePath(), d.migrationIncomingPath(), d.volatileLocalPath()} {
+		_ = os.Remove(path)
 	}
 
-	for k, v := range volatile {
-		if d.localConfig[k] != v {
-			changes[k] = v
-		}
+	err := d.unmount()
+	if err != nil && !errors.Is(err, storageDrivers.ErrInUse) {
+		return fmt.Errorf("Failed unmounting instance: %w", err)
 	}
 
-	return changes
+	return apparmor.InstanceUnload(d.state.OS, d)
 }
 
 // recoverEphemeralSnapshots merges the temporary disk snapshots that an earlier daemon left on a running VM.
