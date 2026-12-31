@@ -3995,10 +3995,6 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 				return nil, fmt.Errorf("Failed loading custom volume: %w", err)
 			}
 
-			if len(volSnapshots) > 0 {
-				return nil, fmt.Errorf("Cannot attach volume with snapshots as dependent")
-			}
-
 			var snapshots []cluster.Instance
 			err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 				snapshots, err = tx.GetInstanceSnapshotsWithName(ctx, d.inst.Project().Name, d.inst.Name())
@@ -4006,6 +4002,30 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 			})
 			if err != nil {
 				return nil, err
+			}
+
+			// A volume which was detached from the instance still has the matching snapshots.
+			if len(volSnapshots) > 0 {
+				volSnapNames := make([]string, 0, len(volSnapshots))
+				for _, volSnap := range volSnapshots {
+					_, snapName, _ := api.GetParentAndSnapshotName(volSnap.Name)
+					volSnapNames = append(volSnapNames, snapName)
+				}
+
+				instSnapNames := make([]string, 0, len(snapshots))
+				for _, snap := range snapshots {
+					_, snapName, _ := api.GetParentAndSnapshotName(snap.Name)
+					instSnapNames = append(instSnapNames, snapName)
+				}
+
+				slices.Sort(volSnapNames)
+				slices.Sort(instSnapNames)
+
+				if !slices.Equal(volSnapNames, instSnapNames) {
+					return nil, errors.New("Cannot attach volume as dependent, its snapshots don't match those of the instance")
+				}
+
+				snapshots = nil
 			}
 
 			for _, snap := range snapshots {
