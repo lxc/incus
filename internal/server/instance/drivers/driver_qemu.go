@@ -11665,6 +11665,52 @@ func (d *qemu) resumeGuest(monitor *qmp.Monitor) error {
 	return nil
 }
 
+// migrationBitmapMapping maps the dirty bitmaps of the active layer of each disk to the node name of a freshly started target.
+// Left to itself, QEMU also picks the read-only bitmaps of the snapshot layers and fails the migration.
+func (d *qemu) migrationBitmapMapping(monitor *qmp.Monitor) ([]map[string]any, error) {
+	blockdevNames, err := monitor.QueryNamedBlockNodes()
+	if err != nil {
+		return nil, fmt.Errorf("Failed fetching block nodes names: %w", err)
+	}
+
+	mapping := []map[string]any{}
+	for _, dev := range d.expandedDevices.Sorted() {
+		if dev.Config["type"] != "disk" {
+			continue
+		}
+
+		nodeName := d.blockNodeName(linux.PathNameEncode(dev.Name))
+		blockDevs := filterAndSortQcow2Blockdevs(blockdevNames, nodeName)
+		if len(blockDevs) == 0 {
+			continue
+		}
+
+		activeNode := blockDevs[len(blockDevs)-1]
+
+		bitmaps, err := monitor.BlockNodeDirtyBitmaps(activeNode)
+		if err != nil {
+			return nil, err
+		}
+
+		entries := []map[string]string{}
+		for _, bitmap := range bitmaps {
+			if bitmap.Inconsistent {
+				continue
+			}
+
+			entries = append(entries, map[string]string{"name": bitmap.Name, "alias": bitmap.Name})
+		}
+
+		if len(entries) == 0 {
+			continue
+		}
+
+		mapping = append(mapping, map[string]any{"node-name": activeNode, "alias": nodeName, "bitmaps": entries})
+	}
+
+	return mapping, nil
+}
+
 // unlockPersistentBitmaps makes the persistent bitmaps of a qcow2 node writable again.
 // QEMU turns them read-only once the node gets an overlay, which fails a later commit into it.
 func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string) error {
@@ -12393,6 +12439,13 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 			return fmt.Errorf("Failed setting migration capabilities: %w", err)
 		}
 
+		if dirtyBitmaps {
+			parameters["block-bitmap-mapping"], err = d.migrationBitmapMapping(monitor)
+			if err != nil {
+				return err
+			}
+		}
+
 		err = monitor.MigrateSetParameters(parameters)
 		if err != nil {
 			return fmt.Errorf("Failed setting migration parameters: %w", err)
@@ -12475,6 +12528,13 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 		err = monitor.MigrateSetCapabilities(capabilities)
 		if err != nil {
 			return fmt.Errorf("Failed setting migration capabilities: %w", err)
+		}
+
+		if dirtyBitmaps {
+			parameters["block-bitmap-mapping"], err = d.migrationBitmapMapping(monitor)
+			if err != nil {
+				return err
+			}
 		}
 
 		err = monitor.MigrateSetParameters(parameters)
