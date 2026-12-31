@@ -16056,7 +16056,12 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 	reverter.Add(cleanup)
 
 	// Take a snapshot of the root disk and redirect writes to the snapshot disk.
-	err = monitor.BlockDevSnapshot(currentRootNode, nextOverlayName)
+	actions, err := d.qcow2SnapshotActions(monitor, currentRootNode, nextOverlayName)
+	if err != nil {
+		return err
+	}
+
+	err = monitor.RunTransaction(actions)
 	if err != nil {
 		return fmt.Errorf("Failed taking storage snapshot: %w", err)
 	}
@@ -16085,6 +16090,46 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 	return nil
 }
 
+// qcow2SnapshotActions returns the actions putting an overlay on top of a disk.
+// The dirty bitmaps are carried over to the overlay as that's where writes are tracked from then on.
+func (d *qemu) qcow2SnapshotActions(monitor *qmp.Monitor, node string, overlay string) ([]qmp.TransactionAction, error) {
+	actions := []qmp.TransactionAction{{
+		Type: "blockdev-snapshot",
+		Data: map[string]any{"node": node, "overlay": overlay},
+	}}
+
+	bitmaps, err := monitor.BlockNodeDirtyBitmaps(node)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, bitmap := range bitmaps {
+		if bitmap.Busy || bitmap.Inconsistent {
+			continue
+		}
+
+		actions = append(actions, qmp.TransactionAction{
+			Type: "block-dirty-bitmap-add",
+			Data: map[string]any{
+				"node":        overlay,
+				"name":        bitmap.Name,
+				"granularity": bitmap.Granularity,
+				"persistent":  bitmap.Persistent,
+				"disabled":    !bitmap.Recording,
+			},
+		}, qmp.TransactionAction{
+			Type: "block-dirty-bitmap-merge",
+			Data: map[string]any{
+				"node":    overlay,
+				"target":  bitmap.Name,
+				"bitmaps": []map[string]string{{"node": node, "name": bitmap.Name}},
+			},
+		})
+	}
+
+	return actions, nil
+}
+
 // PrepareQcow2Snapshot attaches the qcow2 image at devPath, which must already record its backing file,
 // for SwitchQcow2Snapshots to put on top of the disk.
 func (d *qemu) PrepareQcow2Snapshot(devPath string, devName string) (instance.Qcow2SnapshotSwitch, revert.Hook, error) {
@@ -16111,10 +16156,12 @@ func (d *qemu) SwitchQcow2Snapshots(switches []instance.Qcow2SnapshotSwitch) err
 
 	actions := make([]qmp.TransactionAction, 0, len(switches))
 	for _, sw := range switches {
-		actions = append(actions, qmp.TransactionAction{
-			Type: "blockdev-snapshot",
-			Data: map[string]any{"node": sw.Node, "overlay": sw.Overlay},
-		})
+		swActions, err := d.qcow2SnapshotActions(monitor, sw.Node, sw.Overlay)
+		if err != nil {
+			return err
+		}
+
+		actions = append(actions, swActions...)
 	}
 
 	err = monitor.RunTransaction(actions)
