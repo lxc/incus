@@ -267,15 +267,12 @@ func metricsGet(d *Daemon, r *http.Request) response.Response {
 		metricsCacheProjectsExpiry = time.Now().Add(metricsCacheDuration)
 	}
 
-	var projectsToFetch []dbCluster.InstanceFilter
+	projectsToFetch := map[string]bool{}
 	for _, p := range projectNames {
 		cache, ok := metricsCache[p]
 		if !ok || cache.expiry.Before(time.Now()) {
 			// If missing or expired, record it.
-			projectsToFetch = append(projectsToFetch, dbCluster.InstanceFilter{
-				Project: &p,
-				Node:    &s.ServerName,
-			})
+			projectsToFetch[p] = true
 
 			continue
 		}
@@ -291,9 +288,21 @@ func metricsGet(d *Daemon, r *http.Request) response.Response {
 		return getFilteredMetrics(s, r, compress, metricSet)
 	}
 
+	// Filter on the member only when fetching multiple projects, as one filter per project exceeds SQLite's expression depth limit.
+	instFilter := dbCluster.InstanceFilter{Node: &s.ServerName}
+	if len(projectsToFetch) == 1 {
+		for p := range projectsToFetch {
+			instFilter.Project = &p
+		}
+	}
+
 	var instances []instance.Instance
 	err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
 		return tx.InstanceList(ctx, func(dbInst db.InstanceArgs, p api.Project) error {
+			if !projectsToFetch[dbInst.Project] {
+				return nil
+			}
+
 			inst, err := instance.Load(s, dbInst, p)
 			if err != nil {
 				return fmt.Errorf("Failed loading instance %q in project %q: %w", dbInst.Name, dbInst.Project, err)
@@ -302,7 +311,7 @@ func metricsGet(d *Daemon, r *http.Request) response.Response {
 			instances = append(instances, inst)
 
 			return nil
-		}, projectsToFetch...)
+		}, instFilter)
 	})
 	if err != nil {
 		return response.SmartError(err)
@@ -385,12 +394,12 @@ func metricsGet(d *Daemon, r *http.Request) response.Response {
 		metricSet.Merge(entries)
 	}
 
-	for _, project := range projectsToFetch {
-		if slices.Contains(updatedProjects, *project.Project) {
+	for project := range projectsToFetch {
+		if slices.Contains(updatedProjects, project) {
 			continue
 		}
 
-		metricsCache[*project.Project] = metricsCacheEntry{
+		metricsCache[project] = metricsCacheEntry{
 			expiry: time.Now().Add(metricsCacheDuration),
 		}
 	}
