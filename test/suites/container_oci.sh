@@ -64,6 +64,25 @@ test_container_oci() {
     incus list caddy2 --format csv -c n | grep -xF caddy2
     incus delete -f caddy2
 
+    # Static addresses are checked against the network.
+    incus network create incs$$ ipv4.address=192.0.2.1/24 ipv6.address=2001:db8::1/64
+    incus init docker:caddy caddy4 --network=incs$$
+    ! incus config device set caddy4 eth0 ipv4.address=192.0.2.1/24 || false
+    ! incus config device set caddy4 eth0 ipv4.address=198.51.100.5/24 || false
+    ! incus config device set caddy4 eth0 ipv6.address=2001:db8::1/64 || false
+    ! incus config device set caddy4 eth0 ipv6.address=2001:db8:1::5/64 || false
+    incus config device set caddy4 eth0 ipv4.address=192.0.2.10/24
+    incus start caddy4
+    incus exec caddy4 -- ip -4 addr show dev eth0 | grep -F 192.0.2.10/24
+    incus delete -f caddy4
+
+    # Static addresses can't be set on a running system container.
+    ensure_import_testimage
+    incus launch testimage c1 --network=incs$$
+    ! incus config device set c1 eth0 ipv4.address=192.0.2.11/24 || false
+    incus delete -f c1
+    incus network delete incs$$
+
     incus network delete inct$$
     incus remote remove docker
 }
