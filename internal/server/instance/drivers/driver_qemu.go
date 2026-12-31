@@ -10862,7 +10862,7 @@ func (d *qemu) Export(metaWriter io.Writer, rootfsWriter io.Writer, properties m
 
 	cmd = append(cmd, mountInfo.DiskPath, fPath)
 
-	_, err = apparmor.QemuImg(d.state.OS, cmd, mountInfo.DiskPath, fPath, nil, tracker)
+	_, err = apparmor.QemuImg(d.state.OS, cmd, mountInfo.DiskPath, fPath, mountInfo.BackingPath, tracker)
 	if err != nil {
 		return nil, fmt.Errorf("Failed converting instance to qcow2: %w", err)
 	}
