@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/idna"
 
 	internalInstance "github.com/lxc/incus/v7/internal/instance"
+	"github.com/lxc/incus/v7/internal/server/auth"
 	"github.com/lxc/incus/v7/internal/server/config"
 	"github.com/lxc/incus/v7/internal/server/db"
 	scriptletLoad "github.com/lxc/incus/v7/internal/server/scriptlet/load"
@@ -364,6 +365,11 @@ func (c *Config) OpenFGA() (apiURL string, apiToken string, storeID string, tlsI
 	return c.m.GetString("authorization.openfga.api.url"), c.m.GetString("authorization.openfga.api.token"), c.m.GetString("authorization.openfga.store.id"), c.m.GetString("authorization.openfga.tls.identifier")
 }
 
+// Cedar returns all Cedar authorization settings.
+func (c *Config) Cedar() (policy string, entities string, tlsIdentifier string) {
+	return c.m.GetString("authorization.cedar.policy"), c.m.GetString("authorization.cedar.entities"), c.m.GetString("authorization.cedar.tls.identifier")
+}
+
 // NetworkHWAddrPattern returns the MAC address pattern used in the cluster.
 func (c *Config) NetworkHWAddrPattern() string {
 	return c.m.GetString("network.hwaddr_pattern")
@@ -594,6 +600,32 @@ var ConfigSchema = config.Schema{
 	//  shortdesc: Port and interface for HTTP server (used by HTTP-01)
 	"acme.http.port": {Default: ":80", Validator: validate.Optional(validate.IsListenAddress(true, true, false))},
 
+	// gendoc:generate(entity=server, group=authorization, key=authorization.cedar.entities)
+	// Optional static Cedar entities JSON document merged with Incus resource entities.
+	// ---
+	//  type: string
+	//  scope: global
+	//  shortdesc: Static Cedar entities JSON document
+	"authorization.cedar.entities": {Validator: validate.Optional(auth.ValidateCedarEntities)},
+
+	// gendoc:generate(entity=server, group=authorization, key=authorization.cedar.policy)
+	// Cedar policy document evaluated by the `cedar` authorization driver.
+	// ---
+	//  type: string
+	//  scope: global
+	//  shortdesc: Cedar authorization policy document
+	"authorization.cedar.policy": {Validator: validate.Optional(auth.ValidateCedarPolicy)},
+
+	// gendoc:generate(entity=server, group=authorization, key=authorization.cedar.tls.identifier)
+	// When a TLS client is authorized by Cedar, this selects the certificate
+	// attribute used as the Cedar principal ID: `fingerprint` or `name`.
+	// ---
+	//  type: string
+	//  scope: global
+	//  defaultdesc: `name`
+	//  shortdesc: Certificate attribute used as the Cedar principal ID for TLS clients
+	"authorization.cedar.tls.identifier": {Default: "name", Validator: validate.Optional(validate.IsOneOf("fingerprint", "name"))},
+
 	// gendoc:generate(entity=server, group=authorization, key=authorization.client.default)
 	// Routes clients that do not match a more specific class to an authorization driver.
 	// Possible values are `allow`, `deny`, `openfga` and `scriptlet`.
@@ -601,43 +633,43 @@ var ConfigSchema = config.Schema{
 	// type: string
 	// scope: global
 	// shortdesc: Authorization driver for clients without a more specific class route
-	"authorization.client.default": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet"))},
+	"authorization.client.default": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet", "cedar"))},
 
 	// gendoc:generate(entity=server, group=authorization, key=authorization.client.oidc)
 	// Routes OIDC-authenticated clients to an authorization driver.
-	// Possible values are `allow`, `deny`, `openfga` and `scriptlet`.
+	// Possible values are `allow`, `deny`, `openfga`, `scriptlet` and `cedar`.
 	// ---
 	// type: string
 	// scope: global
 	// shortdesc: Authorization driver for OIDC-authenticated clients
-	"authorization.client.oidc": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet"))},
+	"authorization.client.oidc": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet", "cedar"))},
 
 	// gendoc:generate(entity=server, group=authorization, key=authorization.client.tls)
 	// Routes clients using an unrestricted client certificate to an authorization driver.
-	// Possible values are `allow`, `deny`, `openfga` and `scriptlet`.
+	// Possible values are `allow`, `deny`, `openfga`, `scriptlet` and `cedar`.
 	// ---
 	// type: string
 	// scope: global
 	// shortdesc: Authorization driver for unrestricted TLS clients
-	"authorization.client.tls": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet"))},
+	"authorization.client.tls": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet", "cedar"))},
 
 	// gendoc:generate(entity=server, group=authorization, key=authorization.client.tls-restricted)
 	// Routes clients using a restricted (project-scoped) client certificate to an authorization driver.
-	// Possible values are `allow`, `deny`, `tls`, `openfga` and `scriptlet`.
+	// Possible values are `allow`, `deny`, `tls`, `openfga`, `scriptlet` and `cedar`.
 	// ---
 	// type: string
 	// scope: global
 	// shortdesc: Authorization driver for restricted TLS clients
-	"authorization.client.tls-restricted": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "tls", "openfga", "scriptlet"))},
+	"authorization.client.tls-restricted": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "tls", "openfga", "scriptlet", "cedar"))},
 
 	// gendoc:generate(entity=server, group=authorization, key=authorization.client.unix)
 	// Routes local clients connecting over the `unix` socket to an authorization driver.
-	// Possible values are `allow`, `deny`, `openfga` and `scriptlet`.
+	// Possible values are `allow`, `deny`, `openfga`, `scriptlet` and `cedar`.
 	// ---
 	// type: string
 	// scope: global
 	// shortdesc: Authorization driver for local (`unix` socket) clients
-	"authorization.client.unix": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet"))},
+	"authorization.client.unix": {Validator: validate.Optional(validate.IsOneOf("allow", "deny", "openfga", "scriptlet", "cedar"))},
 
 	// gendoc:generate(entity=server, group=authorization, key=authorization.openfga.api.token)
 	//

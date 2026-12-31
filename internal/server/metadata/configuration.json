@@ -6600,6 +6600,31 @@
 			"authorization": {
 				"keys": [
 					{
+						"authorization.cedar.entities": {
+							"longdesc": "Optional static Cedar entities JSON document merged with Incus resource entities.",
+							"scope": "global",
+							"shortdesc": "Static Cedar entities JSON document",
+							"type": "string"
+						}
+					},
+					{
+						"authorization.cedar.policy": {
+							"longdesc": "Cedar policy document evaluated by the `cedar` authorization driver.",
+							"scope": "global",
+							"shortdesc": "Cedar authorization policy document",
+							"type": "string"
+						}
+					},
+					{
+						"authorization.cedar.tls.identifier": {
+							"defaultdesc": "`name`",
+							"longdesc": "When a TLS client is authorized by Cedar, this selects the certificate\nattribute used as the Cedar principal ID: `fingerprint` or `name`.",
+							"scope": "global",
+							"shortdesc": "Certificate attribute used as the Cedar principal ID for TLS clients",
+							"type": "string"
+						}
+					},
+					{
 						"authorization.client.default": {
 							"longdesc": "Routes clients that do not match a more specific class to an authorization driver.\nPossible values are `allow`, `deny`, `openfga` and `scriptlet`.",
 							"scope": "global",
@@ -6609,7 +6634,7 @@
 					},
 					{
 						"authorization.client.oidc": {
-							"longdesc": "Routes OIDC-authenticated clients to an authorization driver.\nPossible values are `allow`, `deny`, `openfga` and `scriptlet`.",
+							"longdesc": "Routes OIDC-authenticated clients to an authorization driver.\nPossible values are `allow`, `deny`, `openfga`, `scriptlet` and `cedar`.",
 							"scope": "global",
 							"shortdesc": "Authorization driver for OIDC-authenticated clients",
 							"type": "string"
@@ -6617,7 +6642,7 @@
 					},
 					{
 						"authorization.client.tls": {
-							"longdesc": "Routes clients using an unrestricted client certificate to an authorization driver.\nPossible values are `allow`, `deny`, `openfga` and `scriptlet`.",
+							"longdesc": "Routes clients using an unrestricted client certificate to an authorization driver.\nPossible values are `allow`, `deny`, `openfga`, `scriptlet` and `cedar`.",
 							"scope": "global",
 							"shortdesc": "Authorization driver for unrestricted TLS clients",
 							"type": "string"
@@ -6625,7 +6650,7 @@
 					},
 					{
 						"authorization.client.tls-restricted": {
-							"longdesc": "Routes clients using a restricted (project-scoped) client certificate to an authorization driver.\nPossible values are `allow`, `deny`, `tls`, `openfga` and `scriptlet`.",
+							"longdesc": "Routes clients using a restricted (project-scoped) client certificate to an authorization driver.\nPossible values are `allow`, `deny`, `tls`, `openfga`, `scriptlet` and `cedar`.",
 							"scope": "global",
 							"shortdesc": "Authorization driver for restricted TLS clients",
 							"type": "string"
@@ -6633,7 +6658,7 @@
 					},
 					{
 						"authorization.client.unix": {
-							"longdesc": "Routes local clients connecting over the `unix` socket to an authorization driver.\nPossible values are `allow`, `deny`, `openfga` and `scriptlet`.",
+							"longdesc": "Routes local clients connecting over the `unix` socket to an authorization driver.\nPossible values are `allow`, `deny`, `openfga`, `scriptlet` and `cedar`.",
 							"scope": "global",
 							"shortdesc": "Authorization driver for local (`unix` socket) clients",
 							"type": "string"

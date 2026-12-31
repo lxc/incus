@@ -21,6 +21,9 @@ const (
 	// DriverScriptlet provides scriptlet-based authorization. It is compatible with any authentication method.
 	DriverScriptlet string = "scriptlet"
 
+	// DriverCedar provides Cedar policy-based authorization. It is compatible with any authentication method.
+	DriverCedar string = "cedar"
+
 	// DriverAllow is a terminal driver that unconditionally allows every request.
 	DriverAllow string = "allow"
 
@@ -56,6 +59,7 @@ var authorizers = map[string]func() authorizer{
 	DriverTLS:       func() authorizer { return &TLS{} },
 	DriverOpenFGA:   func() authorizer { return &FGA{} },
 	DriverScriptlet: func() authorizer { return &Scriptlet{} },
+	DriverCedar:     func() authorizer { return &Cedar{} },
 	DriverAllow:     func() authorizer { return &allowDenyAuthorizer{allowed: true} },
 	DriverDeny:      func() authorizer { return &allowDenyAuthorizer{allowed: false} },
 }

@@ -1748,7 +1748,7 @@ func (d *Daemon) init() error {
 	}
 
 	// Setup authorization, loading every optional driver.
-	err = d.setupAuthorization(auth.DriverOpenFGA, auth.DriverScriptlet)
+	err = d.setupAuthorization(auth.DriverOpenFGA, auth.DriverScriptlet, auth.DriverCedar)
 	if err != nil {
 		return fmt.Errorf("Failed to configure authorization: %w", err)
 	}
@@ -2319,7 +2319,7 @@ func (d *Daemon) setupAuthorization(reload ...string) error {
 	optional := map[string]auth.Authorizer{}
 
 	// Carry over the optional drivers we are not reloading from the running router.
-	for _, name := range []string{auth.DriverOpenFGA, auth.DriverScriptlet} {
+	for _, name := range []string{auth.DriverOpenFGA, auth.DriverScriptlet, auth.DriverCedar} {
 		if slices.Contains(reload, name) {
 			continue
 		}
@@ -2363,7 +2363,33 @@ func (d *Daemon) setupAuthorization(reload ...string) error {
 		}
 	}
 
+	if slices.Contains(reload, auth.DriverCedar) {
+		cedarPolicy, cedarEntities, cedarTLSIdentifier := d.globalConfig.Cedar()
+
+		if cedarPolicy != "" {
+			cedarDriver, err := d.setupCedar(cedarPolicy, cedarEntities, cedarTLSIdentifier)
+			if err != nil {
+				return err
+			}
+
+			optional[auth.DriverCedar] = cedarDriver
+		}
+	}
+
 	return d.authorizer.Configure(d.globalConfig.AuthorizationClientRoutes(), optional, d.globalConfig.TrustCACertificates())
+}
+
+// setupCedar loads the Cedar authorization driver.
+func (d *Daemon) setupCedar(policy string, entities string, tlsIdentifier string) (auth.Authorizer, error) {
+	config := map[string]any{
+		"authorization.cedar.policy":         policy,
+		"authorization.cedar.entities":       entities,
+		"authorization.cedar.tls.identifier": tlsIdentifier,
+	}
+
+	return auth.LoadAuthorizer(d.shutdownCtx, auth.DriverCedar, logger.Log, d.clientCerts, auth.WithConfig(config), auth.WithResourcesFunc(func() (*auth.Resources, error) {
+		return d.authorizationResources(false)
+	}))
 }
 
 // setupAuthorizationScriptlet loads scriptlet driver.
@@ -2389,8 +2415,14 @@ func (d *Daemon) setupOpenFGA(apiURL string, apiToken string, storeID string, tl
 		"authorization.openfga.tls.identifier": tlsIdentifier,
 	}
 
-	// Build the list of resources to update the model.
-	refreshResources := func() (*auth.Resources, error) {
+	return auth.LoadAuthorizer(d.shutdownCtx, auth.DriverOpenFGA, logger.Log, d.clientCerts, auth.WithConfig(config), auth.WithResourcesFunc(func() (*auth.Resources, error) {
+		return d.authorizationResources(true)
+	}))
+}
+
+// authorizationResources returns the current API resources for authorization drivers.
+func (d *Daemon) authorizationResources(leaderOnly bool) (*auth.Resources, error) {
+	if leaderOnly {
 		isLeader := false
 
 		leaderAddress, err := d.gateway.LeaderAddress()
@@ -2408,10 +2440,11 @@ func (d *Daemon) setupOpenFGA(apiURL string, apiToken string, storeID string, tl
 		if !isLeader {
 			return nil, nil
 		}
+	}
 
-		var resources auth.Resources
+	var resources auth.Resources
 
-		err = d.db.Cluster.Transaction(d.shutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
+	err := d.db.Cluster.Transaction(d.shutdownCtx, func(ctx context.Context, tx *db.ClusterTx) error {
 			err := query.Scan(ctx, tx.Tx(), "SELECT certificates.fingerprint FROM certificates", func(scan func(dest ...any) error) error {
 				var fingerprint string
 				err := scan(&fingerprint)
@@ -2671,9 +2704,6 @@ func (d *Daemon) setupOpenFGA(apiURL string, apiToken string, storeID string, tl
 		}
 
 		return &resources, nil
-	}
-
-	return auth.LoadAuthorizer(d.shutdownCtx, auth.DriverOpenFGA, logger.Log, d.clientCerts, auth.WithConfig(config), auth.WithResourcesFunc(refreshResources))
 }
 
 // Syslog listener.
