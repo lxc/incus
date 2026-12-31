@@ -14450,8 +14450,8 @@ func (d *qemu) DeviceEventHandler(runConf *deviceConfig.RunConfig) error {
 				nodeName = blockDevs[len(blockDevs)-1]
 			}
 
-			// Update the size.
-			err = m.UpdateBlockSize(nodeName, mount.Size)
+			// Update the size, QEMU needs it aligned the way the storage drivers do.
+			err = m.UpdateBlockSize(nodeName, storageDrivers.RoundAbove(storageDrivers.MinBlockBoundary, mount.Size))
 			if err != nil {
 				return fmt.Errorf("Failed updating disk size %q: %w", mount.DevName, err)
 			}
