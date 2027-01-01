@@ -1044,16 +1044,25 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 			}
 
 			// Copying the volumes of a running instance here would mount them on two members at once.
-			if !source.IsSnapshot() {
-				running, err := instanceRunningOnMember(r, s, source)
+			// This also goes for its snapshots as they may share volumes with it.
+			parent := source
+			if source.IsSnapshot() {
+				parentName, _, _ := api.GetParentAndSnapshotName(source.Name())
+
+				parent, err = instance.LoadByProjectAndName(s, sourceProject, parentName)
 				if err != nil {
 					return response.SmartError(err)
 				}
+			}
 
-				if running {
-					// Redirect to migration
-					return clusterCopyContainerInternal(ctx, s, r, source, projectName, profiles, req)
-				}
+			running, err := instanceRunningOnMember(r, s, parent)
+			if err != nil {
+				return response.SmartError(err)
+			}
+
+			if running {
+				// Redirect to migration
+				return clusterCopyContainerInternal(ctx, s, r, source, projectName, profiles, req)
 			}
 		}
 	}
