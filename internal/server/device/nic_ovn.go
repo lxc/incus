@@ -1567,19 +1567,19 @@ func (d *nicOVN) Stop() (*deviceConfig.RunConfig, error) {
 		d.logger.Error("Failed to connect to OVS", logger.Ctx{"err": err})
 	}
 
-	var ovsExternalOVNPort string
-	if d.config["nested"] == "" && vswitch != nil {
-		ovsExternalOVNPort, err = vswitch.GetInterfaceAssociatedOVNSwitchPort(context.TODO(), d.config["host_name"])
-		if err != nil {
-			d.logger.Warn("Could not find OVN Switch port associated to OVS interface", logger.Ctx{"interface": d.config["host_name"]})
-		}
-	}
-
 	integrationBridgeNICName := d.config["host_name"]
 	if d.config["acceleration"] == pcidev.AccelerationSRIOV || d.config["acceleration"] == pcidev.AccelerationVDPA {
 		integrationBridgeNICName, err = d.findRepresentorPort(v)
 		if err != nil {
 			d.logger.Error("Failed finding representor port to detach from OVS integration bridge", logger.Ctx{"err": err})
+		}
+	}
+
+	var ovsExternalOVNPort string
+	if integrationBridgeNICName != "" && d.config["nested"] == "" && vswitch != nil {
+		ovsExternalOVNPort, err = vswitch.GetInterfaceAssociatedOVNSwitchPort(context.TODO(), integrationBridgeNICName)
+		if err != nil {
+			d.logger.Warn("Could not find OVN Switch port associated to OVS interface", logger.Ctx{"interface": integrationBridgeNICName})
 		}
 	}
 
