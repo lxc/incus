@@ -1864,9 +1864,13 @@ func (d *lvm) MountVolumeSnapshot(snapVol Volume, op *operations.Operation) erro
 		}
 	} else if snapVol.contentType == ContentTypeBlock {
 		// Activate volume if needed.
-		_, err = d.activateVolume(snapVol)
+		activated, err := d.activateVolume(snapVol)
 		if err != nil {
 			return err
+		}
+
+		if activated {
+			reverter.Add(func() { _, _ = d.deactivateVolume(snapVol) })
 		}
 
 		// For VMs, mount the filesystem volume.
