@@ -354,7 +354,7 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 	}
 
 	// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-	pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, parent, vfDev, vfID, saveData, driver)
+	pciIOMMUGroup, err := networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, parent, vfDev, vfID, saveData, driver, false)
 	if err != nil {
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
@@ -365,7 +365,7 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 	if err != nil {
 		// This can’t yet be put in a reverter since we want the volatile key cleanup to be done after
 		// restoring the VF.
-		_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+		_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, false)
 		network.SRIOVVirtualFunctionMutex.Unlock()
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (d *nicSRIOV) Start() (*deviceConfig.RunConfig, error) {
 	network.SRIOVVirtualFunctionMutex.Unlock()
 
 	reverter.Add(func() {
-		_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+		_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, false)
 		blank := make(map[string]string)
 		for k := range saveData {
 			blank[k] = ""
@@ -466,6 +466,7 @@ func (d *nicSRIOV) postStop() error {
 			"host_name":                       "",
 			"last_state.hwaddr":               "",
 			"last_state.mtu":                  "",
+			"last_state.kind":                 "",
 			"last_state.created":              "",
 			"last_state.vf.parent":            "",
 			"last_state.vf.id":                "",
@@ -487,7 +488,7 @@ func (d *nicSRIOV) postStop() error {
 	v := d.volatileGet()
 
 	network.SRIOVVirtualFunctionMutex.Lock()
-	err := networkSRIOVRestoreVF(d.deviceCommon, true, v)
+	err := networkSRIOVRestoreVF(d.deviceCommon, true, v, false)
 	network.SRIOVVirtualFunctionMutex.Unlock()
 	if v["failover.host_name"] != "" {
 		err = errors.Join(err, d.cleanupFailover(v["failover.host_name"]))

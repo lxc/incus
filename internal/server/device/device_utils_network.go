@@ -1436,7 +1436,7 @@ func networkSRIOVParentVFInfo(vfParent string, vfID int) (ip.VirtFuncInfo, error
 // The useSpoofCheck argument controls whether to use the spoof check feature for the VF on the parent device.
 // If this is false then "security.mac_filtering" must not be enabled.
 // Returns IOMMU group number for VMs.
-func networkSRIOVSetupVF(d deviceCommon, vfPCIDev pcidev.Device, vfParent string, vfDevice string, vfID int, volatile map[string]string, driver string) (uint64, error) {
+func networkSRIOVSetupVF(d deviceCommon, vfPCIDev pcidev.Device, vfParent string, vfDevice string, vfID int, volatile map[string]string, driver string, isOVN bool) (uint64, error) {
 	// Retrieve VF settings from parent device.
 	vfInfo, err := networkSRIOVParentVFInfo(vfParent, vfID)
 	if err != nil {
@@ -1505,19 +1505,24 @@ func networkSRIOVSetupVF(d deviceCommon, vfPCIDev pcidev.Device, vfParent string
 		}
 
 		volatile["last_state.representor.up"] = strconv.FormatBool(representor.Attrs().Flags&net.FlagUp != 0)
-		masterIndex := representor.Attrs().MasterIndex
-		if masterIndex == 0 {
-			return 0, fmt.Errorf("Representor %q must be attached to a Linux bridge", representorPort)
-		}
 
-		master, err := netlink.LinkByIndex(masterIndex)
-		if err != nil {
-			return 0, err
-		}
+		var bridge *netlink.Bridge
+		if !isOVN {
+			masterIndex := representor.Attrs().MasterIndex
+			if masterIndex == 0 {
+				return 0, fmt.Errorf("Representor %q must be attached to a Linux bridge", representorPort)
+			}
 
-		bridge, ok := master.(*netlink.Bridge)
-		if !ok {
-			return 0, fmt.Errorf("Representor %q must be attached to a Linux bridge", representorPort)
+			master, err := netlink.LinkByIndex(masterIndex)
+			if err != nil {
+				return 0, err
+			}
+
+			var ok bool
+			bridge, ok = master.(*netlink.Bridge)
+			if !ok {
+				return 0, fmt.Errorf("Representor %q must be attached to a Linux bridge", representorPort)
+			}
 		}
 
 		representorMTU := representor.Attrs().MTU
@@ -1536,35 +1541,37 @@ func networkSRIOVSetupVF(d deviceCommon, vfPCIDev pcidev.Device, vfParent string
 			reverter.Add(func() { _ = netlink.LinkSetMTU(representor, representorMTU) })
 		}
 
-		// VLAN 0 means no VLAN on a VF, so it gets the same treatment as an unset value.
-		vlan := d.config["vlan"]
-		if vlan == "" || vlan == "0" {
-			// No matter whether the bridge has VLAN filtering enabled or not, setting the representor’s
-			// VLAN to 1 will put it in a reproducible state.
-			vlan = "1"
-		} else if bridge.VlanFiltering == nil || !*bridge.VlanFiltering {
-			return 0, fmt.Errorf("Bridge %q must have VLAN filtering enabled to set a VLAN", bridge.Attrs().Name)
-		}
+		if !isOVN {
+			// VLAN 0 means no VLAN on a VF, so it gets the same treatment as an unset value.
+			vlan := d.config["vlan"]
+			if vlan == "" || vlan == "0" {
+				// No matter whether the bridge has VLAN filtering enabled or not, setting the representor’s
+				// VLAN to 1 will put it in a reproducible state.
+				vlan = "1"
+			} else if bridge.VlanFiltering == nil || !*bridge.VlanFiltering {
+				return 0, fmt.Errorf("Bridge %q must have VLAN filtering enabled to set a VLAN", bridge.Attrs().Name)
+			}
 
-		vid, err := networkParseVLAN(vlan)
-		if err != nil {
-			return 0, err
-		}
+			vid, err := networkParseVLAN(vlan)
+			if err != nil {
+				return 0, err
+			}
 
-		pvid, untagged, tagged, err := networkSRIOVSaveRepresentorVLANs(representor)
-		if err != nil {
-			return 0, err
-		}
+			pvid, untagged, tagged, err := networkSRIOVSaveRepresentorVLANs(representor)
+			if err != nil {
+				return 0, err
+			}
 
-		volatile["last_state.representor.pvid"] = pvid
-		volatile["last_state.representor.untagged"] = untagged
-		volatile["last_state.representor.tagged"] = tagged
-		reverter.Add(func() { _ = networkSRIOVRestoreRepresentorVLANs(representor, pvid, untagged, tagged) })
+			volatile["last_state.representor.pvid"] = pvid
+			volatile["last_state.representor.untagged"] = untagged
+			volatile["last_state.representor.tagged"] = tagged
+			reverter.Add(func() { _ = networkSRIOVRestoreRepresentorVLANs(representor, pvid, untagged, tagged) })
 
-		// Incus currently only supports a single tagged VLAN.
-		err = networkSRIOVSetRepresentorVLAN(representor, vid)
-		if err != nil {
-			return 0, err
+			// Incus currently only supports a single tagged VLAN.
+			err = networkSRIOVSetRepresentorVLAN(representor, vid)
+			if err != nil {
+				return 0, err
+			}
 		}
 	} else {
 		// Setting VLAN 0 clears whatever VLAN is configured on the VF.
@@ -1775,7 +1782,7 @@ func networkSRIOVSetupVF(d deviceCommon, vfPCIDev pcidev.Device, vfParent string
 // from an instance. Use volatile data that was stored when the device was first added with networkSRIOVSetupVF().
 // If switchdev is in use, this additionally restores the VF representor.
 // The useSpoofCheck argument controls whether to use the spoof check feature for the VF on the parent device.
-func networkSRIOVRestoreVF(d deviceCommon, useSpoofCheck bool, volatile map[string]string) error {
+func networkSRIOVRestoreVF(d deviceCommon, useSpoofCheck bool, volatile map[string]string, isOVN bool) error {
 	// Retrieve parent interface from config or volatile.
 	parent := d.config["parent"]
 	if parent == "" {
@@ -1837,10 +1844,12 @@ func networkSRIOVRestoreVF(d deviceCommon, useSpoofCheck bool, volatile map[stri
 			return fmt.Errorf("Failed resetting MTU on representor %q: %w", representorPort, err)
 		}
 
-		// Reset VLANs.
-		err = networkSRIOVRestoreRepresentorVLANs(representor, volatile["last_state.representor.pvid"], volatile["last_state.representor.untagged"], volatile["last_state.representor.tagged"])
-		if err != nil {
-			return fmt.Errorf("Failed restoring VLANs on representor %q: %w", representorPort, err)
+		if !isOVN {
+			// Reset VLANs.
+			err = networkSRIOVRestoreRepresentorVLANs(representor, volatile["last_state.representor.pvid"], volatile["last_state.representor.untagged"], volatile["last_state.representor.tagged"])
+			if err != nil {
+				return fmt.Errorf("Failed restoring VLANs on representor %q: %w", representorPort, err)
+			}
 		}
 	} else {
 		// Reset VF VLAN if specified

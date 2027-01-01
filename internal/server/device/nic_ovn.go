@@ -1058,7 +1058,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, driver)
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, driver, true)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, fmt.Errorf("Failed setting up VF: %w", err)
@@ -1069,7 +1069,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			if err != nil {
 				// This can’t yet be put in a reverter since we want the volatile key cleanup to be done
 				// after restoring the VF.
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, true)
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
 			}
@@ -1077,7 +1077,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			network.SRIOVVirtualFunctionMutex.Unlock()
 
 			reverter.Add(func() {
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, true)
 				blank := make(map[string]string)
 				for k := range saveData {
 					blank[k] = ""
@@ -1141,7 +1141,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			}
 
 			// Claim the SR-IOV virtual function (VF) on the parent (PF) and get the PCI information.
-			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, pcidev.DriverKeep)
+			pciIOMMUGroup, err = networkSRIOVSetupVF(d.deviceCommon, vfPCIDev, vfParent, vfDev, vfID, saveData, pcidev.DriverKeep, true)
 			if err != nil {
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
@@ -1152,7 +1152,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			if err != nil {
 				// This can’t yet be put in a reverter since we want the volatile key cleanup to be done
 				// after restoring the VF.
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, true)
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
 			}
@@ -1161,7 +1161,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 			err = d.volatileSet(saveData)
 			if err != nil {
 				_ = ip.DeleteVDPADevice(vDPADevice.Name)
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, true)
 				network.SRIOVVirtualFunctionMutex.Unlock()
 				return nil, err
 			}
@@ -1170,7 +1170,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 
 			reverter.Add(func() {
 				_ = ip.DeleteVDPADevice(vDPADevice.Name)
-				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData)
+				_ = networkSRIOVRestoreVF(d.deviceCommon, false, saveData, true)
 				blank := make(map[string]string)
 				for k := range saveData {
 					blank[k] = ""
@@ -1567,19 +1567,19 @@ func (d *nicOVN) Stop() (*deviceConfig.RunConfig, error) {
 		d.logger.Error("Failed to connect to OVS", logger.Ctx{"err": err})
 	}
 
-	var ovsExternalOVNPort string
-	if d.config["nested"] == "" && vswitch != nil {
-		ovsExternalOVNPort, err = vswitch.GetInterfaceAssociatedOVNSwitchPort(context.TODO(), d.config["host_name"])
-		if err != nil {
-			d.logger.Warn("Could not find OVN Switch port associated to OVS interface", logger.Ctx{"interface": d.config["host_name"]})
-		}
-	}
-
 	integrationBridgeNICName := d.config["host_name"]
 	if d.config["acceleration"] == pcidev.AccelerationSRIOV || d.config["acceleration"] == pcidev.AccelerationVDPA {
 		integrationBridgeNICName, err = d.findRepresentorPort(v)
 		if err != nil {
 			d.logger.Error("Failed finding representor port to detach from OVS integration bridge", logger.Ctx{"err": err})
+		}
+	}
+
+	var ovsExternalOVNPort string
+	if integrationBridgeNICName != "" && d.config["nested"] == "" && vswitch != nil {
+		ovsExternalOVNPort, err = vswitch.GetInterfaceAssociatedOVNSwitchPort(context.TODO(), integrationBridgeNICName)
+		if err != nil {
+			d.logger.Warn("Could not find OVN Switch port associated to OVS interface", logger.Ctx{"interface": integrationBridgeNICName})
 		}
 	}
 
@@ -1631,6 +1631,7 @@ func (d *nicOVN) postStop() error {
 			"host_name":                       "",
 			"last_state.hwaddr":               "",
 			"last_state.mtu":                  "",
+			"last_state.kind":                 "",
 			"last_state.created":              "",
 			"last_state.vdpa.name":            "",
 			"last_state.vf.parent":            "",
@@ -1638,6 +1639,7 @@ func (d *nicOVN) postStop() error {
 			"last_state.vf.hwaddr":            "",
 			"last_state.vf.vlan":              "",
 			"last_state.vf.spoofcheck":        "",
+			"last_state.vf.trusted":           "",
 			"last_state.pci.driver":           "",
 			"last_state.representor":          "",
 			"last_state.representor.mtu":      "",
@@ -1656,7 +1658,7 @@ func (d *nicOVN) postStop() error {
 	if d.config["acceleration"] == pcidev.AccelerationSRIOV {
 		// Restoring host-side interface.
 		network.SRIOVVirtualFunctionMutex.Lock()
-		err := networkSRIOVRestoreVF(d.deviceCommon, false, v)
+		err := networkSRIOVRestoreVF(d.deviceCommon, false, v, true)
 		if err != nil {
 			network.SRIOVVirtualFunctionMutex.Unlock()
 			return err
@@ -1688,7 +1690,7 @@ func (d *nicOVN) postStop() error {
 		}
 
 		// Restoring host-side interface.
-		err = networkSRIOVRestoreVF(d.deviceCommon, false, v)
+		err = networkSRIOVRestoreVF(d.deviceCommon, false, v, true)
 		if err != nil {
 			network.SRIOVVirtualFunctionMutex.Unlock()
 			return err
