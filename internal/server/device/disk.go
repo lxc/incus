@@ -2912,6 +2912,15 @@ func (d *disk) storagePoolVolumeAttachShift(projectName, poolName, volumeName st
 			}
 		}
 
+		// Stop the file server as it runs with the previous idmap.
+		vol := d.pool.GetVolume(storageDrivers.VolumeTypeCustom, storageDrivers.ContentTypeFS, project.StorageVolume(projectName, volumeName), nil)
+		forkfileUnlock, err := vol.LockForkfile()
+		if err != nil {
+			return err
+		}
+
+		defer forkfileUnlock()
+
 		// Unshift rootfs.
 		if lastIdmap != nil {
 			var err error
