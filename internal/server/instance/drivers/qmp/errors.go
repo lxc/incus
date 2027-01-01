@@ -22,3 +22,6 @@ var ErrMonitorBadConsole = errors.New("Requested console couldn't be found")
 
 // ErrNotARingbuf is returned when the requested device isn't a ring buffer.
 var ErrNotARingbuf = errors.New("Requested device isn't a ring buffer")
+
+// ErrCommandNotFound is returned when QEMU doesn't know a command.
+var ErrCommandNotFound = errors.New("Command not found")
