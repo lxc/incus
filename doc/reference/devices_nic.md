@@ -148,7 +148,14 @@ An `ovn` NIC uses an existing OVN network and creates a virtual device pair to c
 (devices-nic-hw-acceleration)=
 SR-IOV hardware acceleration
 : To use `acceleration=sriov`, you must have a compatible SR-IOV physical NIC that supports the Ethernet switch device driver model (`switchdev`) in your Incus host.
-  Incus assumes that the physical NIC (PF) is configured in `switchdev` mode and connected to the OVN integration OVS bridge, and that it has one or more virtual functions (VFs) active.
+  Incus assumes that the physical NIC (PF) is configured in `switchdev` mode, that it has one or more virtual functions (VFs) active and that hardware offloading is enabled in OVS.
+
+  Incus picks a free VF from the PFs carrying the OVN tunnel traffic.
+  Those are found below the interface holding the OVN tunnel address (`ovn-encap-ip`), either directly or through a VLAN, bond or bridge.
+  It then falls back to the PFs connected to the OVN integration OVS bridge.
+
+  The NIC can only offload the traffic going to other servers if the OVN tunnels use the PF, so having the tunnel address on the PF is the recommended setup.
+  A PF connected to the integration bridge cannot hold the tunnel address itself, the address must then be on a VLAN interface on top of it.
 
   To achieve this, follow these basic prerequisite setup steps:
 
@@ -166,14 +173,25 @@ SR-IOV hardware acceleration
       for i in $(lspci -nnn | grep "Virtual Function" | cut -d' ' -f1); do echo 0000:$i > /sys/bus/pci/drivers/mlx5_core/bind; done
       ```
 
-   1. Set up OVS by enabling hardware offload and adding the PF NIC to the integration bridge (normally called `br-int`):
+   1. Enable hardware offload in OVS:
 
       ```
       ovs-vsctl set open_vswitch . other_config:hw-offload=true
       systemctl restart openvswitch-switch
-      ovs-vsctl add-port br-int enp9s0f0np0
-      ip link set enp9s0f0np0 up
       ```
+
+   1. Move the OVN tunnels to the PF by configuring an address on it and using that address as the OVN tunnel address (`192.0.2.10` in the following example):
+
+      ```
+      ip link set enp9s0f0np0 up
+      ip address add 192.0.2.10/24 dev enp9s0f0np0
+      ovs-vsctl set open_vswitch . external_ids:ovn-encap-ip=192.0.2.10
+      ```
+
+      The MTU of the PF must leave room for the tunnel overhead on top of the MTU of the OVN networks.
+
+  Once instances are running, use `ovs-appctl dpctl/dump-flows type=offloaded` to list the flows handled by the NIC.
+  Flows that the NIC cannot handle remain processed by the host.
 
 VDPA hardware acceleration
 : To use `acceleration=vdpa`, you must have a compatible VDPA physical NIC.
