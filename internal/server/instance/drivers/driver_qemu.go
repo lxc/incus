@@ -11718,7 +11718,8 @@ func (d *qemu) migrationBitmapMapping(monitor *qmp.Monitor) ([]map[string]any, e
 
 // unlockPersistentBitmaps makes the persistent bitmaps of a qcow2 node writable again.
 // QEMU turns them read-only once the node gets an overlay, which fails a later commit into it.
-func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string) error {
+// The disk's qcow2 nodes, oldest first, stand in for what QEMU versions before 10.1 don't report.
+func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string, chain []string) error {
 	bitmaps, err := monitor.BlockNodeDirtyBitmaps(nodeName)
 	if err != nil {
 		return err
@@ -11736,7 +11737,20 @@ func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string) er
 
 	// QEMU versions before 10.1 don't report the child nodes needed to reopen the node.
 	if children["file"] == "" {
-		return nil
+		idx := slices.Index(chain, nodeName)
+		if idx < 0 {
+			return nil
+		}
+
+		protocol, err := monitor.GetBlockNodeProtocol(nodeName)
+		if err != nil {
+			return err
+		}
+
+		children = map[string]string{"file": protocol.NodeName}
+		if idx > 0 {
+			children["backing"] = chain[idx-1]
+		}
 	}
 
 	fileDriver, _, err := monitor.BlockNodeChildren(children["file"])
@@ -11803,7 +11817,7 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 		d.logger.Warn("Base of temporary storage snapshot unknown, merging into the deepest node", logger.Ctx{"overlay": overlayNode, "err": err})
 	} else {
 		// Let the merge write to a base holding persistent bitmaps.
-		err = d.unlockPersistentBitmaps(monitor, baseNode)
+		err = d.unlockPersistentBitmaps(monitor, baseNode, nil)
 		if err != nil {
 			d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
 		}
@@ -12038,7 +12052,7 @@ func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshot
 	}
 
 	// Keep the persistent bitmaps usable, they get migrated with the state.
-	err = d.unlockPersistentBitmaps(monitor, blockDevName)
+	err = d.unlockPersistentBitmaps(monitor, blockDevName, nil)
 	if err != nil {
 		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"disk": diskName, "err": err})
 	}
@@ -16168,7 +16182,7 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 	}
 
 	reverter.Add(func() {
-		_ = d.unlockPersistentBitmaps(monitor, currentRootNode)
+		_ = d.unlockPersistentBitmaps(monitor, currentRootNode, nil)
 		_ = monitor.BlockCommit(nextOverlayName, "", currentRootNode, "", false)
 	})
 
@@ -16373,7 +16387,7 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	}
 
 	// Let the commit write to a base holding persistent bitmaps.
-	err = d.unlockPersistentBitmaps(monitor, snapDevName)
+	err = d.unlockPersistentBitmaps(monitor, snapDevName, blockDevs)
 	if err != nil {
 		return err
 	}
