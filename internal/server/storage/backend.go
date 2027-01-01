@@ -12286,6 +12286,21 @@ func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn
 				for _, b := range imgInfo.FormatSpecific.Data.Bitmaps {
 					cmd.Args = append(cmd.Args, fmt.Sprintf("--bitmap=%s", b.Name))
 				}
+
+				// The layers below the volume are needed too.
+				snapVols, err := vol.Snapshots(op)
+				if err != nil {
+					return err
+				}
+
+				for _, snapVol := range snapVols {
+					err = b.Driver().MountVolumeSnapshot(snapVol, op)
+					if err != nil {
+						return err
+					}
+
+					defer func() { _, _ = b.Driver().UnmountVolumeSnapshot(snapVol, op) }()
+				}
 			}
 
 			cmd.Args = append(cmd.Args, volDiskPath)
@@ -12332,7 +12347,7 @@ func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn
 	}
 
 	// Wait for qemu-nbd.
-	timeout := time.After(2 * time.Second)
+	timeout := time.After(30 * time.Second)
 	tick := time.Tick(50 * time.Millisecond)
 	isReady := false
 
