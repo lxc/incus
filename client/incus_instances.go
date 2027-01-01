@@ -834,6 +834,11 @@ func (r *ProtocolIncus) CopyInstance(source InstanceServer, instance api.Instanc
 		req.Source.Refresh = args.Refresh
 		req.Source.RefreshExcludeOlder = args.RefreshExcludeOlder
 		req.Source.AllowInconsistent = args.AllowInconsistent
+
+		// The saved state is only kept on a stateful copy.
+		if !args.Live {
+			req.Stateful = false
+		}
 	}
 
 	if req.Source.Live {
