@@ -824,6 +824,23 @@ if section_enabled copies; then
     incus storage volume detach "${REMOTE}:shared" vol11 v2
     incus storage volume delete "${REMOTE}:shared" vol11
 
+    log "Delete a middle snapshot of a long chain of the attached custom volume"
+    incus storage volume create "${REMOTE}:shared" vol12 --type=block size=64MiB
+    incus storage volume attach "${REMOTE}:shared" vol12 v2
+    wait_disks "${REMOTE}:v2" scsi-0QEMU_QEMU_HARDDISK_incus_vol12
+    for i in $(seq 12); do
+        incus exec "${REMOTE}:v2" -- sh -c "echo s${i} | dd of=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol12 bs=512 count=1 conv=sync,fsync,notrunc oflag=direct status=none"
+        incus storage volume snapshot create "${REMOTE}:shared" vol12 "s${i}"
+    done
+
+    incus exec "${REMOTE}:v2" -- sh -c "echo current | dd of=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol12 bs=512 count=1 conv=sync,fsync,notrunc oflag=direct status=none"
+    incus storage volume snapshot delete "${REMOTE}:shared" vol12 s11
+    [ "$(volume_snapshots shared vol12)" = "$(seq -f s%g 10 | xargs) s12" ]
+    check_vm v2 "$(member 2)"
+    incus exec "${REMOTE}:v2" -- sh -c "dd if=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_vol12 bs=512 count=1 iflag=direct status=none | head -n1" | grep -Fx current
+    incus storage volume detach "${REMOTE}:shared" vol12 v2
+    incus storage volume delete "${REMOTE}:shared" vol12
+
     log "Restore the custom volume snapshot"
     incus storage volume detach "${REMOTE}:shared" vol7 v2
     incus storage volume snapshot restore "${REMOTE}:shared" vol7 s0
@@ -841,6 +858,14 @@ if section_enabled copies; then
     incus storage volume move "${REMOTE}:local/vol8" "${REMOTE}:shared/vol8" --target "$(member "${MEMBERS}")"
     [ "$(volume_snapshots shared vol8)" = "s0" ]
     [ "$(volume_snapshots shared vol9)" = "s0" ]
+
+    log "Copy a snapshot received by shared storage out of it"
+    [ "$(incus storage volume get "${REMOTE}:shared" vol8/s0 block.type)" = "qcow2" ]
+    incus storage volume copy "${REMOTE}:shared/vol8/s0" "${REMOTE}:local/vol13" --destination-target "$(member 2)"
+    # A VM with stateful migration can't use local disks, so read the copy on the member.
+    incus exec "$(member 2)" -- sh -c "mount -o ro,loop /var/lib/incus/storage-pools/local/custom/default_vol13/root.img /mnt && cat /mnt/marker && umount /mnt" | grep -Fx s0
+    incus storage volume delete "${REMOTE}:local" vol13 --target "$(member 2)"
+
     incus storage volume attach "${REMOTE}:shared" vol8 v2
     incus storage volume attach "${REMOTE}:shared" vol9 v2
     check_volume_marker vol8 copied
