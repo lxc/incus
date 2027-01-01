@@ -409,6 +409,17 @@ do_storage_driver_zfs() {
     # Turn off block mode
     incus storage unset incustest-"$(basename "${INCUS_DIR}")" volume.zfs.block_mode
 
+    # A snapshot of a running block mode container holds a write made right before it, without block mode on the pool.
+    incus launch testimage c9 -d root,initial.zfs.block_mode=true
+    [ "$(zfs get -H -o value type incustest-"$(basename "${INCUS_DIR}")/containers/c9")" = "volume" ]
+    incus exec c9 -- sh -c "echo snap0 > /root/snap0"
+    incus snapshot create c9 snap0
+    incus stop -f c9
+    incus snapshot restore c9 snap0
+    incus start c9
+    [ "$(incus exec c9 -- cat /root/snap0)" = "snap0" ]
+    incus rm -f c9
+
     # Regular (no block mode) custom storage block volumes shouldn't be allowed to set block.*.
     ! incus storage create incustest-"$(basename "${INCUS_DIR}")" block.filesystem=ext4 || false
     ! incus storage create incustest-"$(basename "${INCUS_DIR}")" block.mount_options=rw || false

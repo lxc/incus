@@ -11745,14 +11745,17 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 		d.logger.Warn("Failed resuming instance", logger.Ctx{"err": err})
 	}
 
-	// Let the merge write to a base holding persistent bitmaps.
+	// Without a base QEMU would merge into the deepest node, collapsing the disk's snapshot layers.
 	_, children, err := monitor.BlockNodeChildren(overlayNode)
-	if err == nil && children["backing"] != "" {
-		err = d.unlockPersistentBitmaps(monitor, children["backing"])
-	}
-
-	if err != nil {
-		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
+	baseNode := children["backing"]
+	if baseNode == "" {
+		d.logger.Warn("Base of temporary storage snapshot unknown, merging into the deepest node", logger.Ctx{"overlay": overlayNode, "err": err})
+	} else {
+		// Let the merge write to a base holding persistent bitmaps.
+		err = d.unlockPersistentBitmaps(monitor, baseNode)
+		if err != nil {
+			d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
+		}
 	}
 
 	// Merge the snapshot back into the source disk so we don't lose writes,
@@ -11762,7 +11765,7 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 			time.Sleep(time.Second)
 		}
 
-		err = monitor.BlockCommit(overlayNode, "", "", true)
+		err = monitor.BlockCommit(overlayNode, "", baseNode, "", true)
 		if err == nil {
 			break
 		}
@@ -13191,6 +13194,9 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 		args.Disconnect()
 	}()
 
+	// Set once a refresh has received all its volumes, which then stay together with the new snapshot records.
+	var refreshReceived bool
+
 	// Start filesystem transfer routine and initialize a channel that is closed when the routine finishes.
 	// The error is recorded before closing as errgroup only cancels the context after the routine returns.
 	var fsTransferErr error
@@ -13331,7 +13337,12 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 						return fmt.Errorf("Failed creating instance snapshot record %q: %w", snapArgs.Name, err)
 					}
 
-					reverter.Add(cleanup)
+					reverter.Add(func() {
+						if !refreshReceived {
+							cleanup()
+						}
+					})
+
 					defer snapInstOp.Done(err)
 				}
 			}
@@ -13346,10 +13357,12 @@ func (d *qemu) MigrateReceive(args instance.MigrateReceiveArgs) error {
 			return fmt.Errorf("Failed creating instance on target: %w", err)
 		}
 
+		refreshReceived = volTargetArgs.Refresh
+
 		isRemoteClusterMove := clusterMove && poolInfo.Remote
 		reverter.Add(func() {
-			// Delete the instance unless it is moved within the same cluster on a shared pool.
-			if (!isRemoteClusterMove && !storageMove) || storageMove {
+			// Delete the instance unless it is refreshed in place or moved within the same cluster on a shared pool.
+			if !volTargetArgs.Refresh && ((!isRemoteClusterMove && !storageMove) || storageMove) {
 				_ = pool.DeleteInstance(d, d.op)
 			}
 		})
@@ -16048,7 +16061,10 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 		return fmt.Errorf("Failed taking storage snapshot: %w", err)
 	}
 
-	reverter.Add(func() { _ = monitor.BlockCommit(nextOverlayName, "", "", false) })
+	reverter.Add(func() {
+		_ = d.unlockPersistentBitmaps(monitor, currentRootNode)
+		_ = monitor.BlockCommit(nextOverlayName, "", currentRootNode, "", false)
+	})
 
 	// Update metadata of the backing file.
 	// Use the Qcow2Rebase method when performing stateful snapshots.
@@ -16146,13 +16162,18 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	snapChildDevName := blockDevs[snapshotIndex+1]
 	snapDevName := blockDevs[snapshotIndex]
 
+	// A snapshot created since the caller listed them adds a layer it gave no path for.
+	if snapChildDevName != rootDevName && backingFilename == "" {
+		return errors.New("Snapshot not deleted as the running disk has more layers than the instance has snapshots")
+	}
+
 	// Let the commit write to a base holding persistent bitmaps.
 	err = d.unlockPersistentBitmaps(monitor, snapDevName)
 	if err != nil {
 		return err
 	}
 
-	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName, false)
+	err = monitor.BlockCommit(rootDevName, snapChildDevName, snapDevName, backingFilename, false)
 	if err != nil {
 		return err
 	}
@@ -16210,20 +16231,6 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	if err != nil {
 		d.logger.Error("Remove fd from fd set", logger.Ctx{"err": err})
 		return err
-	}
-
-	if backingFilename == "" {
-		return nil
-	}
-
-	if snapshotIndex+2 >= len(blockDevs) {
-		return fmt.Errorf("Incorrect snapshot index for backing file update: %d", snapshotIndex)
-	}
-
-	// Update metadata of the backing file.
-	err = monitor.ChangeBackingFile(rootDevName, blockDevs[snapshotIndex+2], backingFilename)
-	if err != nil {
-		return fmt.Errorf("Failed changing backing file: %w", err)
 	}
 
 	return nil
