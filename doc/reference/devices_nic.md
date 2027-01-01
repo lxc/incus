@@ -323,6 +323,13 @@ Multiple IP addresses
   In this case, set the `ipv4.gateway` and `ipv6.gateway` values to `none` on any subsequent interfaces to avoid default gateway conflicts.
   Also consider specifying a different host-side address for these subsequent interfaces using `ipv4.host_address` and/or `ipv6.host_address`.
 
+  On a running instance, you can add and remove addresses and routes without recreating the NIC, also to enable or disable an IP family.
+  The host routes and proxy ARP/NDP entries are updated, and for containers the addresses and default gateways in the container are too.
+  For VMs, the guest must configure the new addresses itself.
+  For VMs on a managed network, the NIC is recreated instead, so that the guest gets its new addresses over DHCP right away.
+  On a managed network, unsetting an address assigns one from the network's subnets.
+  An IP family that the network's subnets enable or disable only follows them when the instance starts.
+
 Parent interface
 : This NIC can operate with and without a `parent` network interface set.
 

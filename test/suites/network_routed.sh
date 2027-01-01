@@ -56,6 +56,65 @@ test_network_routed() {
     incus exec v1 -- ping -c1 -4 -W5 169.254.0.1
     incus exec v1 -- ping -c1 -6 -W5 -I enp5s0 fe80::1
 
+    # Test the addresses of a running VM change live on the host, the guest configures them itself.
+    hostName="$(incus config get v1 volatile.eth0.host_name)"
+    incus config device set v1 eth0 ipv4.address=192.0.2.2,192.0.2.4 ipv6.address=2001:db8::2,2001:db8::4
+    [ "$(incus config get v1 volatile.eth0.host_name)" = "${hostName}" ]
+    ip -4 route show dev "${hostName}" | grep -qwF "192.0.2.4"
+    ip -6 route show dev "${hostName}" | grep -qwF "2001:db8::4"
+    ! ip -4 route show dev "${hostName}" | grep -qwF "192.0.2.3" || false
+    ! ip -6 route show dev "${hostName}" | grep -qwF "2001:db8::3" || false
+    ip neigh show proxy dev dummy0 | grep -qwF "192.0.2.4"
+    ! ip neigh show proxy dev dummy0 | grep -qwF "192.0.2.3" || false
+    incus exec v1 -- ip -4 a add 192.0.2.4/32 dev enp5s0
+    incus exec v1 -- ip -6 a add 2001:db8::4/128 dev enp5s0 nodad
+    ping -c1 -4 -W5 192.0.2.4
+    ping -c1 -6 -W5 2001:db8::4
+
+    # Test IPv6 is disabled and enabled live on the host, while IPv4 keeps working.
+    incus config device unset v1 eth0 ipv6.address
+    [ "$(incus config get v1 volatile.eth0.host_name)" = "${hostName}" ]
+    ! ip -6 addr show dev "${hostName}" | grep -qF "fe80::1/128" || false
+    ! ip -6 route show dev "${hostName}" | grep -qwF "2001:db8::2" || false
+    ! ip neigh show proxy dev dummy0 | grep -qwF "2001:db8::2" || false
+    ip -4 addr show dev "${hostName}" | grep -qF "169.254.0.1/32"
+    ping -c1 -4 -W5 192.0.2.2
+    ! ip -6 route get 2001:db8::2 | grep -qF "dev ${hostName}" || false
+    incus config device set v1 eth0 ipv6.address=2001:db8::2
+    [ "$(incus config get v1 volatile.eth0.host_name)" = "${hostName}" ]
+    ip -6 addr show dev "${hostName}" | grep -qF "inet6 fe80::1/128"
+    ! ip -6 addr show dev "${hostName}" | grep -F "fe80::1/128" | grep -qF tentative || false
+    ip -6 route show dev "${hostName}" | grep -qwF "2001:db8::2"
+    ip neigh show proxy dev dummy0 | grep -qwF "2001:db8::2"
+    ping -c1 -6 -W5 2001:db8::2
+    incus exec v1 -- ping -c1 -6 -W5 -I enp5s0 fe80::1
+
+    # Test IPv4 is disabled and enabled live on the host, while IPv6 keeps working.
+    incus config device unset v1 eth0 ipv4.address
+    [ "$(incus config get v1 volatile.eth0.host_name)" = "${hostName}" ]
+    ! ip -4 addr show dev "${hostName}" | grep -qF "169.254.0.1" || false
+    ! ip -4 route show dev "${hostName}" | grep -qwF "192.0.2.2" || false
+    ! ip neigh show proxy dev dummy0 | grep -qwF "192.0.2.2" || false
+    ping -c1 -6 -W5 2001:db8::2
+    ! ip -4 route get 192.0.2.2 | grep -qF "dev ${hostName}" || false
+    incus config device set v1 eth0 ipv4.address=192.0.2.2
+    [ "$(incus config get v1 volatile.eth0.host_name)" = "${hostName}" ]
+    ip -4 addr show dev "${hostName}" | grep -qF "inet 169.254.0.1/32"
+    ip -4 route show dev "${hostName}" | grep -qwF "192.0.2.2"
+    ip neigh show proxy dev dummy0 | grep -qwF "192.0.2.2"
+    ping -c1 -4 -W5 192.0.2.2
+    incus exec v1 -- ping -c1 -4 -W5 169.254.0.1
+
+    # Test both IP families work together again, both ways.
+    ip -4 route get 192.0.2.2 | grep -qF "dev ${hostName}"
+    ip -6 route get 2001:db8::2 | grep -qF "dev ${hostName}"
+    ping -c1 -4 -W5 192.0.2.2
+    ping -c1 -6 -W5 2001:db8::2
+    incus exec v1 -- ping -c1 -4 -W5 192.0.2.1
+    incus exec v1 -- ping -c1 -6 -W5 2001:db8::2
+    incus exec v1 -- ping -c1 -4 -W5 169.254.0.1
+    incus exec v1 -- ping -c1 -6 -W5 -I enp5s0 fe80::1
+
     incus delete -f v1
 
     # Create a managed routed network.
@@ -177,6 +236,57 @@ test_network_routed() {
     ping -c1 -4 -W5 -I rvrf "${assignedV4}"
     ping -c1 -6 -W5 -I rvrf "${assignedV6}"
     incus delete -f v2
+
+    # Test changing the addresses of a running VM recreates its NIC, so that the guest gets them over DHCP right away.
+    incus network set rtest ipv6.subnets=2001:db8::/64,2001:db8:1::/64
+    hostName="$(incus config get v1 volatile.eth0.host_name)"
+    incus config device set v1 eth0 ipv4.address=192.0.2.3 ipv6.address=2001:db8:1::3
+    [ "$(incus config get v1 volatile.eth0.host_name)" != "${hostName}" ]
+    hostName="$(incus config get v1 volatile.eth0.host_name)"
+    ip -6 addr show dev "${hostName}" | grep -qF "inet6 2001:db8:1::/64"
+    pgrep -af "^dnsmasq .*--interface=${hostName} " | grep -qF -- ",192.0.2.3,[2001:db8:1::3]"
+    for _ in $(seq 60); do
+        incus exec v1 -- ip -6 a | grep -qF "2001:db8:1::3/128" && incus exec v1 -- ip -4 a | grep -qF "192.0.2.3/32" && break
+        sleep 1
+    done
+
+    incus exec v1 -- ip -br a
+    incus exec v1 -- ip -4 a | grep -qF "192.0.2.3/32"
+    incus exec v1 -- ip -6 a | grep -qF "2001:db8:1::3/128"
+    ping -c1 -4 -W5 -I rvrf 192.0.2.3
+    ping -c1 -6 -W5 -I rvrf 2001:db8:1::3
+
+    # Test the address of a container is changed live.
+    ensure_import_testimage
+    incus init testimage c1
+    incus config device add c1 eth0 nic network=rtest name=eth0 ipv4.address=192.0.2.4 ipv6.address=2001:db8::4
+    incus start c1
+    cHostName="$(incus config get c1 volatile.eth0.host_name)"
+    incus config device set c1 eth0 ipv4.address=192.0.2.5
+    [ "$(incus config get c1 volatile.eth0.host_name)" = "${cHostName}" ]
+    incus exec c1 -- ip -4 a show dev eth0 | grep -qF "inet 192.0.2.5/32"
+    ! incus exec c1 -- ip -4 a show dev eth0 | grep -qF "192.0.2.4/32" || false
+    ip -4 route show table all dev "${cHostName}" | grep -qwF "192.0.2.5"
+    incus config device set c1 eth0 ipv6.address=2001:db8:1::5
+    [ "$(incus config get c1 volatile.eth0.host_name)" = "${cHostName}" ]
+    incus exec c1 -- ip -6 a show dev eth0 | grep -qF "inet6 2001:db8:1::5/128"
+    ! incus exec c1 -- ip -6 a show dev eth0 | grep -qF "2001:db8::4/128" || false
+    ip -6 route show table all dev "${cHostName}" | grep -qwF "2001:db8:1::5"
+    ! ip -6 route show table all dev "${cHostName}" | grep -qwF "2001:db8::4" || false
+
+    # Test an address used by another NIC on the network is refused.
+    ! incus config device set v1 eth0 ipv4.address=192.0.2.5 || false
+    [ "$(incus config device get v1 eth0 ipv4.address)" = "192.0.2.3" ]
+
+    # Test unsetting the address of a running container assigns one from the network live.
+    incus config device unset c1 eth0 ipv4.address
+    assignedC1="$(incus config get c1 volatile.eth0.ipv4.address)"
+    [ -n "${assignedC1}" ] && [ "${assignedC1}" != "192.0.2.5" ]
+    [ "$(incus config get c1 volatile.eth0.host_name)" = "${cHostName}" ]
+    incus exec c1 -- ip -4 a show dev eth0 | grep -qF "inet ${assignedC1}/32"
+    ip -4 route show table all dev "${cHostName}" | grep -qwF "${assignedC1}"
+    ! ip -4 route show table all dev "${cHostName}" | grep -qwF "192.0.2.5" || false
+    incus delete -f c1
 
     # Cleanup.
     incus delete -f v1

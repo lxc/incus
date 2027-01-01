@@ -3,6 +3,7 @@ package device
 import (
 	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/instance"
+	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/state"
 	"github.com/lxc/incus/v7/shared/api"
 )
@@ -80,6 +81,9 @@ type device interface {
 
 	// validateConfig checks Config stored by init() is valid for the instance type.
 	validateConfig(instance.ConfigReader, bool) error
+
+	// loadConfig stores the daemon State, unvalidated Config and instance type, for a device that is only compared to another.
+	loadConfig(*state.State, instancetype.Type, deviceConfig.Device)
 }
 
 // MigrationHandOver provides the ability for a device to release host resources that attract the

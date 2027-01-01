@@ -230,6 +230,163 @@ test_container_devices_nic_routed() {
     incus delete "${ctName}4"
     ip link delete "${ctName}stl" 2>/dev/null || true
 
+    # Check addresses and routes are added live, without recreating the NIC.
+    ctHost2=$(incus config get "${ctName}2" volatile.eth0.host_name)
+    defaultRoute4=$(incus exec "${ctName}2" -- ip -4 route show default)
+    defaultRoute6=$(incus exec "${ctName}2" -- ip -6 route show default)
+    incus config device set "${ctName}2" eth0 \
+        ipv4.address="192.0.2.2${ipRand}, 192.0.2.3${ipRand}, 192.0.2.4${ipRand}" \
+        ipv6.address="2001:db8::2${ipRand}, 2001:db8::3${ipRand}, 2001:db8::4${ipRand}" \
+        ipv4.routes="192.0.4.0/24"
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "inet 192.0.2.4${ipRand}/32 scope global eth0"
+    incus exec "${ctName}2" -- ip -6 addr show dev eth0 | grep -F "inet6 2001:db8::4${ipRand}/128 scope global"
+    ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.2.4${ipRand}"
+    ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.4.0/24 via 192.0.2.2${ipRand}"
+    ip -6 route show dev "${ctHost2}" | grep -Fw "2001:db8::4${ipRand}"
+    ip neigh show proxy dev "${ctName}" | grep -Fw "192.0.2.4${ipRand}"
+    ip neigh show proxy dev "${ctName}" | grep -Fw "2001:db8::4${ipRand}"
+    wait_for_dad "${ctName}2" eth0
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.4${ipRand}"
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::4${ipRand}"
+
+    # Check removing the first address, which the static route goes through.
+    incus config device set "${ctName}2" eth0 \
+        ipv4.address="192.0.2.3${ipRand}, 192.0.2.4${ipRand}" \
+        ipv6.address="2001:db8::3${ipRand}, 2001:db8::4${ipRand}"
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    ! incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "192.0.2.2${ipRand}/32" || false
+    ! incus exec "${ctName}2" -- ip -6 addr show dev eth0 | grep -F "2001:db8::2${ipRand}/128" || false
+    ! ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.2.2${ipRand}" || false
+    ! ip -6 route show dev "${ctHost2}" | grep -Fw "2001:db8::2${ipRand}" || false
+    ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.4.0/24 via 192.0.2.3${ipRand}"
+    ! ip neigh show proxy dev "${ctName}" | grep -Fw "192.0.2.2${ipRand}" || false
+    ! ip neigh show proxy dev "${ctName}" | grep -Fw "2001:db8::2${ipRand}" || false
+    [ "$(incus exec "${ctName}2" -- ip -4 route show default)" = "${defaultRoute4}" ]
+    [ "$(incus exec "${ctName}2" -- ip -6 route show default)" = "${defaultRoute6}" ]
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.3${ipRand}"
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::3${ipRand}"
+
+    # Check an address in use on the parent network is refused and changes nothing.
+    ! incus config device set "${ctName}2" eth0 ipv4.address="192.0.2.3${ipRand}, 192.0.2.254" || false
+    [ "$(incus config device get "${ctName}2" eth0 ipv4.address)" = "192.0.2.3${ipRand}, 192.0.2.4${ipRand}" ]
+    incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "inet 192.0.2.4${ipRand}/32 scope global eth0"
+    ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.2.4${ipRand}"
+    ip neigh show proxy dev "${ctName}" | grep -Fw "192.0.2.4${ipRand}"
+
+    # Check a failure after the old address was removed puts it back: the new address's host route belongs to the host.
+    ip link add "${ctName}rb" type dummy
+    ip link set "${ctName}rb" up
+    ip -4 route add "192.0.2.5${ipRand}/32" dev "${ctName}rb"
+    ! incus config device set "${ctName}2" eth0 ipv4.address="192.0.2.4${ipRand}, 192.0.2.5${ipRand}" || false
+    [ "$(incus config device get "${ctName}2" eth0 ipv4.address)" = "192.0.2.3${ipRand}, 192.0.2.4${ipRand}" ]
+    incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "inet 192.0.2.3${ipRand}/32 scope global eth0"
+    ! incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "192.0.2.5${ipRand}/32" || false
+    ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.2.3${ipRand}"
+    ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.4.0/24 via 192.0.2.3${ipRand}"
+    ip neigh show proxy dev "${ctName}" | grep -Fw "192.0.2.3${ipRand}"
+    ! ip neigh show proxy dev "${ctName}" | grep -Fw "192.0.2.5${ipRand}" || false
+    ip -4 route show dev "${ctName}rb" | grep -Fw "192.0.2.5${ipRand}"
+    ip link delete "${ctName}rb"
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.3${ipRand}"
+
+    # Restore the addresses and remove the static route live.
+    incus config device set "${ctName}2" eth0 \
+        ipv4.address="192.0.2.2${ipRand}, 192.0.2.3${ipRand}" \
+        ipv6.address="2001:db8::2${ipRand}, 2001:db8::3${ipRand}"
+    incus config device unset "${ctName}2" eth0 ipv4.routes
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    ! ip -4 route show dev "${ctHost2}" | grep -Fw "192.0.4.0/24" || false
+    ! incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "192.0.2.4${ipRand}/32" || false
+    wait_for_dad "${ctName}2" eth0
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.2${ipRand}"
+
+    # Check an IP family is disabled and enabled live, without touching the other one.
+    incus config device unset "${ctName}2" eth0 ipv6.address
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    ! incus exec "${ctName}2" -- ip -6 addr show dev eth0 scope global | grep -F "2001:db8::" || false
+    ! incus exec "${ctName}2" -- ip -6 route show default | grep -F "fe80::1" || false
+    ! ip -6 addr show dev "${ctHost2}" | grep -F "fe80::1/128" || false
+    ! ip -6 route show | grep -Fw "2001:db8::2${ipRand}" || false
+    incus exec "${ctName}2" -- ip -4 route show default | grep -F "default via 169.254.0.1 dev eth0"
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.2${ipRand}"
+
+    incus config device set "${ctName}2" eth0 ipv6.address="2001:db8::2${ipRand}, 2001:db8::3${ipRand}"
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    ip -6 addr show dev "${ctHost2}" | grep -F "inet6 fe80::1/128"
+    incus exec "${ctName}2" -- ip -6 route show default | grep -F "default via fe80::1 dev eth0"
+    ip -6 route show dev "${ctHost2}" | grep -Fw "2001:db8::2${ipRand}"
+    ip neigh show proxy dev "${ctName}" | grep -Fw "2001:db8::2${ipRand}"
+    wait_for_dad "${ctName}2" eth0
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::2${ipRand}"
+    incus exec "${ctName}2" -- ping6 -c2 -W5 "2001:db8::1"
+
+    incus config device unset "${ctName}2" eth0 ipv4.address
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    ! incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "inet " || false
+    ! incus exec "${ctName}2" -- ip -4 route show | grep -F "169.254.0.1" || false
+    ! ip -4 addr show dev "${ctHost2}" | grep -F "169.254.0.1" || false
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::2${ipRand}"
+
+    incus config device set "${ctName}2" eth0 ipv4.address="192.0.2.2${ipRand}, 192.0.2.3${ipRand}"
+    [ "$(incus config get "${ctName}2" volatile.eth0.host_name)" = "${ctHost2}" ]
+    incus exec "${ctName}2" -- ip -4 route show | grep -F "169.254.0.1 dev eth0"
+    incus exec "${ctName}2" -- ip -4 route show default | grep -F "default via 169.254.0.1 dev eth0"
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.2${ipRand}"
+    incus exec "${ctName}2" -- ping -c2 -W5 "192.0.2.1"
+
+    # Check both IP families work together again, both ways.
+    incus exec "${ctName}2" -- ip -4 route show default | grep -F "default via 169.254.0.1 dev eth0"
+    incus exec "${ctName}2" -- ip -6 route show default | grep -F "default via fe80::1 dev eth0"
+    incus exec "${ctName}2" -- ip -4 addr show dev eth0 | grep -F "inet 192.0.2.2${ipRand}/32"
+    incus exec "${ctName}2" -- ip -6 addr show dev eth0 | grep -F "inet6 2001:db8::2${ipRand}/128"
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.2${ipRand}"
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::2${ipRand}"
+    incus exec "${ctName}2" -- ping -c2 -W5 "192.0.2.1"
+    incus exec "${ctName}2" -- ping6 -c2 -W5 "2001:db8::1"
+    incus exec "${ctName}2" -- ping -c2 -W5 "192.0.2.1${ipRand}"
+    incus exec "${ctName}2" -- ping6 -c2 -W5 "2001:db8::1${ipRand}"
+
+    # Check IPv6 is enabled and disabled live with a global gateway, which needs a route of its own, as at start.
+    incus init testimage "${ctName}3"
+    incus config device add "${ctName}3" eth0 nic \
+        nictype=routed \
+        parent=${ctName} \
+        name=eth0 \
+        ipv4.address="192.0.2.7${ipRand}" \
+        ipv6.host_address="2001:db8::fffe"
+    incus start "${ctName}3"
+    ctHost3=$(incus config get "${ctName}3" volatile.eth0.host_name)
+    ! incus exec "${ctName}3" -- ip -6 route show | grep -F "2001:db8::fffe" || false
+
+    incus config device set "${ctName}3" eth0 ipv6.address="2001:db8::7${ipRand}"
+    [ "$(incus config get "${ctName}3" volatile.eth0.host_name)" = "${ctHost3}" ]
+    ip -6 addr show dev "${ctHost3}" | grep -F "inet6 2001:db8::fffe/128"
+    ! ip -6 addr show dev "${ctHost3}" | grep -F "2001:db8::fffe/128" | grep -F tentative || false
+    incus exec "${ctName}3" -- ip -6 route show | grep -F "2001:db8::fffe dev eth0"
+    incus exec "${ctName}3" -- ip -6 route show default | grep -F "default via 2001:db8::fffe dev eth0"
+    wait_for_dad "${ctName}3" eth0
+    incus exec "${ctName}3" -- ping6 -c2 -W5 "2001:db8::fffe"
+    incus exec "${ctName}3" -- ping6 -c2 -W5 "2001:db8::1${ipRand}"
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::7${ipRand}"
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.7${ipRand}"
+
+    # A restart gets the same routes from liblxc.
+    incus restart -f "${ctName}3"
+    incus exec "${ctName}3" -- ip -6 route show | grep -F "2001:db8::fffe dev eth0"
+    incus exec "${ctName}3" -- ip -6 route show default | grep -F "default via 2001:db8::fffe dev eth0"
+    wait_for_dad "${ctName}3" eth0
+    incus exec "${ctName}3" -- ping6 -c2 -W5 "2001:db8::1${ipRand}"
+
+    incus config device unset "${ctName}3" eth0 ipv6.address
+    ctHost3=$(incus config get "${ctName}3" volatile.eth0.host_name)
+    ! ip -6 addr show dev "${ctHost3}" | grep -F "2001:db8::fffe" || false
+    ! incus exec "${ctName}3" -- ip -6 route show | grep -F "2001:db8::fffe" || false
+    ! incus exec "${ctName}3" -- ip -6 addr show dev eth0 scope global | grep -F "2001:db8::" || false
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.7${ipRand}"
+    incus exec "${ctName}3" -- ping -c2 -W5 "192.0.2.1${ipRand}"
+    incus delete -f "${ctName}3"
+
     incus stop -f "${ctName}2"
     incus stop -f "${ctName}"
 
@@ -288,6 +445,48 @@ test_container_devices_nic_routed() {
     # Check no routes in the main table
     ! ip -4 route show table main | grep "192.0.2.1${ipRand}" || false
     ! ip -6 route show table main | grep "2001:db8::1${ipRand}" || false
+
+    # Check a live change in a VRF with extra host tables is applied to, or rolled back from, every table.
+    ctAddr4=$(incus config device get "${ctName}" eth0 ipv4.address)
+    incus stop -f "${ctName}"
+    incus config device set "${ctName}" eth0 ipv4.host_tables=121,122
+    incus start "${ctName}"
+    ctHostV=$(incus config get "${ctName}" volatile.eth0.host_name)
+    for table in 120 121 122; do
+        ip -4 route show table "${table}" | grep -Fw "192.0.2.1${ipRand}"
+    done
+
+    ip link add "${ctName}rb" type dummy
+    ip link set "${ctName}rb" up
+    ip -4 route add "192.0.2.8${ipRand}/32" dev "${ctName}rb" table 122
+    ! incus config device set "${ctName}" eth0 ipv4.address="${ctAddr4}, 192.0.2.8${ipRand}" || false
+    [ "$(incus config device get "${ctName}" eth0 ipv4.address)" = "${ctAddr4}" ]
+    ! ip -4 route show table 120 | grep -Fw "192.0.2.8${ipRand}" || false
+    ! ip -4 route show table 121 | grep -Fw "192.0.2.8${ipRand}" || false
+    ip -4 route show table 122 | grep -Fw "192.0.2.8${ipRand}" | grep -F "dev ${ctName}rb"
+    ! incus exec "${ctName}" -- ip -4 addr show dev eth0 | grep -F "192.0.2.8${ipRand}/32" || false
+    ! ip neigh show proxy dev "${ctName}" | grep -Fw "192.0.2.8${ipRand}" || false
+    for table in 120 121 122; do
+        ip -4 route show table "${table}" | grep -Fw "192.0.2.1${ipRand}" | grep -F "dev ${ctHostV}"
+    done
+
+    ip link delete "${ctName}rb"
+    incus config device set "${ctName}" eth0 ipv4.address="${ctAddr4}, 192.0.2.8${ipRand}"
+    [ "$(incus config get "${ctName}" volatile.eth0.host_name)" = "${ctHostV}" ]
+    for table in 120 121 122; do
+        ip -4 route show table "${table}" | grep -Fw "192.0.2.8${ipRand}" | grep -F "dev ${ctHostV}"
+    done
+
+    incus exec "${ctName}" -- ip -4 addr show dev eth0 | grep -F "inet 192.0.2.8${ipRand}/32"
+    incus config device set "${ctName}" eth0 ipv4.address="${ctAddr4}"
+    for table in 120 121 122; do
+        ! ip -4 route show table "${table}" | grep -Fw "192.0.2.8${ipRand}" || false
+        ip -4 route show table "${table}" | grep -Fw "192.0.2.1${ipRand}"
+    done
+
+    incus stop -f "${ctName}"
+    incus config device unset "${ctName}" eth0 ipv4.host_tables
+    incus start "${ctName}"
 
     # Delete test VRF
     ip link delete test_vrf

@@ -70,7 +70,14 @@ func (d *nicRouted) UpdatableFields(oldDevice Type) []string {
 		return []string{}
 	}
 
-	return []string{"limits.ingress", "limits.egress", "limits.max", "limits.ingress.burst", "limits.egress.burst", "limits.max.burst", "limits.ingress.bucket", "limits.egress.bucket", "limits.max.bucket", "limits.priority", "queue.discipline", "queue.discipline.attach", "connected", "security.acls", "security.acls.default.ingress.action", "security.acls.default.egress.action", "security.acls.default.ingress.logged", "security.acls.default.egress.logged"}
+	fields := []string{"limits.ingress", "limits.egress", "limits.max", "limits.ingress.burst", "limits.egress.burst", "limits.max.burst", "limits.ingress.bucket", "limits.egress.bucket", "limits.max.bucket", "limits.priority", "queue.discipline", "queue.discipline.attach", "connected", "security.acls", "security.acls.default.ingress.action", "security.acls.default.egress.action", "security.acls.default.ingress.logged", "security.acls.default.egress.logged"}
+
+	// A VM on a managed network gets its addresses over DHCP, which it only asks for again when the NIC is added again.
+	if d.instType == instancetype.VM && d.config["network"] != "" {
+		return fields
+	}
+
+	return append(fields, "ipv4.address", "ipv6.address", "ipv4.routes", "ipv6.routes")
 }
 
 // validateConfig checks the supplied config for correctness.
@@ -770,20 +777,17 @@ func (d *nicRouted) validateEnvironment() error {
 }
 
 // checkIPAvailability checks using ARP and NDP neighbor probes whether any of the NIC's IPs are already in use.
-func (d *nicRouted) checkIPAvailability(parent string) error {
+func (d *nicRouted) checkIPAvailability(parent string, candidates []net.IP) error {
 	var addresses []net.IP
 
-	if util.IsTrueOrEmpty(d.config["ipv4.neighbor_probe"]) {
-		ipv4Addrs := util.SplitNTrimSpace(d.config["ipv4.address"], ",", -1, true)
-		for _, addr := range ipv4Addrs {
-			addresses = append(addresses, net.ParseIP(addr))
+	for _, address := range candidates {
+		keyPrefix := "ipv6"
+		if address.To4() != nil {
+			keyPrefix = "ipv4"
 		}
-	}
 
-	if util.IsTrueOrEmpty(d.config["ipv6.neighbor_probe"]) {
-		ipv6Addrs := util.SplitNTrimSpace(d.config["ipv6.address"], ",", -1, true)
-		for _, addr := range ipv6Addrs {
-			addresses = append(addresses, net.ParseIP(addr))
+		if util.IsTrueOrEmpty(d.config[fmt.Sprintf("%s.neighbor_probe", keyPrefix)]) {
+			addresses = append(addresses, address)
 		}
 	}
 
@@ -823,7 +827,7 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 	}
 
 	// Assign addresses first, so that the environment checks cover them.
-	err := d.assignAddresses()
+	err := d.assignAddresses(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -866,7 +870,7 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 	}
 
 	if d.effectiveParentName != "" {
-		err := d.checkIPAvailability(d.effectiveParentName)
+		err := d.checkIPAvailability(d.effectiveParentName, nicRoutedAddresses(d.config))
 		if err != nil {
 			return nil, err
 		}
@@ -945,37 +949,14 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 
 	// Perform host-side address configuration.
 	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
-		subnetSize := 32
-		ipFamilyArg := ip.FamilyV4
-		if keyPrefix == "ipv6" {
-			subnetSize = 128
-			ipFamilyArg = ip.FamilyV6
-		}
-
 		addresses := util.SplitNTrimSpace(d.config[fmt.Sprintf("%s.address", keyPrefix)], ",", -1, true)
 
 		// Add host-side gateway addresses.
 		if len(addresses) > 0 {
-			hostAddress := d.ipHostAddress(keyPrefix)
-
-			// A link-local gateway gets a /64, so that the kernel installs a per-interface fe80::/64
-			// route, which dnsmasq needs to reach the instance's link-local address.
-			prefixLen := subnetSize
-			if keyPrefix == "ipv6" && d.dhcpEnabled("ipv6") {
-				prefixLen = 64
-			}
-
 			// Add gateway IPs to the host end of the veth pair. This ensures that liveness detection
 			// of the gateways inside the instance work and ensure that traffic doesn't periodically
 			// halt whilst ARP/NDP is re-detected (which is what happens with just neighbor proxies).
-			addr := &ip.Addr{
-				DevName: saveData["host_name"],
-				Address: &net.IPNet{
-					IP:   hostAddress,
-					Mask: net.CIDRMask(prefixLen, subnetSize),
-				},
-				Family: ipFamilyArg,
-			}
+			addr := d.hostGatewayAddr(keyPrefix, saveData["host_name"])
 
 			err = addr.Add()
 			if err != nil {
@@ -1099,18 +1080,18 @@ func (d *nicRouted) Start() (*deviceConfig.RunConfig, error) {
 }
 
 // hostTables returns the routing tables the host routes of an IP family go into, besides the VRF's own table.
-func (d *nicRouted) hostTables(keyPrefix string) []string {
+func (d *nicRouted) hostTables(config deviceConfig.Device, keyPrefix string) []string {
 	// New plural form, honor exactly what the user gives.
-	v := d.config[fmt.Sprintf("%s.host_tables", keyPrefix)]
+	v := config[fmt.Sprintf("%s.host_tables", keyPrefix)]
 	if v != "" {
 		return util.SplitNTrimSpace(v, ",", -1, true)
 	}
 
 	// The VRF table always gets the routes, keep them out of the main table unless asked for.
-	inVRF := d.config["vrf"] != ""
+	inVRF := config["vrf"] != ""
 
 	// Legacy single key, include it plus 254.
-	v = d.config[fmt.Sprintf("%s.host_table", keyPrefix)]
+	v = config[fmt.Sprintf("%s.host_table", keyPrefix)]
 	if v != "" {
 		if v == "254" || inVRF {
 			return []string{v} // user asked for main only, or custom + VRF
@@ -1136,8 +1117,8 @@ type nicRoutedHostRoute struct {
 	tables []string
 }
 
-// hostRoutes returns the host routes for the configured addresses and routes.
-func (d *nicRouted) hostRoutes() ([]nicRoutedHostRoute, error) {
+// hostRoutes returns the host routes for the addresses and routes in the config.
+func (d *nicRouted) hostRoutes(config deviceConfig.Device) ([]nicRoutedHostRoute, error) {
 	routes := []nicRoutedHostRoute{}
 
 	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
@@ -1148,8 +1129,8 @@ func (d *nicRouted) hostRoutes() ([]nicRoutedHostRoute, error) {
 			ipFamilyArg = ip.FamilyV6
 		}
 
-		tables := d.hostTables(keyPrefix)
-		addresses := util.SplitNTrimSpace(d.config[fmt.Sprintf("%s.address", keyPrefix)], ",", -1, true)
+		tables := d.hostTables(config, keyPrefix)
+		addresses := util.SplitNTrimSpace(config[fmt.Sprintf("%s.address", keyPrefix)], ",", -1, true)
 
 		for _, addrStr := range addresses {
 			address := net.ParseIP(addrStr)
@@ -1164,7 +1145,7 @@ func (d *nicRouted) hostRoutes() ([]nicRoutedHostRoute, error) {
 			})
 		}
 
-		if d.config[fmt.Sprintf("%s.routes", keyPrefix)] == "" {
+		if config[fmt.Sprintf("%s.routes", keyPrefix)] == "" {
 			continue
 		}
 
@@ -1177,7 +1158,7 @@ func (d *nicRouted) hostRoutes() ([]nicRoutedHostRoute, error) {
 			return nil, fmt.Errorf("Invalid address %q", addresses[0])
 		}
 
-		for _, routeStr := range util.SplitNTrimSpace(d.config[fmt.Sprintf("%s.routes", keyPrefix)], ",", -1, true) {
+		for _, routeStr := range util.SplitNTrimSpace(config[fmt.Sprintf("%s.routes", keyPrefix)], ",", -1, true) {
 			route, err := ip.ParseIPNet(routeStr)
 			if err != nil {
 				return nil, fmt.Errorf("Invalid route %q: %w", routeStr, err)
@@ -1197,7 +1178,7 @@ func (d *nicRouted) hostRoutes() ([]nicRoutedHostRoute, error) {
 
 // setupHostRoutes adds the host routes for the instance's addresses and its static routes.
 func (d *nicRouted) setupHostRoutes() error {
-	routes, err := d.hostRoutes()
+	routes, err := d.hostRoutes(d.config)
 	if err != nil {
 		return err
 	}
@@ -1225,27 +1206,35 @@ func (d *nicRouted) MigrationHandOverReverted() error {
 func (d *nicRouted) MigrationHandedOver() error {
 	networkVethFillFromVolatile(d.config, d.volatileGet())
 
-	routes, err := d.hostRoutes()
+	routes, err := d.hostRoutes(d.config)
 	if err != nil {
 		return err
 	}
 
 	errs := []error{}
 	for _, r := range routes {
-		targets := make([]ip.Route, 0, len(r.tables)+1)
-		if d.config["vrf"] != "" {
-			targets = append(targets, ip.Route{DevName: d.config["host_name"], Route: r.route, Family: r.family, Via: r.via, VRF: d.config["vrf"]})
-		}
+		errs = append(errs, d.delHostRoute(r, d.config["vrf"]))
+	}
 
-		for _, tbl := range r.tables {
-			targets = append(targets, ip.Route{DevName: d.config["host_name"], Route: r.route, Table: tbl, Family: r.family, Via: r.via})
-		}
+	return errors.Join(errs...)
+}
 
-		for _, target := range targets {
-			err := target.Delete()
-			if err != nil && !errors.Is(err, unix.ESRCH) {
-				errs = append(errs, err)
-			}
+// delHostRoute removes a host route from the VRF and from every table it was added to.
+func (d *nicRouted) delHostRoute(r nicRoutedHostRoute, vrf string) error {
+	targets := make([]ip.Route, 0, len(r.tables)+1)
+	if vrf != "" {
+		targets = append(targets, ip.Route{DevName: d.config["host_name"], Route: r.route, Family: r.family, Via: r.via, VRF: vrf})
+	}
+
+	for _, tbl := range r.tables {
+		targets = append(targets, ip.Route{DevName: d.config["host_name"], Route: r.route, Table: tbl, Family: r.family, Via: r.via})
+	}
+
+	errs := []error{}
+	for _, target := range targets {
+		err := target.Delete()
+		if err != nil && !errors.Is(err, unix.ESRCH) {
+			errs = append(errs, err)
 		}
 	}
 
@@ -1404,36 +1393,482 @@ func (d *nicRouted) setupParentSysctls(parentName string) error {
 func (d *nicRouted) Update(oldDevices deviceConfig.Devices, isRunning bool) error {
 	v := d.volatileGet()
 
-	// If instance is running, apply host side limits.
-	if isRunning {
-		err := d.validateEnvironment()
+	// A configured address replaces the one assigned from the network, as when the NIC is added again.
+	released := map[string]string{}
+	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
+		key := fmt.Sprintf("%s.address", keyPrefix)
+		if d.network != nil && d.assignedAddresses[keyPrefix] == "" && d.config[key] != "" && v[key] != "" {
+			released[key] = ""
+		}
+	}
+
+	if !isRunning && len(released) > 0 {
+		return d.volatileSet(released)
+	}
+
+	if !isRunning {
+		return nil
+	}
+
+	err := d.validateEnvironment()
+	if err != nil {
+		return err
+	}
+
+	// Populate device config with volatile fields if needed.
+	networkVethFillFromVolatile(d.config, v)
+
+	// Serialize with NIC starts and stops, which use the same addresses and neighbor proxies, also while reverting.
+	networkCreateSharedDeviceLock.Lock()
+	defer networkCreateSharedDeviceLock.Unlock()
+
+	reverter := revert.New()
+	defer reverter.Fail()
+
+	if len(released) > 0 {
+		err = d.volatileSet(released)
 		if err != nil {
 			return err
 		}
 
-		// Populate device config with volatile fields if needed.
-		networkVethFillFromVolatile(d.config, v)
+		reverter.Add(func() {
+			restore := map[string]string{}
+			for key := range released {
+				restore[key] = v[key]
+			}
 
-		// Apply host-side limits.
-		err = networkSetupHostVethLimits(&d.deviceCommon, oldDevices[d.name], false)
+			_ = d.volatileSet(restore)
+		})
+	}
+
+	// Change the addresses first, so that a failure there leaves the rest of the NIC untouched.
+	err = d.updateAddresses(oldDevices[d.name], v, reverter)
+	if err != nil {
+		return err
+	}
+
+	// Apply host-side limits.
+	err = networkSetupHostVethLimits(&d.deviceCommon, oldDevices[d.name], false)
+	if err != nil {
+		return err
+	}
+
+	// Apply the network ACLs (also on ACL changes, through a device reload), or remove them if unset.
+	if d.config["security.acls"] != "" {
+		err = d.setFilters(d.config)
 		if err != nil {
 			return err
 		}
+	} else if oldDevices[d.name]["security.acls"] != "" {
+		d.removeFilters()
+	}
 
-		// Apply the network ACLs (also on ACL changes, through a device reload), or remove them if unset.
-		if d.config["security.acls"] != "" {
-			err = d.setFilters(d.config)
+	err = d.setNICLink()
+	if err != nil {
+		return err
+	}
+
+	reverter.Success()
+
+	return nil
+}
+
+// updateAddresses applies the address and route changes from the old config to the running instance.
+// Every step it takes is added to the reverter, so a failure leaves the old addresses in place.
+// The caller holds networkCreateSharedDeviceLock.
+func (d *nicRouted) updateAddresses(oldConfig deviceConfig.Device, volatile map[string]string, reverter *revert.Reverter) error {
+	if d.network != nil {
+		rawOldConfig := oldConfig
+
+		// The old config lacks what the network provides, so take the current config with the old addresses: configured, or else assigned.
+		managedConfig := maps.Clone(d.config)
+		for _, keyPrefix := range []string{"ipv4", "ipv6"} {
+			key := fmt.Sprintf("%s.address", keyPrefix)
+			managedConfig[key] = oldConfig[key]
+			if managedConfig[key] == "" {
+				managedConfig[key] = volatile[key]
+			}
+		}
+
+		oldConfig = managedConfig
+
+		// Changes to the network's subnets reach a running NIC only through its own address keys, so otherwise a family keeps its state until restart.
+		kept := []string{}
+		for _, keyPrefix := range []string{"ipv4", "ipv6"} {
+			key := fmt.Sprintf("%s.address", keyPrefix)
+			configured := d.config[key]
+			if d.assignedAddresses[keyPrefix] != "" {
+				configured = ""
+			}
+
+			enabled := d.config[key] != "" || d.network.Config()[fmt.Sprintf("%s.subnets", keyPrefix)] != ""
+			if configured != rawOldConfig[key] || enabled == (oldConfig[key] != "") {
+				continue
+			}
+
+			d.config[key] = oldConfig[key]
+			kept = append(kept, keyPrefix)
+		}
+
+		changed := false
+		for _, keyPrefix := range []string{"ipv4", "ipv6"} {
+			key := fmt.Sprintf("%s.address", keyPrefix)
+			if oldConfig[key] != d.config[key] || (d.config[key] == "" && d.network.Config()[fmt.Sprintf("%s.subnets", keyPrefix)] != "" && !slices.Contains(kept, keyPrefix)) {
+				changed = true
+			}
+		}
+
+		if !changed {
+			return nil
+		}
+
+		// Registered first, as the assignment is stored in the database before the in-memory config.
+		reverter.Add(func() {
+			restore := map[string]string{}
+			for _, keyPrefix := range []string{"ipv4", "ipv6"} {
+				key := fmt.Sprintf("%s.address", keyPrefix)
+				restore[key] = volatile[key]
+			}
+
+			_ = d.volatileSet(restore)
+		})
+
+		// Check the new addresses are unique on the network, and assign one where the address was unset.
+		err := d.assignAddresses(kept)
+		if err != nil {
+			return err
+		}
+	}
+
+	oldRoutes, err := d.hostRoutes(oldConfig)
+	if err != nil {
+		return err
+	}
+
+	newRoutes, err := d.hostRoutes(d.config)
+	if err != nil {
+		return err
+	}
+
+	oldAddresses := nicRoutedAddresses(oldConfig)
+	newAddresses := nicRoutedAddresses(d.config)
+
+	removedRoutes := nicRoutedRoutesMissing(oldRoutes, newRoutes)
+	addedRoutes := nicRoutedRoutesMissing(newRoutes, oldRoutes)
+	removedAddresses := nicRoutedAddressesMissing(oldAddresses, newAddresses)
+	addedAddresses := nicRoutedAddressesMissing(newAddresses, oldAddresses)
+
+	if len(removedRoutes) == 0 && len(addedRoutes) == 0 && len(removedAddresses) == 0 && len(addedAddresses) == 0 {
+		return nil
+	}
+
+	oldDev := *d
+	oldDev.config = oldConfig
+
+	var enabled, disabled []string
+	for _, keyPrefix := range []string{"ipv4", "ipv6"} {
+		key := fmt.Sprintf("%s.address", keyPrefix)
+		wasEnabled := oldConfig[key] != ""
+		isEnabled := d.config[key] != ""
+		if wasEnabled == isEnabled {
+			continue
+		}
+
+		if isEnabled {
+			enabled = append(enabled, keyPrefix)
+		} else {
+			disabled = append(disabled, keyPrefix)
+		}
+	}
+
+	if d.effectiveParentName != "" && len(addedAddresses) > 0 {
+		err := d.checkIPAvailability(d.effectiveParentName, addedAddresses)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Remove the default routes of disabled IP families from the container first.
+	for _, keyPrefix := range disabled {
+		err := oldDev.delInstanceGateway(keyPrefix, reverter)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Remove host routes first, so traffic stops arriving for the old addresses (static routes before the addresses they go through).
+	for i := len(removedRoutes) - 1; i >= 0; i-- {
+		r := removedRoutes[i]
+
+		// Registered first, as a failure can leave the route in some of its tables (re-adding replaces those).
+		reverter.Add(func() { _ = d.addHostRoute(r.route, r.via, r.family, r.tables) })
+
+		err := d.delHostRoute(r, oldConfig["vrf"])
+		if err != nil {
+			return fmt.Errorf("Failed removing host route %q: %w", r.route, err)
+		}
+	}
+
+	for _, address := range removedAddresses {
+		if d.effectiveParentName != "" {
+			np := ip.NeighProxy{
+				DevName: nicRoutedNeighProxyDevice(d.effectiveParentName, address),
+				Addr:    address,
+			}
+
+			err := networkNeighProxyDeleteIfNeeded(d.state, d.inst, d.name, np)
+			if err != nil {
+				return fmt.Errorf("Failed removing neighbor proxy %q from %q: %w", np.Addr.String(), np.DevName, err)
+			}
+
+			reverter.Add(func() { _ = np.Add() })
+		}
+
+		if d.inst.Type() == instancetype.Container {
+			addr, err := d.instanceAddr(address)
 			if err != nil {
 				return err
 			}
-		} else if oldDevices[d.name]["security.acls"] != "" {
-			d.removeFilters()
+
+			err = addr.Delete()
+			if err != nil && !errors.Is(err, unix.EADDRNOTAVAIL) {
+				return fmt.Errorf("Failed removing address %q from the instance: %w", addr.Address, err)
+			}
+
+			if err == nil {
+				reverter.Add(func() { _ = addr.Add() })
+			}
+		}
+	}
+
+	for _, keyPrefix := range disabled {
+		addr := oldDev.hostGatewayAddr(keyPrefix, d.config["host_name"])
+		err := addr.Delete()
+		if err != nil && !errors.Is(err, unix.EADDRNOTAVAIL) {
+			return fmt.Errorf("Failed removing host gateway IP %q: %w", addr.Address, err)
 		}
 
-		return d.setNICLink()
+		if err == nil {
+			reverter.Add(func() { _ = addr.Add() })
+		}
+	}
+
+	// Set up the host end of enabled IP families as at start.
+	for _, keyPrefix := range enabled {
+		err := d.addHostGateway(keyPrefix, volatile, reverter)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, address := range addedAddresses {
+		if d.inst.Type() == instancetype.Container {
+			addr, err := d.instanceAddr(address)
+			if err != nil {
+				return err
+			}
+
+			err = addr.Add()
+			if err != nil && !errors.Is(err, unix.EEXIST) {
+				return fmt.Errorf("Failed adding address %q to the instance: %w", addr.Address, err)
+			}
+
+			if err == nil {
+				reverter.Add(func() { _ = addr.Delete() })
+			}
+		}
+
+		if d.effectiveParentName != "" {
+			np := ip.NeighProxy{
+				DevName: nicRoutedNeighProxyDevice(d.effectiveParentName, address),
+				Addr:    address,
+			}
+
+			err := np.Add()
+			if err != nil {
+				return fmt.Errorf("Failed adding neighbor proxy %q to %q: %w", np.Addr.String(), np.DevName, err)
+			}
+
+			reverter.Add(func() { _ = networkNeighProxyDeleteIfNeeded(d.state, d.inst, d.name, np) })
+		}
+	}
+
+	for _, keyPrefix := range enabled {
+		err := d.addInstanceGateway(keyPrefix, reverter)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Add host routes last, as they attract the traffic (addresses before the static routes that go through them).
+	for _, r := range addedRoutes {
+		// Registered first, as a failure can leave the route in some of its tables (deleting skips the others).
+		reverter.Add(func() { _ = d.delHostRoute(r, d.config["vrf"]) })
+
+		err := d.addHostRoute(r.route, r.via, r.family, r.tables)
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// hostGatewayAddr returns the gateway address of the IP family on the host end of the NIC.
+func (d *nicRouted) hostGatewayAddr(keyPrefix string, hostName string) *ip.Addr {
+	addr := &ip.Addr{DevName: hostName, Family: ip.FamilyV4}
+	subnetSize := 32
+	if keyPrefix == "ipv6" {
+		addr.Family = ip.FamilyV6
+		subnetSize = 128
+	}
+
+	// A link-local gateway gets a /64, so that the kernel installs a per-interface fe80::/64
+	// route, which dnsmasq needs to reach the instance's link-local address.
+	prefixLen := subnetSize
+	if keyPrefix == "ipv6" && d.dhcpEnabled("ipv6") {
+		prefixLen = 64
+	}
+
+	addr.Address = &net.IPNet{IP: d.ipHostAddress(keyPrefix), Mask: net.CIDRMask(prefixLen, subnetSize)}
+
+	return addr
+}
+
+// addHostGateway sets up the host end of the NIC for an IP family enabled on a running instance.
+func (d *nicRouted) addHostGateway(keyPrefix string, volatile map[string]string, reverter *revert.Reverter) error {
+	hostName := d.config["host_name"]
+
+	addr := d.hostGatewayAddr(keyPrefix, hostName)
+
+	// The instance already uses the link, so skip duplicate address detection, which would leave the gateway unreachable for a while.
+	if keyPrefix == "ipv6" {
+		addr.Flags = unix.IFA_F_NODAD
+	}
+
+	err := addr.Add()
+	if err != nil && !errors.Is(err, unix.EEXIST) {
+		return fmt.Errorf("Failed adding host gateway IP %q: %w", addr.Address, err)
+	}
+
+	if err == nil {
+		reverter.Add(func() { _ = addr.Delete() })
+	}
+
+	err = localUtil.SysctlSet(fmt.Sprintf("net/%s/conf/%s/forwarding", keyPrefix, hostName), "1")
+	if err != nil {
+		return err
+	}
+
+	// A parent created for the NIC needs the sysctls of the new family.
+	if d.effectiveParentName != "" && util.IsTrue(volatile["last_state.created"]) {
+		err = d.setupParentSysctls(d.effectiveParentName)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// instanceGatewayRoutes returns the routes a container gets for the default gateway of an IP family, as liblxc adds them.
+func (d *nicRouted) instanceGatewayRoutes(keyPrefix string) ([]*ip.Route, error) {
+	if d.inst.Type() != instancetype.Container || !nicHasAutoGateway(d.config[fmt.Sprintf("%s.gateway", keyPrefix)]) {
+		return nil, nil
+	}
+
+	pid := d.inst.InitPID()
+	if pid <= 0 {
+		return nil, errors.New("Failed getting the instance's init PID")
+	}
+
+	netns := fmt.Sprintf("/proc/%d/ns/net", pid)
+	gateway := d.ipHostAddress(keyPrefix)
+	family := ip.FamilyV4
+	mask := net.CIDRMask(32, 32)
+	if keyPrefix == "ipv6" {
+		family = ip.FamilyV6
+		mask = net.CIDRMask(128, 128)
+	}
+
+	routes := []*ip.Route{}
+
+	// The instance's addresses are host routes, so a gateway that isn't link-local needs a route of its own.
+	if !gateway.IsLinkLocalUnicast() || family == ip.FamilyV4 {
+		routes = append(routes, &ip.Route{DevName: d.config["name"], Route: &net.IPNet{IP: gateway, Mask: mask}, Family: family, NetNS: netns})
+	}
+
+	routes = append(routes, &ip.Route{DevName: d.config["name"], Via: gateway, Family: family, NetNS: netns})
+
+	return routes, nil
+}
+
+// addInstanceGateway adds the default route of an IP family enabled on a running container.
+func (d *nicRouted) addInstanceGateway(keyPrefix string, reverter *revert.Reverter) error {
+	routes, err := d.instanceGatewayRoutes(keyPrefix)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range routes {
+		err := r.Add()
+		if err != nil && !errors.Is(err, unix.EEXIST) {
+			return fmt.Errorf("Failed adding the %s default gateway to the instance: %w", keyPrefix, err)
+		}
+
+		if err == nil {
+			reverter.Add(func() { _ = r.Delete() })
+		}
+	}
+
+	return nil
+}
+
+// delInstanceGateway removes the default route of an IP family disabled on a running container.
+func (d *nicRouted) delInstanceGateway(keyPrefix string, reverter *revert.Reverter) error {
+	routes, err := d.instanceGatewayRoutes(keyPrefix)
+	if err != nil {
+		return err
+	}
+
+	for i := len(routes) - 1; i >= 0; i-- {
+		r := routes[i]
+
+		err := r.Delete()
+		if err != nil && !errors.Is(err, unix.ESRCH) {
+			return fmt.Errorf("Failed removing the %s default gateway from the instance: %w", keyPrefix, err)
+		}
+
+		if err == nil {
+			reverter.Add(func() { _ = r.Add() })
+		}
+	}
+
+	return nil
+}
+
+// instanceAddr returns the address on the NIC inside the container's network namespace.
+func (d *nicRouted) instanceAddr(address net.IP) (*ip.Addr, error) {
+	pid := d.inst.InitPID()
+	if pid <= 0 {
+		return nil, errors.New("Failed getting the instance's init PID")
+	}
+
+	addr := &ip.Addr{
+		DevName: d.config["name"],
+		NetNS:   fmt.Sprintf("/proc/%d/ns/net", pid),
+	}
+
+	if address.To4() != nil {
+		addr.Address = &net.IPNet{IP: address, Mask: net.CIDRMask(32, 32)}
+		addr.Family = ip.FamilyV4
+		addr.NoBroadcast = true
+	} else {
+		addr.Address = &net.IPNet{IP: address, Mask: net.CIDRMask(128, 128)}
+		addr.Family = ip.FamilyV6
+	}
+
+	return addr, nil
 }
 
 // setFilters applies the network ACLs in security.acls to the host-side interface.
@@ -1844,7 +2279,7 @@ func (d *nicRouted) stopDHCP() error {
 }
 
 // assignAddresses assigns free addresses from the network's subnets to the IP families without a configured address.
-func (d *nicRouted) assignAddresses() error {
+func (d *nicRouted) assignAddresses(skip []string) error {
 	if d.network == nil {
 		return nil
 	}
@@ -1880,7 +2315,7 @@ func (d *nicRouted) assignAddresses() error {
 
 	families := []string{}
 	for _, family := range []string{"ipv4", "ipv6"} {
-		if d.config[fmt.Sprintf("%s.address", family)] == "" && d.network.Config()[fmt.Sprintf("%s.subnets", family)] != "" {
+		if d.config[fmt.Sprintf("%s.address", family)] == "" && d.network.Config()[fmt.Sprintf("%s.subnets", family)] != "" && !slices.Contains(skip, family) {
 			families = append(families, family)
 		}
 	}
@@ -2143,4 +2578,52 @@ func (d *nicRouted) routedNICConfigValue(nicConfig deviceConfig.Device, key stri
 	}
 
 	return n.Config()[key]
+}
+
+// nicRoutedAddresses returns the instance addresses of both IP families in the config.
+func nicRoutedAddresses(config deviceConfig.Device) []net.IP {
+	addresses := []net.IP{}
+
+	for _, key := range []string{"ipv4.address", "ipv6.address"} {
+		for _, addrStr := range util.SplitNTrimSpace(config[key], ",", -1, true) {
+			address := net.ParseIP(addrStr)
+			if address != nil {
+				addresses = append(addresses, address)
+			}
+		}
+	}
+
+	return addresses
+}
+
+// nicRoutedAddressesMissing returns the addresses of list that aren't in other.
+func nicRoutedAddressesMissing(list []net.IP, other []net.IP) []net.IP {
+	missing := []net.IP{}
+
+	for _, address := range list {
+		found := slices.ContainsFunc(other, func(o net.IP) bool { return o.Equal(address) })
+		if !found {
+			missing = append(missing, address)
+		}
+	}
+
+	return missing
+}
+
+// nicRoutedRoutesMissing returns the host routes of list that aren't in other, in their order in list.
+func nicRoutedRoutesMissing(list []nicRoutedHostRoute, other []nicRoutedHostRoute) []nicRoutedHostRoute {
+	key := func(r nicRoutedHostRoute) string {
+		return fmt.Sprintf("%s %s %s", r.route.String(), r.via.String(), strings.Join(r.tables, ","))
+	}
+
+	missing := []nicRoutedHostRoute{}
+
+	for _, r := range list {
+		found := slices.ContainsFunc(other, func(o nicRoutedHostRoute) bool { return key(o) == key(r) })
+		if !found {
+			missing = append(missing, r)
+		}
+	}
+
+	return missing
 }

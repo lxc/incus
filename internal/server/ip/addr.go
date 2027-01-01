@@ -15,26 +15,78 @@ type Addr struct {
 	Scope   string
 	Family  Family
 	Flags   int
+
+	// NetNS is the path of the network namespace the device is in, empty for the current one.
+	NetNS string
+
+	// NoBroadcast adds an IPv4 address without a broadcast address.
+	NoBroadcast bool
+}
+
+// netlinkAddr returns the address as a netlink address on its device.
+func (a *Addr) netlinkAddr(h *netlink.Handle) (netlink.Link, *netlink.Addr, error) {
+	scope, err := a.scopeNum()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	link, err := h.LinkByName(a.DevName)
+	if err != nil {
+		return nil, nil, fmt.Errorf("Failed to get link %q: %w", a.DevName, err)
+	}
+
+	addr := &netlink.Addr{
+		IPNet: a.Address,
+		Scope: scope,
+		Flags: a.Flags,
+	}
+
+	if a.NoBroadcast {
+		addr.Broadcast = net.IPv4zero
+	}
+
+	return link, addr, nil
 }
 
 // Add adds new protocol address.
 func (a *Addr) Add() error {
-	scope, err := a.scopeNum()
+	h, err := netnsHandle(a.NetNS)
 	if err != nil {
 		return err
 	}
 
-	err = netlink.AddrAdd(&netlink.GenericLink{
-		LinkAttrs: netlink.LinkAttrs{
-			Name: a.DevName,
-		},
-	}, &netlink.Addr{
-		IPNet: a.Address,
-		Scope: scope,
-		Flags: a.Flags,
-	})
+	defer func() { _ = h.Close() }()
+
+	link, addr, err := a.netlinkAddr(h)
+	if err != nil {
+		return err
+	}
+
+	err = h.AddrAdd(link, addr)
 	if err != nil {
 		return fmt.Errorf("Failed to add address %q: %w", a.Address.String(), err)
+	}
+
+	return nil
+}
+
+// Delete removes the protocol address.
+func (a *Addr) Delete() error {
+	h, err := netnsHandle(a.NetNS)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = h.Close() }()
+
+	link, addr, err := a.netlinkAddr(h)
+	if err != nil {
+		return err
+	}
+
+	err = h.AddrDel(link, addr)
+	if err != nil {
+		return fmt.Errorf("Failed to delete address %q: %w", a.Address.String(), err)
 	}
 
 	return nil

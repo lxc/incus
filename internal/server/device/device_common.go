@@ -23,6 +23,14 @@ type deviceCommon struct {
 	state       *state.State
 	volatileGet func() map[string]string
 	volatileSet func(map[string]string) error
+	instType    instancetype.Type // Set by loadConfig, for a device without an instance.
+}
+
+// loadConfig stores the daemon state, the unvalidated config and the instance type, without an instance.
+func (d *deviceCommon) loadConfig(s *state.State, instType instancetype.Type, conf deviceConfig.Device) {
+	d.config = conf
+	d.state = s
+	d.instType = instType
 }
 
 // init stores the Instance, daemon state, device name and config into device.
