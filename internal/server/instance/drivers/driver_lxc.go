@@ -768,6 +768,16 @@ func (d *lxc) init() error {
 	return nil
 }
 
+// hostname returns the hostname to use inside the container.
+func (d *lxc) hostname() string {
+	hostname := d.expandedConfig["linux.sysctl.kernel.hostname"]
+	if hostname != "" {
+		return hostname
+	}
+
+	return d.Name()
+}
+
 func (d *lxc) initLXC(config bool) (*liblxc.Container, error) {
 	d.cMu.Lock()
 	defer d.cMu.Unlock()
@@ -1070,7 +1080,7 @@ func (d *lxc) initLXC(config bool) (*liblxc.Container, error) {
 	}
 
 	// Setup the hostname
-	err = lxcSetConfigItem(cc, "lxc.uts.name", d.Name())
+	err = lxcSetConfigItem(cc, "lxc.uts.name", d.hostname())
 	if err != nil {
 		return nil, err
 	}
@@ -1437,6 +1447,11 @@ func (d *lxc) initLXC(config bool) (*liblxc.Container, error) {
 		//  shortdesc: Override for the corresponding `sysctl` setting in the container
 		after, ok := strings.CutPrefix(k, "linux.sysctl.")
 		if ok {
+			// The hostname is set through the UTS namespace instead.
+			if after == "kernel.hostname" {
+				continue
+			}
+
 			sysctlSuffix := after
 			sysctlKey := fmt.Sprintf("lxc.sysctl.%s", sysctlSuffix)
 			err = lxcSetConfigItem(cc, sysctlKey, v)
@@ -2864,6 +2879,12 @@ func (d *lxc) startCommon() (string, []func() error, error) {
 			return "", nil, errors.New("Invalid OCI container: /etc isn't a directory")
 		}
 
+		// Keep the instance name resolvable when the hostname is overridden.
+		hostNames := d.hostname()
+		if hostNames != d.name {
+			hostNames += " " + d.name
+		}
+
 		err = instRoot.WriteFile("network/hosts", fmt.Appendf(nil, `127.0.0.1   localhost
 127.0.1.1   %s
 
@@ -2872,7 +2893,7 @@ fe00::0 ip6-localnet
 ff00::0 ip6-mcastprefix
 ff02::1 ip6-allnodes
 ff02::2 ip6-allrouters
-`, d.name), 0o644)
+`, hostNames), 0o644)
 		if err != nil {
 			return "", nil, err
 		}

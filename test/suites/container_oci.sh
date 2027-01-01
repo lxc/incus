@@ -32,6 +32,15 @@ test_container_oci() {
     incus start caddy
     [ "$(incus exec caddy -- printenv CADDY_VERSION)" = "custom" ]
     incus exec caddy -- printenv XDG_CONFIG_HOME | grep -q .
+
+    # The hostname follows the instance name unless overridden.
+    [ "$(incus exec caddy -- hostname)" = "caddy" ]
+    incus stop -f caddy
+    incus config set caddy linux.sysctl.kernel.hostname=caddy.example.net
+    incus start caddy
+    [ "$(incus exec caddy -- hostname)" = "caddy.example.net" ]
+    [ "$(incus exec caddy -- hostname -f)" = "caddy.example.net" ]
+    incus exec caddy -- grep -qxF "127.0.1.1   caddy.example.net caddy" /etc/hosts
     incus delete -f caddy
 
     # The entry point keys are populated from the image and follow it across rebuilds unless overridden.
