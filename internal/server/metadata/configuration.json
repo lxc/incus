@@ -3556,6 +3556,16 @@
 						}
 					},
 					{
+						"security.no_new_privileges": {
+							"condition": "container",
+							"defaultdesc": "`false`",
+							"liveupdate": "no",
+							"longdesc": "When enabled, the kernel sets `no_new_privs` on the container's init process.\nIts descendants inherit the flag, so `setuid` and `setgid` programs and file capabilities cannot grant additional privileges.\nThis can prevent tools such as `sudo` from working.",
+							"shortdesc": "Whether to prevent processes from gaining privileges on exec",
+							"type": "bool"
+						}
+					},
+					{
 						"security.privileged": {
 							"condition": "container",
 							"defaultdesc": "`false`",

@@ -115,6 +115,12 @@ test_security() {
         # Verify that unprivileged container can be created
         incus launch testimage c1
 
+        # Verify that no_new_privs is enforced
+        ! incus config set c1 security.no_new_privileges=invalid || false
+        incus config set c1 security.no_new_privileges=true
+        incus restart c1 --force
+        incus exec c1 -- grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/1/status
+
         # Verify that we can't be tricked into using privileged containers
         ! incus config set c1 security.privileged true || false
         ! incus config set c1 raw.idmap "both 0 1000" || false

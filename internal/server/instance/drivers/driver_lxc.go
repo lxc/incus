@@ -1149,6 +1149,14 @@ func (d *lxc) initLXC(config bool) (*liblxc.Container, error) {
 		}
 	}
 
+	// Setup no_new_privs
+	if util.IsTrue(d.expandedConfig["security.no_new_privileges"]) {
+		err = lxcSetConfigItem(cc, "lxc.no_new_privs", "1")
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Setup idmap
 	idmapset, err := d.NextIdmap()
 	if err != nil {
