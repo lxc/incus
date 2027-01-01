@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 
 	"github.com/lxc/incus/v7/internal/linux"
 	"github.com/lxc/incus/v7/internal/server/operations"
@@ -28,8 +30,9 @@ const Qcow2ConfigVolumeBase = "instance"
 
 // Bitmap represents a dirty bitmap.
 type Bitmap struct {
-	Name        string `json:"name"`
-	Granularity int64  `json:"granularity"`
+	Name        string   `json:"name"`
+	Granularity int64    `json:"granularity"`
+	Flags       []string `json:"flags"`
 }
 
 // FormatData contains format specific data.
@@ -145,6 +148,35 @@ func Qcow2Rebase(path string, backingPath string) error {
 	_, err := subprocess.RunCommand("qemu-img", "rebase", "-u", "-b", backingPath, "-F", "qcow2", path)
 	if err != nil {
 		return err
+	}
+
+	return nil
+}
+
+// Qcow2CopyBitmaps copies the dirty bitmaps of a qcow2 image into another one, neither may be in use.
+func Qcow2CopyBitmaps(srcPath string, dstPath string) error {
+	info, err := Qcow2Info(srcPath)
+	if err != nil {
+		return err
+	}
+
+	for _, bitmap := range info.FormatSpecific.Data.Bitmaps {
+		// A bitmap left in use can't be trusted.
+		if slices.Contains(bitmap.Flags, "in-use") {
+			continue
+		}
+
+		args := []string{"bitmap", "-f", "qcow2", "--add", "-g", strconv.FormatInt(bitmap.Granularity, 10)}
+		if !slices.Contains(bitmap.Flags, "auto") {
+			args = append(args, "--disable")
+		}
+
+		args = append(args, "--merge", bitmap.Name, "-b", srcPath, "-F", "qcow2", dstPath, bitmap.Name)
+
+		_, err := subprocess.RunCommand("qemu-img", args...)
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil

@@ -9973,7 +9973,13 @@ func (b *backend) qcow2CreateSnapshot(vol drivers.Volume, snapVol drivers.Volume
 			return drivers.Qcow2Create(parentDiskPath, "", int64(imgInfo.VirtualSize))
 		}
 
-		return drivers.Qcow2Create(parentDiskPath, snapVolDevPath, 0)
+		err := drivers.Qcow2Create(parentDiskPath, snapVolDevPath, 0)
+		if err != nil {
+			return err
+		}
+
+		// Writes are tracked in the new layer from now on.
+		return drivers.Qcow2CopyBitmaps(snapVolDevPath, parentDiskPath)
 	}, op)
 	if err != nil {
 		return nil, err
