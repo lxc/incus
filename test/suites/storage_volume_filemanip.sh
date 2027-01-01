@@ -107,7 +107,15 @@ test_storage_volume_filemanip() {
     incus launch testimage filemanip
     pool="incustest-$(basename "${INCUS_DIR}")"
     incus storage volume create "${pool}" vol1
+
+    # Files pushed right after the volume gets shifted must be owned by the container's root.
+    incus storage volume file push "${TEST_DIR}"/filemanip "${pool}" vol1/pre-shift
     incus storage volume attach "${pool}" vol1 filemanip vol1 /v1
+    incus storage volume file push "${TEST_DIR}"/filemanip "${pool}" vol1/post-shift
+    [ "$(incus exec filemanip -- stat -c "%u:%g" /v1/pre-shift)" = "0:0" ]
+    [ "$(incus exec filemanip -- stat -c "%u:%g" /v1/post-shift)" = "0:0" ]
+    incus storage volume file delete "${pool}" vol1/pre-shift
+    incus storage volume file delete "${pool}" vol1/post-shift
 
     # missing files should return 404
     err=$(my_curl -o /dev/null -w "%{http_code}" -X GET "https://${INCUS_ADDR}/1.0/instances/filemanip/files?path=/tmp/foo")
