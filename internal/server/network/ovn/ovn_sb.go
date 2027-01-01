@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v7"
 	"github.com/go-logr/logr"
 	ovsdbCache "github.com/ovn-kubernetes/libovsdb/cache"
 	ovsdbClient "github.com/ovn-kubernetes/libovsdb/client"
@@ -21,7 +20,7 @@ import (
 
 // SB client.
 type SB struct {
-	client ovsdbClient.Client
+	client *timeoutClient
 	cookie ovsdbClient.MonitorCookie
 }
 
@@ -35,7 +34,8 @@ func NewSB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 
 	discard := logr.Discard()
 
-	options := []ovsdbClient.Option{ovsdbClient.WithLogger(&discard), ovsdbClient.WithInactivityCheck(20*time.Second, 5*time.Second, &backoff.ZeroBackOff{})}
+	reconnect := newReconnectBackOff()
+	options := []ovsdbClient.Option{ovsdbClient.WithLogger(&discard), ovsdbClient.WithInactivityCheck(20*time.Second, 5*time.Second, reconnect)}
 	for entry := range strings.SplitSeq(dbAddr, ",") {
 		options = append(options, ovsdbClient.WithEndpoint(entry))
 	}
@@ -189,15 +189,19 @@ func NewSB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 
 	// Create the SB struct.
 	client := &SB{
-		client: &timeoutClient{Client: ovn, name: "southbound"},
+		client: &timeoutClient{Client: ovn, reconnect: reconnect, name: "southbound"},
 		cookie: monitorCookie,
 	}
 
-	// Set finalizer to stop the monitor.
+	// Set finalizer to close the client.
 	runtime.SetFinalizer(client, func(o *SB) {
-		_ = ovn.MonitorCancel(context.Background(), o.cookie)
-		ovn.Close()
+		o.Close()
 	})
 
 	return client, nil
+}
+
+// Close stops the monitor and disconnects from the database.
+func (o *SB) Close() {
+	o.client.close(o.cookie)
 }
