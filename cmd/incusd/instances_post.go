@@ -2341,7 +2341,6 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 
 		pullReq := api.InstanceSnapshotPost{
 			Migration: true,
-			Live:      req.Source.Live,
 		}
 
 		op, err := client.MigrateInstanceSnapshot(cName, sName, pullReq)
@@ -2352,9 +2351,9 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 		opAPI = op.Get()
 	} else {
 		instanceOnly := req.Source.InstanceOnly
+		// A copy leaves the source running, same as when done locally.
 		pullReq := api.InstancePost{
 			Migration:    true,
-			Live:         req.Source.Live,
 			InstanceOnly: instanceOnly,
 			Devices:      req.Devices,
 		}
@@ -2385,6 +2384,7 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 	req.Source.Websockets = websockets
 	req.Source.Source = ""
 	req.Source.Project = ""
+	req.Source.Live = false
 
 	// Run the migration (internally, keeping the request for the requestor).
 	return createFromMigration(ctx, s, r, projectName, profiles, req, true)
