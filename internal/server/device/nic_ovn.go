@@ -1304,7 +1304,7 @@ func (d *nicOVN) Start() (*deviceConfig.RunConfig, error) {
 	}
 
 	// Return instance network interface configuration (if not nested).
-	if saveData["host_name"] != "" {
+	if d.config["nested"] == "" {
 		runConf.NetworkInterface = []deviceConfig.RunConfigItem{
 			{Key: "type", Value: "phys"},
 			{Key: "name", Value: d.config["name"]},
