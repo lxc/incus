@@ -122,6 +122,7 @@ var patches = []patch{
 	{name: "network_ovn_router_policy_uplink_spoofing", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNRouterPolicy)},
 	{name: "network_ovn_acl_rules", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLAddressSets)},
 	{name: "network_ovn_acl_direction", stage: patchPostDaemonStorage, run: patchGenericNetwork(patchNetworkOVNACLAddressSets)},
+	{name: "network_vtep_evpn_renumber", stage: patchPostDaemonStorage, run: patchNetworkVTEPEVPNRenumber},
 }
 
 type patchRun func(name string, d *Daemon) error
@@ -2731,4 +2732,41 @@ func patchNetworkOVNRouterPolicy(_ string, d *Daemon) error {
 	}
 
 	return nil
+}
+
+// patchNetworkVTEPEVPNRenumber moves the prototype vtep and evpn networks to their types after the
+// routed type, which took the type of vtep. The config keys of each type decide, so it runs safely twice.
+func patchNetworkVTEPEVPNRenumber(_ string, d *Daemon) error {
+	return d.State().DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		// Only evpn networks have a VNI.
+		stmt := `
+UPDATE networks SET type=?
+WHERE type IN (?, ?)
+AND id IN (SELECT network_id FROM networks_config WHERE key='vxlan.vni')
+`
+		_, err := tx.Tx().ExecContext(ctx, stmt, db.NetworkTypeEVPN, db.NetworkTypeRouted, db.NetworkTypeVTEP)
+		if err != nil {
+			return fmt.Errorf("Failed moving evpn networks: %w", err)
+		}
+
+		// A vtep network has keys that a routed network doesn't have, or an evpn network uses it.
+		stmt = `
+UPDATE networks SET type=?
+WHERE type=?
+AND (
+	id IN (SELECT network_id FROM networks_config WHERE key IN ('local', 'port', 'evpn.route_target.asn'))
+	OR EXISTS (
+		SELECT 1 FROM networks AS evpn
+		JOIN networks_config ON networks_config.network_id=evpn.id AND networks_config.key='network'
+		WHERE evpn.type=? AND evpn.project_id=networks.project_id AND networks_config.value=networks.name
+	)
+)
+`
+		_, err = tx.Tx().ExecContext(ctx, stmt, db.NetworkTypeVTEP, db.NetworkTypeRouted, db.NetworkTypeEVPN)
+		if err != nil {
+			return fmt.Errorf("Failed moving vtep networks: %w", err)
+		}
+
+		return nil
+	})
 }

@@ -95,6 +95,7 @@ EPEL
 ES
 ESA
 ETag
+EVPN
 failover
 formatters
 FQDNs
@@ -412,3 +413,8 @@ ZFS
 zpool
 zpools
 Fibre
+FRR
+VNI
+VNIs
+VTEP
+VTEPs
