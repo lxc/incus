@@ -9965,8 +9965,8 @@ func (b *backend) qcow2CreateSnapshot(vol drivers.Volume, snapVol drivers.Volume
 				return err
 			}
 
-			// A batched overlay records its backing file now, as there's no chance to do it once it's in use.
-			if batch != nil {
+			// Record the backing file now when there's no chance to do it once the overlay is in use.
+			if batch != nil || stateful {
 				return drivers.Qcow2CreateOverlay(parentDiskPath, snapVolDevPath, int64(imgInfo.VirtualSize))
 			}
 

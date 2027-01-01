@@ -8906,6 +8906,9 @@ func (d *qemu) Unfreeze() error {
 		return err
 	}
 
+	// The VM may have been frozen during a stateful snapshot.
+	d.mergeQcow2SnapshotBitmaps(monitor)
+
 	d.resyncAgentClock()
 	d.state.Events.SendLifecycle(d.project.Name, lifecycle.InstanceResumed.Event(d, nil))
 	return nil
@@ -8977,6 +8980,8 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 		if err != nil {
 			return err
 		}
+
+		d.mergeQcow2SnapshotBitmaps(monitor)
 
 		d.resyncAgentClock()
 	}
@@ -16115,10 +16120,46 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 
 	reverter.Add(cleanup)
 
+	// A saved state leaves the disk inactive with its dirty bitmaps out of reach.
+	var activateErr error
+	if stateful {
+		activateErr = monitor.BlockdevSetActive(currentRootNode, true)
+		if activateErr != nil && !errors.Is(activateErr, qmp.ErrCommandNotFound) {
+			d.logger.Warn("Failed activating the disk, its dirty bitmaps stay on the snapshot", logger.Ctx{"device": devName, "err": activateErr})
+		}
+	}
+
 	// Take a snapshot of the root disk and redirect writes to the snapshot disk.
 	actions, err := d.qcow2SnapshotActions(monitor, currentRootNode, nextOverlayName)
 	if err != nil {
 		return err
+	}
+
+	// QEMU versions that can't activate a disk only get at its bitmaps once the VM resumes.
+	// Start tracking on the overlay now, the earlier content gets merged in on resume.
+	if errors.Is(activateErr, qmp.ErrCommandNotFound) {
+		info, err := storageDrivers.Qcow2Info(backingFilename)
+		if err != nil {
+			return err
+		}
+
+		for _, bitmap := range info.FormatSpecific.Data.Bitmaps {
+			isBitmap := func(action qmp.TransactionAction) bool { return action.Data["name"] == bitmap.Name }
+			if slices.Contains(bitmap.Flags, "in-use") || slices.ContainsFunc(actions, isBitmap) {
+				continue
+			}
+
+			actions = append(actions, qmp.TransactionAction{
+				Type: "block-dirty-bitmap-add",
+				Data: map[string]any{
+					"node":        nextOverlayName,
+					"name":        bitmap.Name,
+					"granularity": bitmap.Granularity,
+					"persistent":  true,
+					"disabled":    !slices.Contains(bitmap.Flags, "auto"),
+				},
+			})
+		}
 	}
 
 	err = monitor.RunTransaction(actions)
@@ -16132,14 +16173,8 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 	})
 
 	// Update metadata of the backing file.
-	// Use the Qcow2Rebase method when performing stateful snapshots.
-	// Using QMP to modify a volume that was added while the VM is paused can cause QEMU to crash.
-	if stateful {
-		err = storageDrivers.Qcow2Rebase(devPath, backingFilename)
-		if err != nil {
-			return err
-		}
-	} else {
+	// The overlay of a stateful snapshot already has it, as changing it on a paused VM can crash QEMU.
+	if !stateful {
 		err = monitor.ChangeBackingFile(nextOverlayName, nextOverlayName, backingFilename)
 		if err != nil {
 			return fmt.Errorf("Failed changing backing file: %w", err)
@@ -16148,6 +16183,69 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 
 	reverter.Success()
 	return nil
+}
+
+// mergeQcow2SnapshotBitmaps completes the dirty bitmaps of the disks with those of the layer below.
+// This is needed once a VM resumes from a stateful snapshot, merging again is harmless.
+func (d *qemu) mergeQcow2SnapshotBitmaps(monitor *qmp.Monitor) {
+	blockdevNames, err := monitor.QueryNamedBlockNodes()
+	if err != nil {
+		d.logger.Warn("Failed fetching block nodes names", logger.Ctx{"err": err})
+		return
+	}
+
+	for _, dev := range d.expandedDevices.Sorted() {
+		if dev.Config["type"] != "disk" {
+			continue
+		}
+
+		blockDevs := filterAndSortQcow2Blockdevs(blockdevNames, d.blockNodeName(linux.PathNameEncode(dev.Name)))
+		if len(blockDevs) < 2 {
+			continue
+		}
+
+		top := blockDevs[len(blockDevs)-1]
+		below := blockDevs[len(blockDevs)-2]
+
+		topBitmaps, err := monitor.BlockNodeDirtyBitmaps(top)
+		if err != nil {
+			d.logger.Warn("Failed fetching dirty bitmaps", logger.Ctx{"device": dev.Name, "err": err})
+			continue
+		}
+
+		belowBitmaps, err := monitor.BlockNodeDirtyBitmaps(below)
+		if err != nil {
+			d.logger.Warn("Failed fetching dirty bitmaps", logger.Ctx{"device": dev.Name, "err": err})
+			continue
+		}
+
+		for _, bitmap := range topBitmaps {
+			isBitmap := func(entry qmp.BlockDirtyInfo) bool { return entry.Name == bitmap.Name && !entry.Inconsistent }
+			if !slices.ContainsFunc(belowBitmaps, isBitmap) {
+				continue
+			}
+
+			err = monitor.RunTransaction([]qmp.TransactionAction{{
+				Type: "block-dirty-bitmap-merge",
+				Data: map[string]any{
+					"node":    top,
+					"target":  bitmap.Name,
+					"bitmaps": []map[string]string{{"node": below, "name": bitmap.Name}},
+				},
+			}})
+			if err == nil {
+				continue
+			}
+
+			// An incomplete bitmap is worse than none.
+			d.logger.Warn("Failed merging dirty bitmap, removing it", logger.Ctx{"device": dev.Name, "bitmap": bitmap.Name, "err": err})
+
+			err = monitor.RemoveDirtyBitmap(top, bitmap.Name)
+			if err != nil {
+				d.logger.Error("Failed removing incomplete dirty bitmap", logger.Ctx{"device": dev.Name, "bitmap": bitmap.Name, "err": err})
+			}
+		}
+	}
 }
 
 // qcow2SnapshotActions returns the actions putting an overlay on top of a disk.
