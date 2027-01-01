@@ -181,6 +181,10 @@ You can then display the log output for all logging rules in the ACL with the fo
 incus network acl show-log <ACL_name>
 ```
 
+```{important}
+Logs for {ref}`network-bridge` are gathered from the kernel logs, thus the `show-log` command will return ACL logs *for the current boot only*.
+```
+
 (network-acls-edit)=
 ## Edit an ACL
 
