@@ -4758,12 +4758,14 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 					return err
 				}
 
+				reverter.Success()
 				return nil
 			}
 
 			return err
 		}
 
+		reverter.Success()
 		return nil
 	}
 
@@ -4782,6 +4784,7 @@ func (b *backend) RestoreInstanceSnapshot(inst instance.Instance, src instance.I
 				return err
 			}
 
+			reverter.Success()
 			return nil
 		}
 
