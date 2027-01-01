@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/device/pci"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
 	"github.com/lxc/incus/v7/internal/server/ip"
+	"github.com/lxc/incus/v7/internal/server/network/ovs"
 	"github.com/lxc/incus/v7/internal/server/state"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/lxc/incus/v7/shared/subprocess"
@@ -474,10 +477,124 @@ func SRIOVGetSwitchAndPFID(parentDev string) (string, int, error) {
 	return string(physSwitchID), pfID, nil
 }
 
-// SRIOVFindFreeVFAndRepresentor tries to find a free SR-IOV virtual function of a PF connected to an OVS bridge.
-// To do this it first looks at the ports on the OVS bridge specified and identifies which ones are PF ports in
-// switchdev mode. It then tries to find a free VF on that PF and the representor port associated to the VF ID.
-// It returns the PF name, representor port name, VF name, VF ID, and parsed PCI device.
+// sriovInterfaceIndex returns the index field (ifindex or iflink) of an interface, or -1 if unavailable.
+func sriovInterfaceIndex(name string, field string) int {
+	content, err := os.ReadFile(filepath.Join(sysClassNet, name, field))
+	if err != nil {
+		return -1
+	}
+
+	index, err := strconv.Atoi(strings.TrimSpace(string(content)))
+	if err != nil {
+		return -1
+	}
+
+	return index
+}
+
+// sriovVethPeer returns the local peer of a veth interface, or an empty string if there is none.
+func sriovVethPeer(nics []fs.DirEntry, name string) string {
+	index := sriovInterfaceIndex(name, "ifindex")
+	peerIndex := sriovInterfaceIndex(name, "iflink")
+	if index < 0 || peerIndex < 0 || index == peerIndex {
+		return ""
+	}
+
+	// Both ends must point at each other, this rules out a peer living in another network namespace.
+	for _, nic := range nics {
+		if sriovInterfaceIndex(nic.Name(), "ifindex") == peerIndex && sriovInterfaceIndex(nic.Name(), "iflink") == index {
+			return nic.Name()
+		}
+	}
+
+	return ""
+}
+
+// sriovTunnelParents returns the switchdev PFs carrying the traffic of the interface holding the OVN tunnel address.
+func sriovTunnelParents(vswitch *ovs.VSwitch, nics []fs.DirEntry) []string {
+	encapIP, err := vswitch.GetOVNEncapIP(context.TODO())
+	if err != nil {
+		return nil
+	}
+
+	// Find the interface holding the tunnel address.
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+
+	var pending []string
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if ok && ipNet.IP.Equal(encapIP) {
+				pending = append(pending, iface.Name)
+			}
+		}
+	}
+
+	// Walk down through VLANs, bonds and bridges until reaching the PFs.
+	var parents []string
+	seen := map[string]struct{}{}
+	for len(pending) > 0 {
+		name := pending[0]
+		pending = pending[1:]
+
+		_, ok := seen[name]
+		if ok {
+			continue
+		}
+
+		seen[name] = struct{}{}
+
+		_, _, err := SRIOVGetSwitchAndPFID(name)
+		if err == nil {
+			parents = append(parents, name)
+			continue
+		}
+
+		entries, err := os.ReadDir(filepath.Join(sysClassNet, name))
+		if err != nil {
+			continue
+		}
+
+		hasLower := false
+		for _, entry := range entries {
+			lower, ok := strings.CutPrefix(entry.Name(), "lower_")
+			if ok {
+				hasLower = true
+				pending = append(pending, lower)
+			}
+		}
+
+		if hasLower {
+			continue
+		}
+
+		// A veth pair connects the host to a bridge (as done by IncusOS), continue from that bridge.
+		peer := sriovVethPeer(nics, name)
+		if peer == "" {
+			continue
+		}
+
+		master, err := os.Readlink(filepath.Join(sysClassNet, peer, "master"))
+		if err == nil {
+			pending = append(pending, filepath.Base(master))
+		}
+	}
+
+	return parents
+}
+
+// SRIOVFindFreeVFAndRepresentor tries to find a free SR-IOV virtual function usable for OVN hardware acceleration.
+// It considers the switchdev PFs carrying the OVN tunnel traffic and those connected to the OVS integration bridge.
+// It then tries to find a free VF on one of those PFs and the representor port associated to the VF ID.
+// It returns the PF name, representor port name, VF name, VF ID and VF PCI device.
 func SRIOVFindFreeVFAndRepresentor(s *state.State, ovsBridgeName string, preferredDriver string) (string, string, string, int, pci.Device, error) {
 	nics, err := os.ReadDir(sysClassNet)
 	if err != nil {
@@ -495,8 +612,16 @@ func SRIOVFindFreeVFAndRepresentor(s *state.State, ovsBridgeName string, preferr
 		return "", "", "", -1, pci.Device{}, fmt.Errorf("Failed to get port list: %w", err)
 	}
 
-	// Iterate through the list of ports and identify the PFs by trying to locate a VF (virtual function).
+	// Prefer the PFs carrying the tunnel traffic as those can offload the encapsulation.
+	candidates := sriovTunnelParents(vswitch, nics)
 	for _, port := range ports {
+		if !slices.Contains(candidates, port) {
+			candidates = append(candidates, port)
+		}
+	}
+
+	// Iterate through the candidates and identify the PFs by trying to locate a VF (virtual function).
+	for _, port := range candidates {
 		physSwitchID, pfID, err := SRIOVGetSwitchAndPFID(port)
 		if err != nil {
 			continue
