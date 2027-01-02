@@ -518,21 +518,33 @@ func ACLNetworkUsage(s *state.State, aclProjectName string, aclNames []string, a
 
 	// Find all networks and instance/profile NICs that use any of the specified Network ACLs.
 	err := ACLUsedBy(s, aclProjectName, func(ctx context.Context, tx *db.ClusterTx, matchedACLNames []string, usageType any, devName string, nicConfig map[string]string) error {
+		routedNIC := aclIsRoutedNIC(nicConfig)
+
+		var networkID int64
+		var network *api.Network
+
+		if nicConfig["network"] != "" {
+			var err error
+
+			networkID, network, _, err = tx.GetNetworkInAnyState(ctx, aclProjectName, nicConfig["network"])
+			if err != nil {
+				return fmt.Errorf("Failed to load network %q: %w", nicConfig["network"], err)
+			}
+
+			// NICs on a managed routed network apply ACLs the same way as those without a network.
+			routedNIC = network.Type == "routed"
+		}
+
 		switch u := usageType.(type) {
 		case dbCluster.Profile:
 			// A routed NIC in a profile is applied through the instances using the profile.
-			if aclIsRoutedNIC(nicConfig) {
+			if routedNIC {
 				return nil
 			}
 
 			// Bridged NICs that aren't linked to a managed network are tracked through the instances using the profile.
 			if nicConfig["network"] == "" {
 				return nil
-			}
-
-			networkID, network, _, err := tx.GetNetworkInAnyState(ctx, aclProjectName, nicConfig["network"])
-			if err != nil {
-				return fmt.Errorf("Failed to load network %q: %w", nicConfig["network"], err)
 			}
 
 			if slices.Contains(supportedNetTypes, network.Type) {
@@ -548,7 +560,7 @@ func ACLNetworkUsage(s *state.State, aclProjectName string, aclNames []string, a
 			}
 
 		case db.InstanceArgs:
-			if aclIsRoutedNIC(nicConfig) {
+			if routedNIC {
 				key := fmt.Sprintf("routed/%s/%s/%s", u.Project, u.Name, devName)
 				aclNets[key] = NetworkACLUsage{
 					Type:         "routed",
@@ -575,11 +587,6 @@ func ACLNetworkUsage(s *state.State, aclProjectName string, aclNames []string, a
 				}
 
 				return nil
-			}
-
-			networkID, network, _, err := tx.GetNetworkInAnyState(ctx, aclProjectName, nicConfig["network"])
-			if err != nil {
-				return fmt.Errorf("Failed to load network %q: %w", nicConfig["network"], err)
 			}
 
 			if slices.Contains(supportedNetTypes, network.Type) {
