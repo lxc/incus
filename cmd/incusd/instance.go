@@ -22,6 +22,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/db"
 	dbCluster "github.com/lxc/incus/v7/internal/server/db/cluster"
 	"github.com/lxc/incus/v7/internal/server/db/operationtype"
+	deviceConfig "github.com/lxc/incus/v7/internal/server/device/config"
 	"github.com/lxc/incus/v7/internal/server/instance"
 	instanceDrivers "github.com/lxc/incus/v7/internal/server/instance/drivers"
 	"github.com/lxc/incus/v7/internal/server/instance/instancetype"
@@ -405,6 +406,7 @@ func instanceCreateAsCopy(s *state.State, opts instanceCreateAsCopyOpts, op *ope
 	var instOp *operationlock.InstanceOperation
 	var err error
 	var cleanup revert.Hook
+	var refreshDevices deviceConfig.Devices
 
 	reverter := revert.New()
 	defer reverter.Fail()
@@ -430,6 +432,23 @@ func instanceCreateAsCopy(s *state.State, opts instanceCreateAsCopyOpts, op *ope
 		instOp, err = inst.LockExclusive()
 		if err != nil {
 			return nil, fmt.Errorf("Failed getting exclusive access to target instance: %w", err)
+		}
+
+		// Let the storage refresh create the dependent disks the source gained.
+		refreshDevices, err = instanceRefreshDependentDisks(s, inst, opts.sourceInstance, opts.targetInstance.Devices)
+		if err != nil {
+			instOp.Done(err)
+
+			return nil, err
+		}
+
+		if refreshDevices != nil {
+			err = inst.UpdateDevices(refreshDevices)
+			if err != nil {
+				instOp.Done(err)
+
+				return nil, err
+			}
 		}
 	}
 
@@ -639,6 +658,31 @@ func instanceCreateAsCopy(s *state.State, opts instanceCreateAsCopyOpts, op *ope
 		return nil, err
 	}
 
+	// Record the new dependent disks now that their volumes exist.
+	if refreshDevices != nil {
+		instOp.Done(nil)
+
+		inst, err = instance.LoadByProjectAndName(s, opts.targetInstance.Project, opts.targetInstance.Name)
+		if err != nil {
+			return nil, err
+		}
+
+		args := db.InstanceArgs{
+			Architecture: inst.Architecture(),
+			Config:       inst.LocalConfig(),
+			Description:  inst.Description(),
+			Devices:      refreshDevices,
+			Ephemeral:    inst.IsEphemeral(),
+			Profiles:     inst.Profiles(),
+			Project:      inst.Project().Name,
+		}
+
+		err = inst.Update(args, false)
+		if err != nil {
+			return nil, fmt.Errorf("Failed adding dependent disks to target instance: %w", err)
+		}
+	}
+
 	err = inst.UpdateBackupFile()
 	if err != nil {
 		return nil, err
@@ -646,6 +690,46 @@ func instanceCreateAsCopy(s *state.State, opts instanceCreateAsCopyOpts, op *ope
 
 	reverter.Success()
 	return inst, nil
+}
+
+// instanceRefreshDependentDisks returns the target devices with the dependent disks its source gained.
+func instanceRefreshDependentDisks(s *state.State, inst instance.Instance, src instance.Instance, devices deviceConfig.Devices) (deviceConfig.Devices, error) {
+	instDevices := inst.ExpandedDevices()
+	localDevices := inst.LocalDevices().Clone()
+	changed := false
+
+	err := src.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
+		_, ok := instDevices[dev.Name]
+		if ok {
+			return nil
+		}
+
+		newDevice, ok := devices[dev.Name]
+		if !ok {
+			return nil
+		}
+
+		// The refresh creates the volume, it can't take over an existing one.
+		volName, _ := internalInstance.SplitVolumeSource(newDevice["source"])
+		err := checkRefreshVolumeMissing(s, inst.Project().Name, newDevice["pool"], volName)
+		if err != nil {
+			return fmt.Errorf("Invalid device %q: %w", dev.Name, err)
+		}
+
+		localDevices[dev.Name] = newDevice.Clone()
+		changed = true
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !changed {
+		return nil, nil
+	}
+
+	return localDevices, nil
 }
 
 // Load all instances of this nodes under the given project.
