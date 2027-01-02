@@ -57,11 +57,13 @@ func (s *OS) initSELinux() []cluster.Warning {
 	switch ctx["type"] {
 	case "container_runtime_t":
 		s.SELinuxContainerType = "spc_t"
+		s.SELinuxOCIContainerType = "container_t"
 		s.SELinuxContainerFileType = "container_file_t"
 		s.SELinuxVMType = "svirt_t"
 		s.SELinuxVMFileType = "svirt_image_t"
 	case "incusd_t":
 		s.SELinuxContainerType = "container_init_t"
+		s.SELinuxOCIContainerType = "container_t"
 		s.SELinuxContainerFileType = "container_file_t"
 		s.SELinuxVMType = "qemu_t"
 		s.SELinuxVMFileType = "qemu_image_t"
@@ -76,6 +78,7 @@ func (s *OS) initSELinux() []cluster.Warning {
 	logger.Info("SELinux support enabled", logger.Ctx{
 		"label":             label,
 		"containerType":     s.SELinuxContainerType,
+		"ociContainerType":  s.SELinuxOCIContainerType,
 		"containerFileType": s.SELinuxContainerFileType,
 		"vmType":            s.SELinuxVMType,
 		"vmFileType":        s.SELinuxVMFileType,

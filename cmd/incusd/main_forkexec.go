@@ -170,6 +170,7 @@ __attribute__ ((noinline)) static int __forkexec(void)
 	size_t env_len = 0, env_size = 0;
 	call_cleaner(lxc_container_put) struct lxc_container *c = NULL;
 	const char *config_path = NULL, *lxcpath = NULL, *name = NULL;
+	char selinux_context[256] = {0};
 	char *cwd = NULL;
 	pid_t init_pid;
 	lxc_attach_options_t attach_options = LXC_ATTACH_OPTIONS_DEFAULT;
@@ -307,6 +308,13 @@ __attribute__ ((noinline)) static int __forkexec(void)
 
 	if (!c->load_config(c, config_path))
 		return log_error(EXIT_FAILURE, "Failed to load config file %s for %s/%s", config_path, lxcpath, name);
+
+	// PID 1 of an OCI container doesn't run under the instance context.
+	ret = c->get_config_item(c, "lxc.selinux.context", selinux_context, sizeof(selinux_context));
+	if (ret > 0 && (size_t)ret < sizeof(selinux_context)) {
+		attach_options.attach_flags |= LXC_ATTACH_LSM_LABEL;
+		attach_options.lsm_label = selinux_context;
+	}
 
 	if (strcmp(cwd, ""))
 		attach_options.initial_cwd = cwd;

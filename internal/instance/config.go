@@ -442,7 +442,7 @@ var InstanceConfigKeysAny = map[string]func(value string) error{
 	// Override the SELinux process domain for the instance.
 	// ---
 	//	type: string
-	//	defaultdesc: auto-detected (`container_init_t` or `spc_t` for containers, `qemu_t` or `svirt_t` for VMs)
+	//	defaultdesc: auto-detected (`container_init_t`, `container_t` or `spc_t` for containers, `qemu_t` or `svirt_t` for VMs)
 	//	liveupdate: no
 	//	condition: container or virtual machine
 	//	shortdesc: SELinux process domain override

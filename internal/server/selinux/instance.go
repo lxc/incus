@@ -14,11 +14,13 @@ import (
 
 // InstanceContext derives the SELinux process context for an instance.
 //
+// oci selects the domain used for OCI containers.
+//
 // allocLevel is invoked only when a fresh MCS level must be generated
 // (i.e. no explicit override via security.selinux.level and no previously
 // persisted volatile.selinux.context). The caller is responsible for
 // ensuring collision-freeness against other instances on this host.
-func InstanceContext(s *sys.OS, instType instancetype.Type, localConfig map[string]string, expandedConfig map[string]string, allocLevel func() (string, func(), error)) (string, bool, func(), error) {
+func InstanceContext(s *sys.OS, instType instancetype.Type, oci bool, localConfig map[string]string, expandedConfig map[string]string, allocLevel func() (string, func(), error)) (string, bool, func(), error) {
 	if !s.SELinuxEnabled {
 		return "", false, nil, nil
 	}
@@ -36,6 +38,10 @@ func InstanceContext(s *sys.OS, instType instancetype.Type, localConfig map[stri
 		switch instType {
 		case instancetype.Container:
 			seDomain = s.SELinuxContainerType
+			if oci {
+				seDomain = s.SELinuxOCIContainerType
+			}
+
 		case instancetype.VM:
 			seDomain = s.SELinuxVMType
 		default:
