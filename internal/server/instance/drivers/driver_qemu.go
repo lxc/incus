@@ -8919,6 +8919,7 @@ func (d *qemu) IsPrivileged() bool {
 // snapshot creates a snapshot of the instance.
 func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 	var monitor *qmp.Monitor
+	var wasFrozen bool
 
 	// Hold off moves until the snapshot is complete, state included.
 	unlock, err := d.snapshotLock()
@@ -8952,9 +8953,14 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 			return err
 		}
 
+		// A frozen VM stays frozen.
+		wasFrozen = d.IsFrozen()
+
 		// Dump the state.
 		err = d.saveState(monitor)
 		if err != nil {
+			_ = os.Remove(d.StatePath())
+
 			return err
 		}
 	}
@@ -8962,6 +8968,14 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 	// Create the snapshot.
 	err = d.snapshotCommon(d, name, expiry, stateful)
 	if err != nil {
+		if stateful {
+			_ = os.Remove(d.StatePath())
+
+			if !wasFrozen {
+				_ = monitor.Start()
+			}
+		}
+
 		return err
 	}
 
@@ -8971,6 +8985,10 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 		err = os.Remove(d.StatePath())
 		if err != nil {
 			return err
+		}
+
+		if wasFrozen {
+			return nil
 		}
 
 		err = monitor.Start()
@@ -9048,9 +9066,20 @@ func (d *qemu) Restore(source instance.Instance, stateful bool, diskOnly bool) e
 				return err
 			}
 
-			// On function return, set the flag back on.
+			// On function return, set the flag back on, keeping the restored configuration.
 			defer func() {
-				args.Ephemeral = ephemeral
+				args := db.InstanceArgs{
+					Architecture: d.Architecture(),
+					Config:       d.LocalConfig(),
+					Description:  d.Description(),
+					Devices:      d.LocalDevices(),
+					Ephemeral:    ephemeral,
+					Profiles:     d.Profiles(),
+					Project:      d.Project().Name,
+					Type:         d.Type(),
+					Snapshot:     d.IsSnapshot(),
+				}
+
 				_ = d.Update(args, false)
 			}()
 		}
@@ -14626,6 +14655,11 @@ func (d *qemu) statusCode() api.StatusCode {
 		}
 
 		if op.Action() == operationlock.ActionStop {
+			// The stop hook removes the PID file once QEMU is gone, its remaining cleanup runs on a stopped VM.
+			if !util.PathExists(d.pidFilePath()) {
+				return api.Stopped
+			}
+
 			if util.IsTrue(d.LocalConfig()["volatile.last_state.ready"]) {
 				return api.Ready
 			}

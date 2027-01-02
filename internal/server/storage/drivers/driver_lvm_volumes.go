@@ -924,6 +924,11 @@ func (d *lvm) SetVolumeQuota(vol Volume, size string, allowUnsafeResize bool, op
 		// In unsafe mode we expect the caller to know what they are doing and understand the risks.
 		if !allowUnsafeResize {
 			if sizeBytes < oldSizeBytes {
+				// An unused qcow2 volume is limited by its virtual size, keep the larger logical volume.
+				if IsQcow2Block(vol) && !inUse {
+					return nil
+				}
+
 				return fmt.Errorf("Block volumes cannot be shrunk: %w", ErrCannotBeShrunk)
 			}
 		}
@@ -1859,9 +1864,13 @@ func (d *lvm) MountVolumeSnapshot(snapVol Volume, op *operations.Operation) erro
 		}
 	} else if snapVol.contentType == ContentTypeBlock {
 		// Activate volume if needed.
-		_, err = d.activateVolume(snapVol)
+		activated, err := d.activateVolume(snapVol)
 		if err != nil {
 			return err
+		}
+
+		if activated {
+			reverter.Add(func() { _, _ = d.deactivateVolume(snapVol) })
 		}
 
 		// For VMs, mount the filesystem volume.

@@ -152,7 +152,8 @@ func Qcow2Rebase(path string, backingPath string) error {
 
 // Qcow2Flatten merges the backing chain into a qcow2 image and drops the backing file reference.
 func Qcow2Flatten(path string) error {
-	_, err := subprocess.RunCommand("qemu-img", "rebase", "-U", "-f", "qcow2", "-b", "", path)
+	// The backing layers may be in use by a running instance, which never writes to them.
+	_, err := subprocess.RunCommand("qemu-img", "rebase", "--image-opts", "-b", "", fmt.Sprintf("driver=qcow2,file.filename=%s,backing.force-share=on", path))
 	if err != nil {
 		return err
 	}
