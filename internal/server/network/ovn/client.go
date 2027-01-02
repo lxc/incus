@@ -4,22 +4,66 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/cenkalti/backoff/v7"
 	ovsdbClient "github.com/ovn-kubernetes/libovsdb/client"
 	ovsdbModel "github.com/ovn-kubernetes/libovsdb/model"
 	"github.com/ovn-kubernetes/libovsdb/ovsdb"
 )
 
+// reconnectBackOff spaces out reconnection attempts and holds them off once the client is closed.
+type reconnectBackOff struct {
+	backoff.ExponentialBackOff
+
+	closed atomic.Bool
+}
+
+// newReconnectBackOff returns the reconnection delays used by all clients.
+func newReconnectBackOff() *reconnectBackOff {
+	return &reconnectBackOff{
+		ExponentialBackOff: backoff.ExponentialBackOff{
+			InitialInterval:     100 * time.Millisecond,
+			RandomizationFactor: 0.5,
+			Multiplier:          2,
+			MaxInterval:         5 * time.Second,
+		},
+	}
+}
+
+// NextBackOff returns the delay before the next reconnection attempt.
+func (b *reconnectBackOff) NextBackOff() time.Duration {
+	// libovsdb can't be stopped while reconnecting, wait forever instead.
+	if b.closed.Load() {
+		return math.MaxInt64
+	}
+
+	return b.ExponentialBackOff.NextBackOff()
+}
+
 // timeoutClient wraps a libovsdb client so operations can't wait forever for a reconnection.
 type timeoutClient struct {
 	ovsdbClient.Client
 
-	name string
+	name      string
+	reconnect *reconnectBackOff
 
 	mu          sync.Mutex
 	unreachable bool
+}
+
+// close stops the monitor, disconnects and prevents further reconnections.
+func (c *timeoutClient) close(cookie ovsdbClient.MonitorCookie) {
+	c.reconnect.closed.Store(true)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_ = c.MonitorCancel(ctx, cookie)
+	c.Close()
 }
 
 // timeoutContext applies a default deadline to the context if it doesn't have one.

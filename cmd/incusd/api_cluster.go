@@ -2522,6 +2522,11 @@ func internalClusterPostAccept(d *Daemon, r *http.Request) response.Response {
 		return response.SyncResponseRedirect(redirectURL.String())
 	}
 
+	// The cluster database isn't available until startup completes.
+	if s.DB.Cluster == nil {
+		return response.Unavailable(errors.New("Daemon is starting up"))
+	}
+
 	// Get lock now we are on leader.
 	d.clusterMembershipMutex.Lock()
 	defer d.clusterMembershipMutex.Unlock()
@@ -2905,6 +2910,13 @@ func isSoleVoter(gateway cowsqlcluster.Gateway) bool {
 
 // Used to assign a new role to a the local cowsql node.
 func internalClusterPostAssign(d *Daemon, r *http.Request) response.Response {
+	s := d.State()
+
+	// The cluster database isn't available until startup completes.
+	if s.DB.Cluster == nil {
+		return response.Unavailable(errors.New("Daemon is starting up"))
+	}
+
 	req := internalClusterPostAssignRequest{}
 
 	// Parse the request

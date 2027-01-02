@@ -2854,7 +2854,20 @@ func (d *Daemon) setupOVN() error {
 	d.ovnMu.Lock()
 	defer d.ovnMu.Unlock()
 
-	// Clear any existing clients.
+	return d.connectOVN()
+}
+
+// connectOVN replaces the OVN clients, ovnMu must be held.
+func (d *Daemon) connectOVN() error {
+	// Close and clear any existing clients.
+	if d.ovnnb != nil {
+		d.ovnnb.Close()
+	}
+
+	if d.ovnsb != nil {
+		d.ovnsb.Close()
+	}
+
 	d.ovnnb = nil
 	d.ovnsb = nil
 
@@ -2911,6 +2924,8 @@ func (d *Daemon) setupOVN() error {
 	// Get OVN southbound client.
 	ovnsb, err := ovn.NewSB(ovnSBAddr, sslCACert, sslClientCert, sslClientKey)
 	if err != nil {
+		ovnnb.Close()
+
 		return err
 	}
 
@@ -2950,8 +2965,11 @@ func (d *Daemon) hasOVNNetworks() (bool, error) {
 }
 
 func (d *Daemon) getOVN() (*ovn.NB, *ovn.SB, error) {
+	d.ovnMu.Lock()
+	defer d.ovnMu.Unlock()
+
 	if d.ovnnb == nil || d.ovnsb == nil {
-		err := d.setupOVN()
+		err := d.connectOVN()
 		if err != nil {
 			return nil, nil, fmt.Errorf("Failed to connect to OVN: %w", err)
 		}

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v7"
 	"github.com/go-logr/logr"
 	ovsdbCache "github.com/ovn-kubernetes/libovsdb/cache"
 	ovsdbClient "github.com/ovn-kubernetes/libovsdb/client"
@@ -22,7 +21,7 @@ import (
 
 // NB client.
 type NB struct {
-	client ovsdbClient.Client
+	client *timeoutClient
 	cookie ovsdbClient.MonitorCookie
 }
 
@@ -47,7 +46,8 @@ func NewNB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 
 	discard := logr.Discard()
 
-	options := []ovsdbClient.Option{ovsdbClient.WithLogger(&discard), ovsdbClient.WithInactivityCheck(20*time.Second, 5*time.Second, &backoff.ZeroBackOff{})}
+	reconnect := newReconnectBackOff()
+	options := []ovsdbClient.Option{ovsdbClient.WithLogger(&discard), ovsdbClient.WithInactivityCheck(20*time.Second, 5*time.Second, reconnect)}
 	for entry := range strings.SplitSeq(dbAddr, ",") {
 		options = append(options, ovsdbClient.WithEndpoint(entry))
 	}
@@ -140,7 +140,7 @@ func NewNB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 	}
 
 	// Add the client to the struct.
-	client.client = &timeoutClient{Client: ovn, name: "northbound"}
+	client.client = &timeoutClient{Client: ovn, reconnect: reconnect, name: "northbound"}
 
 	// Work around ovn-northd treating ic-vxlan_mode=false as VXLAN mode.
 	clearICVXLANMode := func(_ string, model ovsdbModel.Model) {
@@ -171,13 +171,17 @@ func NewNB(dbAddr string, sslCACert string, sslClientCert string, sslClientKey s
 
 	client.cookie = monitorCookie
 
-	// Set finalizer to stop the monitor.
+	// Set finalizer to close the client.
 	runtime.SetFinalizer(client, func(o *NB) {
-		_ = ovn.MonitorCancel(context.Background(), o.cookie)
-		ovn.Close()
+		o.Close()
 	})
 
 	return client, nil
+}
+
+// Close stops the monitor and disconnects from the database.
+func (o *NB) Close() {
+	o.client.close(o.cookie)
 }
 
 // get is used to perform a libovsdb Get call while also makes use of the custom defined index.
