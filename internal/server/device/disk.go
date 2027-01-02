@@ -644,7 +644,11 @@ func (d *disk) validateConfig(instConf instance.ConfigReader, partialValidation 
 		// The volume is snapshotted, restored, copied, moved, exported and deleted together with the instance.
 		//
 		// A dependent volume cannot be attached to another instance or snapshotted on its own.
-		// It cannot use `security.shared` or any `snapshots.*` option, and a volume that already has snapshots cannot be made dependent.
+		// It cannot use `security.shared` or any `snapshots.*` option.
+		//
+		// When a volume is attached as dependent, a snapshot of it is created for each existing snapshot of the instance.
+		// Those snapshots hold the volume as it was when attached, which is what restoring them brings back.
+		// A volume that already has snapshots can only be made dependent if they match those of the instance.
 		//
 		// When the instance moves to another cluster member, dependent volumes on shared storage are taken over rather than transferred.
 		// Live migration is not supported with dependent file system volumes.
