@@ -348,7 +348,7 @@ func IsRoutedNIC(d map[string]string) bool {
 }
 
 // NetworkACLUsage info about a network and what ACL it uses.
-// Routed NICs have no network, Type is "routed" and Name is only set for profile devices.
+// For routed NICs, Type is "routed" and Name is only set for profile devices.
 type NetworkACLUsage struct {
 	ID              int64
 	Name            string
@@ -365,10 +365,27 @@ func NetworkUsage(s *state.State, aclProjectName string, aclNames []string, aclN
 
 	// Find all networks and instance/profile NICs that use any of the specified Network ACLs.
 	err := UsedBy(s, aclProjectName, func(ctx context.Context, tx *db.ClusterTx, matchedACLNames []string, usageType any, devName string, nicConfig map[string]string) error {
+		routedNIC := IsRoutedNIC(nicConfig)
+
+		var networkID int64
+		var network *api.Network
+
+		if nicConfig["network"] != "" {
+			var err error
+
+			networkID, network, _, err = tx.GetNetworkInAnyState(ctx, aclProjectName, nicConfig["network"])
+			if err != nil {
+				return fmt.Errorf("Failed to load network %q: %w", nicConfig["network"], err)
+			}
+
+			// NICs on a managed routed network apply ACLs the same way as those without a network.
+			routedNIC = network.Type == "routed"
+		}
+
 		switch u := usageType.(type) {
 		case cluster.Profile:
 			// A routed NIC in a profile is recorded for validation, it is applied through the instances using it.
-			if IsRoutedNIC(nicConfig) {
+			if routedNIC {
 				key := fmt.Sprintf("routed/profile/%s/%s/%s", u.Project, u.Name, devName)
 				aclNets[key] = NetworkACLUsage{
 					Name:            u.Name,
@@ -386,11 +403,6 @@ func NetworkUsage(s *state.State, aclProjectName string, aclNames []string, aclN
 				return nil
 			}
 
-			networkID, network, _, err := tx.GetNetworkInAnyState(ctx, aclProjectName, nicConfig["network"])
-			if err != nil {
-				return fmt.Errorf("Failed to load network %q: %w", nicConfig["network"], err)
-			}
-
 			if slices.Contains(supportedNetTypes, network.Type) {
 				_, found := aclNets[network.Name]
 				if !found {
@@ -404,7 +416,7 @@ func NetworkUsage(s *state.State, aclProjectName string, aclNames []string, aclN
 			}
 
 		case db.InstanceArgs:
-			if IsRoutedNIC(nicConfig) {
+			if routedNIC {
 				key := fmt.Sprintf("routed/%s/%s/%s", u.Project, u.Name, devName)
 				aclNets[key] = NetworkACLUsage{
 					Type:            "routed",
@@ -433,11 +445,6 @@ func NetworkUsage(s *state.State, aclProjectName string, aclNames []string, aclN
 				}
 
 				return nil
-			}
-
-			networkID, network, _, err := tx.GetNetworkInAnyState(ctx, aclProjectName, nicConfig["network"])
-			if err != nil {
-				return fmt.Errorf("Failed to load network %q: %w", nicConfig["network"], err)
 			}
 
 			if slices.Contains(supportedNetTypes, network.Type) {
