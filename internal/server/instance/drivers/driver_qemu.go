@@ -6538,6 +6538,11 @@ func (d *qemu) generateQemuConfig(bs *qemuBootState, mountInfo *storagePools.Mou
 					qemuDev["scsi-id"] = scsiID
 				}
 
+				// Media ejected by the guest stays out on a stateful start.
+				if !ok && bs.SCSIIDs != nil && busName == "virtio-scsi" && drive.TargetPath != "/" && drive.FSType != "9p" {
+					continue
+				}
+
 				if drive.TargetPath == "/" {
 					monHook, err = d.addRootDriveConfig(qemuDev, mountInfo, bootIndexes, drive)
 				} else if drive.FSType == "9p" {
