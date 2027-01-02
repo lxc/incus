@@ -828,38 +828,28 @@ func validateDependentVolumes(s *state.State, source instance.Instance, targetPr
 		return nil
 	}
 
-	// Fetch all dependent devices belonging to the instance.
-	dependentVolumes := []string{}
+	// Check all dependent devices of the instance, including those coming from profiles.
 	err = source.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
-		dependentVolumes = append(dependentVolumes, dev.Name)
+		newDevice, exists := req.Devices[dev.Name]
+		if !exists {
+			newDevice = dev.Config
+		}
+
+		if newDevice["pool"] != "" && dev.Config["pool"] != newDevice["pool"] {
+			return nil
+		}
+
+		// Check if the source was overridden.
+		oldVolName, _ := internalInstance.SplitVolumeSource(dev.Config["source"])
+		newVolName, _ := internalInstance.SplitVolumeSource(newDevice["source"])
+		if oldVolName == newVolName {
+			return fmt.Errorf("Device source name should be different during copy for dependent disk: %s", dev.Name)
+		}
+
 		return nil
 	})
 	if err != nil {
 		return err
-	}
-
-	sourceDevices := source.LocalDevices()
-	for _, key := range dependentVolumes {
-		newDevice, exists := req.Devices[key]
-		if !exists {
-			return fmt.Errorf("Missing device %s in request", key)
-		}
-
-		oldDevice, exists := sourceDevices[key]
-		if !exists {
-			return fmt.Errorf("Missing device %s on source", key)
-		}
-
-		if newDevice["pool"] != "" && oldDevice["pool"] != newDevice["pool"] {
-			continue
-		}
-
-		// Check if the source was overridden.
-		oldVolName, _ := internalInstance.SplitVolumeSource(oldDevice["source"])
-		newVolName, _ := internalInstance.SplitVolumeSource(newDevice["source"])
-		if oldVolName == newVolName {
-			return fmt.Errorf("Device source name should be different during copy for dependent disk: %s", key)
-		}
 	}
 
 	return nil

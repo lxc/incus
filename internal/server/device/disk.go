@@ -644,7 +644,11 @@ func (d *disk) validateConfig(instConf instance.ConfigReader, partialValidation 
 		// The volume is snapshotted, restored, copied, moved, exported and deleted together with the instance.
 		//
 		// A dependent volume cannot be attached to another instance or snapshotted on its own.
-		// It cannot use `security.shared` or any `snapshots.*` option, and a volume that already has snapshots cannot be made dependent.
+		// It cannot use `security.shared` or any `snapshots.*` option.
+		//
+		// When a volume is attached as dependent, a snapshot of it is created for each existing snapshot of the instance.
+		// Those snapshots hold the volume as it was when attached, which is what restoring them brings back.
+		// A volume that already has snapshots can only be made dependent if they match those of the instance.
 		//
 		// When the instance moves to another cluster member, dependent volumes on shared storage are taken over rather than transferred.
 		// Live migration is not supported with dependent file system volumes.
@@ -4004,10 +4008,6 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 				return nil, fmt.Errorf("Failed loading custom volume: %w", err)
 			}
 
-			if len(volSnapshots) > 0 {
-				return nil, fmt.Errorf("Cannot attach volume with snapshots as dependent")
-			}
-
 			var snapshots []cluster.Instance
 			err = d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
 				snapshots, err = tx.GetInstanceSnapshotsWithName(ctx, d.inst.Project().Name, d.inst.Name())
@@ -4015,6 +4015,30 @@ func (d *disk) updateDependentConfig() (func() error, error) {
 			})
 			if err != nil {
 				return nil, err
+			}
+
+			// A volume which was detached from the instance still has the matching snapshots.
+			if len(volSnapshots) > 0 {
+				volSnapNames := make([]string, 0, len(volSnapshots))
+				for _, volSnap := range volSnapshots {
+					_, snapName, _ := api.GetParentAndSnapshotName(volSnap.Name)
+					volSnapNames = append(volSnapNames, snapName)
+				}
+
+				instSnapNames := make([]string, 0, len(snapshots))
+				for _, snap := range snapshots {
+					_, snapName, _ := api.GetParentAndSnapshotName(snap.Name)
+					instSnapNames = append(instSnapNames, snapName)
+				}
+
+				slices.Sort(volSnapNames)
+				slices.Sort(instSnapNames)
+
+				if !slices.Equal(volSnapNames, instSnapNames) {
+					return nil, errors.New("Cannot attach volume as dependent, its snapshots don't match those of the instance")
+				}
+
+				snapshots = nil
 			}
 
 			for _, snap := range snapshots {
