@@ -166,6 +166,28 @@ test_container_devices_nic_routed_acl() {
     incus network acl delete "${ctPrefix}D"
     ip link delete "${vrfName}"
 
+    # A NIC on a managed routed network follows changes to its ACLs and their address sets too.
+    incus network create "${ctPrefix}r" --type=routed ipv4.subnets=203.0.113.0/30
+    incus network acl create "${ctPrefix}E"
+    incus init testimage "${ctPrefix}E"
+    incus config device add "${ctPrefix}E" eth0 nic network="${ctPrefix}r" name=eth0 security.acls="${ctPrefix}E"
+    incus start "${ctPrefix}E"
+    ! ping -c2 -W2 203.0.113.1 || false
+    incus network acl rule add "${ctPrefix}E" ingress action=allow protocol=icmp4 icmp_type=8
+    ping -c2 -W5 203.0.113.1
+
+    incus network address-set create "${ctPrefix}setE"
+    incus network acl rule add "${ctPrefix}E" egress action=allow protocol=icmp4 icmp_type=8 "destination=\\\$${ctPrefix}setE"
+    ! incus exec "${ctPrefix}E" -- ping -c2 -W2 198.51.100.1 || false
+    incus network address-set add "${ctPrefix}setE" 198.51.100.1
+    incus exec "${ctPrefix}E" -- ping -c2 -W5 198.51.100.1
+    ! incus network acl rule add "${ctPrefix}E" egress action=allow-stateless protocol=tcp destination_port=2222 || false
+
+    incus delete -f "${ctPrefix}E"
+    incus network acl delete "${ctPrefix}E"
+    incus network address-set delete "${ctPrefix}setE"
+    incus network delete "${ctPrefix}r"
+
     # A routed NIC in a profile uses the ACL through its instances.
     incus profile create "${ctPrefix}"
     ! incus profile device add "${ctPrefix}" eth0 nic nictype=routed security.acls="${ctPrefix}C" || false
