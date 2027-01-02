@@ -206,6 +206,26 @@ test_container_devices_nic_routed() {
     incus exec "${ctName}2" -- ping -c2 -W5 "192.0.2.1${ipRand}"
     incus exec "${ctName}2" -- ping6 -c2 -W5 "2001:db8::1${ipRand}"
 
+    # Check a NIC added to a running container gets its addresses and gateways, as at start.
+    incus init testimage "${ctName}5"
+    incus start "${ctName}5"
+    incus config device add "${ctName}5" eth0 nic \
+        nictype=routed \
+        parent=${ctName} \
+        name=eth0 \
+        ipv4.address="192.0.2.9${ipRand}" \
+        ipv6.address="2001:db8::9${ipRand}"
+    incus exec "${ctName}5" -- ip -4 addr show dev eth0 | grep -F "inet 192.0.2.9${ipRand}/32"
+    incus exec "${ctName}5" -- ip -6 addr show dev eth0 | grep -F "inet6 2001:db8::9${ipRand}/128"
+    incus exec "${ctName}5" -- ip -4 route show default | grep -F "default via 169.254.0.1 dev eth0"
+    incus exec "${ctName}5" -- ip -6 route show default | grep -F "default via fe80::1 dev eth0"
+    wait_for_dad "${ctName}5" eth0
+    incus exec "${ctName}" -- ping -c2 -W5 "192.0.2.9${ipRand}"
+    incus exec "${ctName}" -- ping6 -c2 -W5 "2001:db8::9${ipRand}"
+    incus exec "${ctName}5" -- ping -c2 -W5 "192.0.2.1${ipRand}"
+    incus exec "${ctName}5" -- ping6 -c2 -W5 "2001:db8::1${ipRand}"
+    incus delete -f "${ctName}5"
+
     # Check a route used by another running instance can't be taken over.
     incus init testimage "${ctName}3"
     incus config device add "${ctName}3" eth0 nic name=eth0 nictype=routed ipv4.address="192.0.2.2${ipRand}"

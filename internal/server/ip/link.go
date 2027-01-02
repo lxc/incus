@@ -168,6 +168,23 @@ func (l *Link) SetUp() error {
 	})
 }
 
+// SetUpInNetNS brings the link up in the network namespace at the path.
+func (l *Link) SetUpInNetNS(path string) error {
+	h, err := netnsHandle(path)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = h.Close() }()
+
+	link, err := linkByNameWith(h, l.Name)
+	if err != nil {
+		return err
+	}
+
+	return h.LinkSetUp(link)
+}
+
 // SetDown disables the link device.
 func (l *Link) SetDown() error {
 	return netlink.LinkSetDown(&netlink.GenericLink{
