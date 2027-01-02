@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -1086,16 +1087,40 @@ func storagePoolVolumesPost(d *Daemon, r *http.Request) response.Response {
 			return response.SmartError(err)
 		}
 
+		// A copy doesn't belong to the instance its source depends on.
+		if dbVolume == nil && req.Config == nil {
+			var srcVolume *db.StorageVolume
+
+			err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+				srcPoolID, err := tx.GetStoragePoolID(ctx, srcPoolName)
+				if err != nil {
+					return err
+				}
+
+				srcVolume, err = tx.GetStoragePoolVolume(ctx, srcPoolID, srcProjectName, db.StoragePoolVolumeTypeCustom, req.Source.Name, true)
+
+				return err
+			})
+			if err != nil && !response.IsNotFoundError(err) {
+				return response.SmartError(err)
+			}
+
+			if srcVolume != nil && util.IsTrue(srcVolume.Config["dependent"]) {
+				req.Config = maps.Clone(srcVolume.Config)
+				delete(req.Config, "dependent")
+			}
+		}
+
 		// A volume attached to an instance on another member may be locked by it, so copy it through that member.
-		_, _, srcIsSnapshot := api.GetParentAndSnapshotName(req.Source.Name)
-		if s.ServerClustered && req.Source.Location == "" && !srcIsSnapshot {
+		srcVolName, _, srcIsSnapshot := api.GetParentAndSnapshotName(req.Source.Name)
+		if s.ServerClustered && req.Source.Location == "" {
 			srcPool, err := storagePools.LoadByName(s, srcPoolName)
 			if err != nil {
 				return response.SmartError(err)
 			}
 
 			if srcPool.Driver().Info().Remote {
-				client, err := cluster.ConnectIfVolumeIsRemote(s, srcPoolName, srcProjectName, req.Source.Name, db.StoragePoolVolumeTypeCustom, s.Endpoints.NetworkCert(), s.ServerCert(), r)
+				client, err := cluster.ConnectIfVolumeIsRemote(s, srcPoolName, srcProjectName, srcVolName, db.StoragePoolVolumeTypeCustom, s.Endpoints.NetworkCert(), s.ServerCert(), r)
 				if err != nil {
 					return response.SmartError(err)
 				}
@@ -1103,16 +1128,27 @@ func storagePoolVolumesPost(d *Daemon, r *http.Request) response.Response {
 				if client != nil {
 					// Let that member run the whole copy within the same pool.
 					if srcPoolName == poolName && request.QueryParam(r, "target") == "" {
+						// The body was read already, put it back for the forward.
+						buf := bytes.Buffer{}
+						err = json.NewEncoder(&buf).Encode(req)
+						if err != nil {
+							return response.SmartError(err)
+						}
+
+						r.Body = internalIO.BytesReadCloser{Buf: &buf}
+
 						return response.ForwardedResponse(client, r)
 					}
 
 					// Otherwise pull the volume from that member.
-					info, err := client.GetConnectionInfo()
-					if err != nil {
-						return response.SmartError(err)
-					}
+					if !srcIsSnapshot {
+						info, err := client.GetConnectionInfo()
+						if err != nil {
+							return response.SmartError(err)
+						}
 
-					return clusterCopyCustomVolumeInternal(s, r, strings.TrimPrefix(info.URL, "https://"), projectName, poolName, &req)
+						return clusterCopyCustomVolumeInternal(s, r, strings.TrimPrefix(info.URL, "https://"), projectName, poolName, &req)
+					}
 				}
 			}
 		}
