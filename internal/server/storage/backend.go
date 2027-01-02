@@ -4825,22 +4825,78 @@ func (b *backend) MountInstanceSnapshot(inst instance.Instance, op *operations.O
 		return nil, err
 	}
 
+	reverter := revert.New()
+	defer reverter.Fail()
+
 	err = b.driver.MountVolumeSnapshot(vol, op)
 	if err != nil {
 		return nil, err
 	}
+
+	reverter.Add(func() { _, _ = b.driver.UnmountVolumeSnapshot(vol, op) })
 
 	diskPath, err := b.getInstanceDisk(inst)
 	if err != nil && !errors.Is(err, drivers.ErrNotSupported) {
 		return nil, fmt.Errorf("Failed getting disk path: %w", err)
 	}
 
-	mountInfo := &MountInfo{
-		DiskPath: diskPath,
-		Qcow2:    drivers.IsQcow2Block(vol),
+	// A qcow2 snapshot reads through the snapshots taken before it.
+	backingVols, err := b.qcow2SnapshotBackingVolumes(inst, vol)
+	if err != nil {
+		return nil, err
 	}
 
+	backingPaths := make([]string, 0, len(backingVols))
+	for _, backingVol := range backingVols {
+		err = b.driver.MountVolumeSnapshot(backingVol, op)
+		if err != nil {
+			return nil, err
+		}
+
+		reverter.Add(func() { _, _ = b.driver.UnmountVolumeSnapshot(backingVol, op) })
+
+		backingPath, err := b.driver.GetVolumeDiskPath(backingVol)
+		if err != nil {
+			return nil, err
+		}
+
+		backingPaths = append(backingPaths, backingPath)
+	}
+
+	mountInfo := &MountInfo{
+		DiskPath:    diskPath,
+		BackingPath: backingPaths,
+		Qcow2:       drivers.IsQcow2Block(vol),
+	}
+
+	reverter.Success()
+
 	return mountInfo, nil
+}
+
+// qcow2SnapshotBackingVolumes returns the older snapshots a qcow2 instance snapshot is layered on.
+func (b *backend) qcow2SnapshotBackingVolumes(inst instance.Instance, vol drivers.Volume) ([]drivers.Volume, error) {
+	if !vol.IsVMBlock() || vol.Config()["block.type"] != drivers.BlockVolumeTypeQcow2 {
+		return nil, nil
+	}
+
+	parentName, _, _ := api.GetParentAndSnapshotName(inst.Name())
+
+	volSnaps, err := VolumeDBSnapshotsGet(b, inst.Project().Name, parentName, vol.Type())
+	if err != nil {
+		return nil, err
+	}
+
+	backingVols := []drivers.Volume{}
+	for _, snap := range volSnaps {
+		if snap.Name == inst.Name() {
+			break
+		}
+
+		backingVols = append(backingVols, b.GetVolume(vol.Type(), vol.ContentType(), project.Instance(inst.Project().Name, snap.Name), vol.Config()))
+	}
+
+	return backingVols, nil
 }
 
 // UnmountInstanceSnapshot unmounts an instance snapshot.
@@ -4873,6 +4929,18 @@ func (b *backend) UnmountInstanceSnapshot(inst instance.Instance, op *operations
 	err = b.applyInstanceRootDiskOverrides(inst, &vol)
 	if err != nil {
 		return err
+	}
+
+	backingVols, err := b.qcow2SnapshotBackingVolumes(inst, vol)
+	if err != nil {
+		return err
+	}
+
+	for _, backingVol := range backingVols {
+		_, err = b.driver.UnmountVolumeSnapshot(backingVol, op)
+		if err != nil && !errors.Is(err, drivers.ErrInUse) {
+			return err
+		}
 	}
 
 	_, err = b.driver.UnmountVolumeSnapshot(vol, op)
