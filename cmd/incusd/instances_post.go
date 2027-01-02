@@ -1002,6 +1002,51 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 		}
 	}
 
+	// Config override
+	sourceConfig := source.LocalConfig()
+	if req.Config == nil {
+		req.Config = make(map[string]string)
+	}
+
+	for key, value := range sourceConfig {
+		if !internalInstance.InstanceIncludeWhenCopying(key, false, req.Stateful) {
+			logger.Debug("Skipping key from copy source", logger.Ctx{"key": key, "sourceProject": source.Project().Name, "sourceInstance": source.Name(), "project": targetProject, "instance": req.Name})
+			continue
+		}
+
+		_, exists := req.Config[key]
+		if exists {
+			continue
+		}
+
+		req.Config[key] = value
+	}
+
+	// Devices override
+	sourceDevices := source.LocalDevices()
+
+	if req.Devices == nil {
+		req.Devices = make(map[string]map[string]string)
+	}
+
+	for key, value := range sourceDevices {
+		_, exists := req.Devices[key]
+		if exists {
+			continue
+		}
+
+		req.Devices[key] = value
+	}
+
+	// Re-check project restrictions against the fully merged config, as the source
+	// instance's config and devices (including restricted keys) are only merged in above.
+	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
+		return project.AllowInstanceCreation(tx, targetProject, *req)
+	})
+	if err != nil {
+		return response.SmartError(err)
+	}
+
 	// When clustered, use the node name, otherwise use the hostname.
 	if s.ServerClustered {
 		serverName := s.ServerName
@@ -1056,51 +1101,6 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 				}
 			}
 		}
-	}
-
-	// Config override
-	sourceConfig := source.LocalConfig()
-	if req.Config == nil {
-		req.Config = make(map[string]string)
-	}
-
-	for key, value := range sourceConfig {
-		if !internalInstance.InstanceIncludeWhenCopying(key, false, req.Stateful) {
-			logger.Debug("Skipping key from copy source", logger.Ctx{"key": key, "sourceProject": source.Project().Name, "sourceInstance": source.Name(), "project": targetProject, "instance": req.Name})
-			continue
-		}
-
-		_, exists := req.Config[key]
-		if exists {
-			continue
-		}
-
-		req.Config[key] = value
-	}
-
-	// Devices override
-	sourceDevices := source.LocalDevices()
-
-	if req.Devices == nil {
-		req.Devices = make(map[string]map[string]string)
-	}
-
-	for key, value := range sourceDevices {
-		_, exists := req.Devices[key]
-		if exists {
-			continue
-		}
-
-		req.Devices[key] = value
-	}
-
-	// Re-check project restrictions against the fully merged config, as the source
-	// instance's config and devices (including restricted keys) are only merged in above.
-	err = s.DB.Cluster.Transaction(ctx, func(ctx context.Context, tx *db.ClusterTx) error {
-		return project.AllowInstanceCreation(tx, targetProject, *req)
-	})
-	if err != nil {
-		return response.SmartError(err)
 	}
 
 	if req.Stateful {
