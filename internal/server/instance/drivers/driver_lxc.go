@@ -4449,17 +4449,15 @@ func (d *lxc) renderState(statusCode api.StatusCode) (*api.InstanceState, error)
 	processesState, _ := d.processesState(pid)
 
 	if d.isRunningStatusCode(statusCode) {
-		var err error
-
-		status.CPU = d.cpuState()
-		status.Memory = d.memoryState()
-		status.Network = d.networkState()
-		status.Pid = int64(pid)
-		status.Processes = processesState
-
-		status.StartedAt, err = d.processStartedAt(d.InitPID())
-		if err != nil {
-			return nil, err
+		// The processes may already be gone, such as when a stop is in progress.
+		startedAt, err := d.processStartedAt(pid)
+		if err == nil {
+			status.CPU = d.cpuState()
+			status.Memory = d.memoryState()
+			status.Network = d.networkState()
+			status.Pid = int64(pid)
+			status.Processes = processesState
+			status.StartedAt = startedAt
 		}
 	}
 
