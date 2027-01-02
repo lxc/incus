@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -1084,6 +1085,30 @@ func storagePoolVolumesPost(d *Daemon, r *http.Request) response.Response {
 		err = storagePoolVolumeUsedByDaemon(s, projectName, poolName, req.Name)
 		if err != nil {
 			return response.SmartError(err)
+		}
+
+		// A copy doesn't belong to the instance its source depends on.
+		if dbVolume == nil && req.Config == nil {
+			var srcVolume *db.StorageVolume
+
+			err = s.DB.Cluster.Transaction(r.Context(), func(ctx context.Context, tx *db.ClusterTx) error {
+				srcPoolID, err := tx.GetStoragePoolID(ctx, srcPoolName)
+				if err != nil {
+					return err
+				}
+
+				srcVolume, err = tx.GetStoragePoolVolume(ctx, srcPoolID, srcProjectName, db.StoragePoolVolumeTypeCustom, req.Source.Name, true)
+
+				return err
+			})
+			if err != nil && !response.IsNotFoundError(err) {
+				return response.SmartError(err)
+			}
+
+			if srcVolume != nil && util.IsTrue(srcVolume.Config["dependent"]) {
+				req.Config = maps.Clone(srcVolume.Config)
+				delete(req.Config, "dependent")
+			}
 		}
 
 		// A volume attached to an instance on another member may be locked by it, so copy it through that member.
