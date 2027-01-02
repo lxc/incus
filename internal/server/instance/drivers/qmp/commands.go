@@ -1480,6 +1480,31 @@ func (m *Monitor) ChangeBackingFile(deviceNodeName string, imageNodeName string,
 	return nil
 }
 
+// BlockdevSetActive activates or inactivates a block node along with the nodes below it.
+// It returns ErrCommandNotFound on QEMU versions before 10.0.
+func (m *Monitor) BlockdevSetActive(nodeName string, active bool) error {
+	var args struct {
+		NodeName string `json:"node-name"`
+		Active   bool   `json:"active"`
+	}
+
+	args.NodeName = nodeName
+	args.Active = active
+
+	err := m.Run("blockdev-set-active", args, nil)
+	if err != nil {
+		var qmpErr *qmpError
+
+		if errors.As(err, &qmpErr) && qmpErr.Class == "CommandNotFound" {
+			return ErrCommandNotFound
+		}
+
+		return err
+	}
+
+	return nil
+}
+
 // BlockSetWriteThreshold has QEMU send a single event once a write goes past the given offset of a node.
 func (m *Monitor) BlockSetWriteThreshold(nodeName string, threshold int64) error {
 	var args struct {

@@ -8906,6 +8906,9 @@ func (d *qemu) Unfreeze() error {
 		return err
 	}
 
+	// The VM may have been frozen during a stateful snapshot.
+	d.mergeQcow2SnapshotBitmaps(monitor)
+
 	d.resyncAgentClock()
 	d.state.Events.SendLifecycle(d.project.Name, lifecycle.InstanceResumed.Event(d, nil))
 	return nil
@@ -8977,6 +8980,8 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 		if err != nil {
 			return err
 		}
+
+		d.mergeQcow2SnapshotBitmaps(monitor)
 
 		d.resyncAgentClock()
 	}
@@ -11665,9 +11670,56 @@ func (d *qemu) resumeGuest(monitor *qmp.Monitor) error {
 	return nil
 }
 
+// migrationBitmapMapping maps the dirty bitmaps of the active layer of each disk to the node name of a freshly started target.
+// Left to itself, QEMU also picks the read-only bitmaps of the snapshot layers and fails the migration.
+func (d *qemu) migrationBitmapMapping(monitor *qmp.Monitor) ([]map[string]any, error) {
+	blockdevNames, err := monitor.QueryNamedBlockNodes()
+	if err != nil {
+		return nil, fmt.Errorf("Failed fetching block nodes names: %w", err)
+	}
+
+	mapping := []map[string]any{}
+	for _, dev := range d.expandedDevices.Sorted() {
+		if dev.Config["type"] != "disk" {
+			continue
+		}
+
+		nodeName := d.blockNodeName(linux.PathNameEncode(dev.Name))
+		blockDevs := filterAndSortQcow2Blockdevs(blockdevNames, nodeName)
+		if len(blockDevs) == 0 {
+			continue
+		}
+
+		activeNode := blockDevs[len(blockDevs)-1]
+
+		bitmaps, err := monitor.BlockNodeDirtyBitmaps(activeNode)
+		if err != nil {
+			return nil, err
+		}
+
+		entries := []map[string]string{}
+		for _, bitmap := range bitmaps {
+			if bitmap.Inconsistent {
+				continue
+			}
+
+			entries = append(entries, map[string]string{"name": bitmap.Name, "alias": bitmap.Name})
+		}
+
+		if len(entries) == 0 {
+			continue
+		}
+
+		mapping = append(mapping, map[string]any{"node-name": activeNode, "alias": nodeName, "bitmaps": entries})
+	}
+
+	return mapping, nil
+}
+
 // unlockPersistentBitmaps makes the persistent bitmaps of a qcow2 node writable again.
 // QEMU turns them read-only once the node gets an overlay, which fails a later commit into it.
-func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string) error {
+// The disk's qcow2 nodes, oldest first, stand in for what QEMU versions before 10.1 don't report.
+func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string, chain []string) error {
 	bitmaps, err := monitor.BlockNodeDirtyBitmaps(nodeName)
 	if err != nil {
 		return err
@@ -11685,7 +11737,20 @@ func (d *qemu) unlockPersistentBitmaps(monitor *qmp.Monitor, nodeName string) er
 
 	// QEMU versions before 10.1 don't report the child nodes needed to reopen the node.
 	if children["file"] == "" {
-		return nil
+		idx := slices.Index(chain, nodeName)
+		if idx < 0 {
+			return nil
+		}
+
+		protocol, err := monitor.GetBlockNodeProtocol(nodeName)
+		if err != nil {
+			return err
+		}
+
+		children = map[string]string{"file": protocol.NodeName}
+		if idx > 0 {
+			children["backing"] = chain[idx-1]
+		}
 	}
 
 	fileDriver, _, err := monitor.BlockNodeChildren(children["file"])
@@ -11752,7 +11817,7 @@ func (d *qemu) mergeEphemeralSnapshot(monitor *qmp.Monitor, overlayNode string) 
 		d.logger.Warn("Base of temporary storage snapshot unknown, merging into the deepest node", logger.Ctx{"overlay": overlayNode, "err": err})
 	} else {
 		// Let the merge write to a base holding persistent bitmaps.
-		err = d.unlockPersistentBitmaps(monitor, baseNode)
+		err = d.unlockPersistentBitmaps(monitor, baseNode, nil)
 		if err != nil {
 			d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"overlay": overlayNode, "err": err})
 		}
@@ -11987,7 +12052,7 @@ func (d *qemu) createEphemeralSnapshot(diskName string, diskSize int64, snapshot
 	}
 
 	// Keep the persistent bitmaps usable, they get migrated with the state.
-	err = d.unlockPersistentBitmaps(monitor, blockDevName)
+	err = d.unlockPersistentBitmaps(monitor, blockDevName, nil)
 	if err != nil {
 		d.logger.Warn("Failed making persistent bitmaps writable", logger.Ctx{"disk": diskName, "err": err})
 	}
@@ -12393,6 +12458,13 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 			return fmt.Errorf("Failed setting migration capabilities: %w", err)
 		}
 
+		if dirtyBitmaps {
+			parameters["block-bitmap-mapping"], err = d.migrationBitmapMapping(monitor)
+			if err != nil {
+				return err
+			}
+		}
+
 		err = monitor.MigrateSetParameters(parameters)
 		if err != nil {
 			return fmt.Errorf("Failed setting migration parameters: %w", err)
@@ -12475,6 +12547,13 @@ func (d *qemu) migrateSendLive(ctx context.Context, pool storagePools.Pool, clus
 		err = monitor.MigrateSetCapabilities(capabilities)
 		if err != nil {
 			return fmt.Errorf("Failed setting migration capabilities: %w", err)
+		}
+
+		if dirtyBitmaps {
+			parameters["block-bitmap-mapping"], err = d.migrationBitmapMapping(monitor)
+			if err != nil {
+				return err
+			}
 		}
 
 		err = monitor.MigrateSetParameters(parameters)
@@ -16055,26 +16134,61 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 
 	reverter.Add(cleanup)
 
+	// A saved state leaves the disk inactive with its dirty bitmaps out of reach.
+	var activateErr error
+	if stateful {
+		activateErr = monitor.BlockdevSetActive(currentRootNode, true)
+		if activateErr != nil && !errors.Is(activateErr, qmp.ErrCommandNotFound) {
+			d.logger.Warn("Failed activating the disk, its dirty bitmaps stay on the snapshot", logger.Ctx{"device": devName, "err": activateErr})
+		}
+	}
+
 	// Take a snapshot of the root disk and redirect writes to the snapshot disk.
-	err = monitor.BlockDevSnapshot(currentRootNode, nextOverlayName)
+	actions, err := d.qcow2SnapshotActions(monitor, currentRootNode, nextOverlayName)
+	if err != nil {
+		return err
+	}
+
+	// QEMU versions that can't activate a disk only get at its bitmaps once the VM resumes.
+	// Start tracking on the overlay now, the earlier content gets merged in on resume.
+	if errors.Is(activateErr, qmp.ErrCommandNotFound) {
+		info, err := storageDrivers.Qcow2Info(backingFilename)
+		if err != nil {
+			return err
+		}
+
+		for _, bitmap := range info.FormatSpecific.Data.Bitmaps {
+			isBitmap := func(action qmp.TransactionAction) bool { return action.Data["name"] == bitmap.Name }
+			if slices.Contains(bitmap.Flags, "in-use") || slices.ContainsFunc(actions, isBitmap) {
+				continue
+			}
+
+			actions = append(actions, qmp.TransactionAction{
+				Type: "block-dirty-bitmap-add",
+				Data: map[string]any{
+					"node":        nextOverlayName,
+					"name":        bitmap.Name,
+					"granularity": bitmap.Granularity,
+					"persistent":  true,
+					"disabled":    !slices.Contains(bitmap.Flags, "auto"),
+				},
+			})
+		}
+	}
+
+	err = monitor.RunTransaction(actions)
 	if err != nil {
 		return fmt.Errorf("Failed taking storage snapshot: %w", err)
 	}
 
 	reverter.Add(func() {
-		_ = d.unlockPersistentBitmaps(monitor, currentRootNode)
+		_ = d.unlockPersistentBitmaps(monitor, currentRootNode, nil)
 		_ = monitor.BlockCommit(nextOverlayName, "", currentRootNode, "", false)
 	})
 
 	// Update metadata of the backing file.
-	// Use the Qcow2Rebase method when performing stateful snapshots.
-	// Using QMP to modify a volume that was added while the VM is paused can cause QEMU to crash.
-	if stateful {
-		err = storageDrivers.Qcow2Rebase(devPath, backingFilename)
-		if err != nil {
-			return err
-		}
-	} else {
+	// The overlay of a stateful snapshot already has it, as changing it on a paused VM can crash QEMU.
+	if !stateful {
 		err = monitor.ChangeBackingFile(nextOverlayName, nextOverlayName, backingFilename)
 		if err != nil {
 			return fmt.Errorf("Failed changing backing file: %w", err)
@@ -16083,6 +16197,109 @@ func (d *qemu) CreateQcow2Snapshot(devPath string, devName string, snapshotName 
 
 	reverter.Success()
 	return nil
+}
+
+// mergeQcow2SnapshotBitmaps completes the dirty bitmaps of the disks with those of the layer below.
+// This is needed once a VM resumes from a stateful snapshot, merging again is harmless.
+func (d *qemu) mergeQcow2SnapshotBitmaps(monitor *qmp.Monitor) {
+	blockdevNames, err := monitor.QueryNamedBlockNodes()
+	if err != nil {
+		d.logger.Warn("Failed fetching block nodes names", logger.Ctx{"err": err})
+		return
+	}
+
+	for _, dev := range d.expandedDevices.Sorted() {
+		if dev.Config["type"] != "disk" {
+			continue
+		}
+
+		blockDevs := filterAndSortQcow2Blockdevs(blockdevNames, d.blockNodeName(linux.PathNameEncode(dev.Name)))
+		if len(blockDevs) < 2 {
+			continue
+		}
+
+		top := blockDevs[len(blockDevs)-1]
+		below := blockDevs[len(blockDevs)-2]
+
+		topBitmaps, err := monitor.BlockNodeDirtyBitmaps(top)
+		if err != nil {
+			d.logger.Warn("Failed fetching dirty bitmaps", logger.Ctx{"device": dev.Name, "err": err})
+			continue
+		}
+
+		belowBitmaps, err := monitor.BlockNodeDirtyBitmaps(below)
+		if err != nil {
+			d.logger.Warn("Failed fetching dirty bitmaps", logger.Ctx{"device": dev.Name, "err": err})
+			continue
+		}
+
+		for _, bitmap := range topBitmaps {
+			isBitmap := func(entry qmp.BlockDirtyInfo) bool { return entry.Name == bitmap.Name && !entry.Inconsistent }
+			if !slices.ContainsFunc(belowBitmaps, isBitmap) {
+				continue
+			}
+
+			err = monitor.RunTransaction([]qmp.TransactionAction{{
+				Type: "block-dirty-bitmap-merge",
+				Data: map[string]any{
+					"node":    top,
+					"target":  bitmap.Name,
+					"bitmaps": []map[string]string{{"node": below, "name": bitmap.Name}},
+				},
+			}})
+			if err == nil {
+				continue
+			}
+
+			// An incomplete bitmap is worse than none.
+			d.logger.Warn("Failed merging dirty bitmap, removing it", logger.Ctx{"device": dev.Name, "bitmap": bitmap.Name, "err": err})
+
+			err = monitor.RemoveDirtyBitmap(top, bitmap.Name)
+			if err != nil {
+				d.logger.Error("Failed removing incomplete dirty bitmap", logger.Ctx{"device": dev.Name, "bitmap": bitmap.Name, "err": err})
+			}
+		}
+	}
+}
+
+// qcow2SnapshotActions returns the actions putting an overlay on top of a disk.
+// The dirty bitmaps are carried over to the overlay as that's where writes are tracked from then on.
+func (d *qemu) qcow2SnapshotActions(monitor *qmp.Monitor, node string, overlay string) ([]qmp.TransactionAction, error) {
+	actions := []qmp.TransactionAction{{
+		Type: "blockdev-snapshot",
+		Data: map[string]any{"node": node, "overlay": overlay},
+	}}
+
+	bitmaps, err := monitor.BlockNodeDirtyBitmaps(node)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, bitmap := range bitmaps {
+		if bitmap.Busy || bitmap.Inconsistent {
+			continue
+		}
+
+		actions = append(actions, qmp.TransactionAction{
+			Type: "block-dirty-bitmap-add",
+			Data: map[string]any{
+				"node":        overlay,
+				"name":        bitmap.Name,
+				"granularity": bitmap.Granularity,
+				"persistent":  bitmap.Persistent,
+				"disabled":    !bitmap.Recording,
+			},
+		}, qmp.TransactionAction{
+			Type: "block-dirty-bitmap-merge",
+			Data: map[string]any{
+				"node":    overlay,
+				"target":  bitmap.Name,
+				"bitmaps": []map[string]string{{"node": node, "name": bitmap.Name}},
+			},
+		})
+	}
+
+	return actions, nil
 }
 
 // PrepareQcow2Snapshot attaches the qcow2 image at devPath, which must already record its backing file,
@@ -16111,10 +16328,12 @@ func (d *qemu) SwitchQcow2Snapshots(switches []instance.Qcow2SnapshotSwitch) err
 
 	actions := make([]qmp.TransactionAction, 0, len(switches))
 	for _, sw := range switches {
-		actions = append(actions, qmp.TransactionAction{
-			Type: "blockdev-snapshot",
-			Data: map[string]any{"node": sw.Node, "overlay": sw.Overlay},
-		})
+		swActions, err := d.qcow2SnapshotActions(monitor, sw.Node, sw.Overlay)
+		if err != nil {
+			return err
+		}
+
+		actions = append(actions, swActions...)
 	}
 
 	err = monitor.RunTransaction(actions)
@@ -16168,7 +16387,7 @@ func (d *qemu) DeleteQcow2Snapshot(devName string, snapshotIndex int, backingFil
 	}
 
 	// Let the commit write to a base holding persistent bitmaps.
-	err = d.unlockPersistentBitmaps(monitor, snapDevName)
+	err = d.unlockPersistentBitmaps(monitor, snapDevName, blockDevs)
 	if err != nil {
 		return err
 	}
@@ -16985,6 +17204,11 @@ func (d *qemu) CreateBitmap(deviceNames []string, data api.StorageVolumeBitmapsP
 			return fmt.Errorf("Failed fetching disk chain: %w", err)
 		}
 
+		// Skip disks without a block node (filesystem volumes).
+		if len(blockDevs) == 0 {
+			continue
+		}
+
 		blockName := blockDevs[len(blockDevs)-1]
 
 		bitmaps, err := monitor.BlockNodeDirtyBitmaps(blockName)
@@ -17023,6 +17247,10 @@ func (d *qemu) DeleteBitmap(deviceName string, bitmapName string) error {
 		return fmt.Errorf("Failed fetching disk chain: %w", err)
 	}
 
+	if len(blockDevs) == 0 {
+		return api.StatusErrorf(http.StatusNotFound, "Bitmap not found")
+	}
+
 	blockName := blockDevs[len(blockDevs)-1]
 
 	err = monitor.RemoveDirtyBitmap(blockName, bitmapName)
@@ -17046,6 +17274,11 @@ func (d *qemu) GetBitmaps(deviceName string) ([]api.StorageVolumeBitmap, error) 
 	blockDevs, err := d.fetchBlockDeviceChain(monitor, nodeName)
 	if err != nil {
 		return nil, fmt.Errorf("Failed fetching disk chain: %w", err)
+	}
+
+	// Disks without a block node (filesystem volumes) have no bitmaps.
+	if len(blockDevs) == 0 {
+		return []api.StorageVolumeBitmap{}, nil
 	}
 
 	// Look the node up directly, the device may sit behind a filter during an NBD export.
