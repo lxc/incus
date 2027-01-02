@@ -513,11 +513,33 @@ func (d *common) volatileLocalSave() error {
 
 // volatileLocalStop prepares the cleanup of a stopped instance and returns whether its record moved to another server.
 func (d *common) volatileLocalStop() bool {
-	if !d.state.ServerClustered || d.Location() == d.state.ServerName {
+	if !d.state.ServerClustered {
 		return false
 	}
 
-	d.logger.Warn("Stopped instance now belongs to another server, only cleaning up locally", logger.Ctx{"location": d.Location()})
+	// The record may have moved since the instance was loaded.
+	location := d.Location()
+
+	err := d.state.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		dbInst, err := dbCluster.GetInstance(ctx, tx.Tx(), d.project.Name, d.name)
+		if err != nil {
+			return err
+		}
+
+		location = dbInst.Node
+
+		return nil
+	})
+	if err != nil {
+		d.logger.Warn("Failed checking the location of the stopped instance", logger.Ctx{"err": err})
+	}
+
+	// An unknown location is treated as ours.
+	if location == "" || location == d.state.ServerName {
+		return false
+	}
+
+	d.logger.Warn("Stopped instance now belongs to another server, only cleaning up locally", logger.Ctx{"location": location})
 	d.volatileSetPersistDisable = true
 
 	// The record holds the device state of the other server, clean up ours.
