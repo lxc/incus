@@ -1571,6 +1571,54 @@ func (b *backend) RefreshCustomVolume(projectName string, srcProjectName string,
 		return fmt.Errorf("Volume of content type %q cannot be refreshed from a volume of content type %q", dbVol.ContentType, srcConfig.Volume.ContentType)
 	}
 
+	// Check that the target volume isn't in use by running instances.
+	if dbVol != nil {
+		type usedByInstance struct {
+			args    db.InstanceArgs
+			project api.Project
+		}
+
+		// The instance state can't be queried from within the transaction.
+		usedBy := []usedByInstance{}
+		err = VolumeUsedByInstanceDevices(b.state, b.Name(), projectName, &dbVol.StorageVolume, true, func(dbInst db.InstanceArgs, project api.Project, usedByDevices []string) error {
+			usedBy = append(usedBy, usedByInstance{args: dbInst, project: project})
+
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+
+		for _, entry := range usedBy {
+			running := false
+
+			c, err := ConnectIfInstanceIsRemote(b.state, entry.args.Project, entry.args.Name, nil)
+			if err != nil {
+				return err
+			}
+
+			if c != nil {
+				instState, _, err := c.GetInstanceState(entry.args.Name)
+				if err != nil {
+					return err
+				}
+
+				running = instState.StatusCode != api.Stopped
+			} else {
+				inst, err := instance.Load(b.state, entry.args, entry.project)
+				if err != nil {
+					return err
+				}
+
+				running = inst.IsRunning()
+			}
+
+			if running {
+				return api.StatusErrorf(http.StatusConflict, "Cannot refresh custom volume used by running instances")
+			}
+		}
+	}
+
 	storagePoolSupported := slices.Contains(b.Driver().Info().VolumeTypes, drivers.VolumeTypeCustom)
 	if !storagePoolSupported {
 		return errors.New("Storage pool does not support custom volume type")
@@ -12238,6 +12286,21 @@ func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn
 				for _, b := range imgInfo.FormatSpecific.Data.Bitmaps {
 					cmd.Args = append(cmd.Args, fmt.Sprintf("--bitmap=%s", b.Name))
 				}
+
+				// The layers below the volume are needed too.
+				snapVols, err := vol.Snapshots(op)
+				if err != nil {
+					return err
+				}
+
+				for _, snapVol := range snapVols {
+					err = b.Driver().MountVolumeSnapshot(snapVol, op)
+					if err != nil {
+						return err
+					}
+
+					defer func() { _, _ = b.Driver().UnmountVolumeSnapshot(snapVol, op) }()
+				}
 			}
 
 			cmd.Args = append(cmd.Args, volDiskPath)
@@ -12284,7 +12347,7 @@ func (b *backend) connectOfflineNBD(vol drivers.Volume, writable bool) (net.Conn
 	}
 
 	// Wait for qemu-nbd.
-	timeout := time.After(2 * time.Second)
+	timeout := time.After(30 * time.Second)
 	tick := time.Tick(50 * time.Millisecond)
 	isReady := false
 

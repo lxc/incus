@@ -14450,8 +14450,8 @@ func (d *qemu) DeviceEventHandler(runConf *deviceConfig.RunConfig) error {
 				nodeName = blockDevs[len(blockDevs)-1]
 			}
 
-			// Update the size.
-			err = m.UpdateBlockSize(nodeName, mount.Size)
+			// Update the size, QEMU needs it aligned the way the storage drivers do.
+			err = m.UpdateBlockSize(nodeName, storageDrivers.RoundAbove(storageDrivers.MinBlockBoundary, mount.Size))
 			if err != nil {
 				return fmt.Errorf("Failed updating disk size %q: %w", mount.DevName, err)
 			}
@@ -16270,6 +16270,11 @@ func (d *qemu) RenameQcow2Snapshot(devName string, snapshotIndex int, backingFil
 
 // ExportQcow2Block exports a qcow2 block device by exposing it through a QEMU NBD server.
 func (d *qemu) ExportQcow2Block(diskName string, blockIndex int) (func(), string, error) {
+	err := d.checkNBDExport()
+	if err != nil {
+		return nil, "", err
+	}
+
 	monitor, err := d.qmpConnect()
 	if err != nil {
 		return nil, "", err
@@ -16513,8 +16518,25 @@ func (d *qemu) needsFullRestart() bool {
 	return false
 }
 
+// checkNBDExport refuses exporting the disks of a running VM on QEMU versions that abort when an NBD client disconnects.
+func (d *qemu) checkNBDExport() error {
+	qemuVer, _ := d.version()
+	qemuVer91, _ := version.NewDottedVersion("9.1.0")
+
+	if qemuVer != nil && qemuVer.Compare(qemuVer91) < 0 {
+		return api.StatusErrorf(http.StatusBadRequest, "NBD access to the disks of a running instance requires QEMU 9.1 or later")
+	}
+
+	return nil
+}
+
 // ConnectNBD exports a disk over NBD. Not supported by containers.
 func (d *qemu) ConnectNBD(diskName string, volSize int64, writable bool) (net.Conn, func(), error) {
+	err := d.checkNBDExport()
+	if err != nil {
+		return nil, nil, err
+	}
+
 	monitor, err := d.qmpConnect()
 	if err != nil {
 		return nil, nil, err
@@ -16669,6 +16691,11 @@ func (d *qemu) stopNBDSession() {
 // When reuse is true, an additional connection to an already running NBD server is returned instead.
 // The NBD server is stopped once all of its connections are closed.
 func (d *qemu) ConnectNBDAllDisks(reuse bool) (net.Conn, func(), error) {
+	err := d.checkNBDExport()
+	if err != nil {
+		return nil, nil, err
+	}
+
 	monitor, err := d.qmpConnect()
 	if err != nil {
 		return nil, nil, err
