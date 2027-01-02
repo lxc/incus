@@ -8959,6 +8959,8 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 		// Dump the state.
 		err = d.saveState(monitor)
 		if err != nil {
+			_ = os.Remove(d.StatePath())
+
 			return err
 		}
 	}
@@ -8966,8 +8968,12 @@ func (d *qemu) snapshot(name string, expiry time.Time, stateful bool) error {
 	// Create the snapshot.
 	err = d.snapshotCommon(d, name, expiry, stateful)
 	if err != nil {
-		if stateful && !wasFrozen {
-			_ = monitor.Start()
+		if stateful {
+			_ = os.Remove(d.StatePath())
+
+			if !wasFrozen {
+				_ = monitor.Start()
+			}
 		}
 
 		return err
