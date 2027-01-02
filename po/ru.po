@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lxd\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-27 11:23-0500\n"
+"POT-Creation-Date: 2026-12-28 11:26+0100\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
 "Language-Team: Russian <https://hosted.weblate.org/projects/incus/cli/ru/>\n"
@@ -1977,6 +1977,7 @@ msgstr ""
 "для томов хранения ISO)"
 
 #: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
+#: cmd/incus/import_url.go:37
 #, fuzzy
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
@@ -3219,7 +3220,7 @@ msgstr "Ошибка при сбросе свойства: %v"
 msgid "Error updating template file: %s"
 msgstr "Ошибка обновления шаблона файла: %s"
 
-#: cmd/incus/main.go:453
+#: cmd/incus/main.go:457
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "Ошибка при выполнении расширения псевдонима: %s\n"
@@ -4797,7 +4798,7 @@ msgid "If the snapshot name already exists, delete and create a new one"
 msgstr ""
 "Если имя моментального снимка уже существует, удалить его и создать новый"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:623
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
 "run: incus admin init"
@@ -4872,7 +4873,7 @@ msgstr "Немедленно подключиться к консоли"
 msgid "Import Secure Boot signatures"
 msgstr "Удалить дистанционные сервера"
 
-#: cmd/incus/import.go:61
+#: cmd/incus/import.go:61 cmd/incus/import_url.go:39
 msgid ""
 "Import as a copy, resetting volatile keys like volatile.uuid and MAC "
 "addresses"
@@ -4924,6 +4925,18 @@ msgstr "Импортировать образы в хранилище образ
 msgid "Import instance backups"
 msgstr "Импортировать резервные копии экземпляра"
 
+#: cmd/incus/import_url.go:28
+#, fuzzy
+msgid "Import instance backups from a URL"
+msgstr "Импортировать резервные копии экземпляра"
+
+#: cmd/incus/import_url.go:29
+msgid ""
+"Import instance backups from a URL.\n"
+"\n"
+"The server downloads the backup directly, no data goes through the client."
+msgstr ""
+
 #: cmd/incus/storage_bucket.go:1322
 msgid "Import storage bucket"
 msgstr "Импортировать сегмент хранилища"
@@ -4947,7 +4960,7 @@ msgstr "Импортирование сегмента хранилища: %s"
 msgid "Importing custom volume: %s"
 msgstr "Импорт пользовательского тома: %s"
 
-#: cmd/incus/import.go:97
+#: cmd/incus/import.go:97 cmd/incus/import_url.go:59
 #, c-format
 msgid "Importing instance: %s"
 msgstr "Импортирование экземпляра: %s"
@@ -6868,7 +6881,7 @@ msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr "Новые псевдонимы для добавления к образу"
 
 #: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
-#: cmd/incus/move.go:63
+#: cmd/incus/import_url.go:38 cmd/incus/move.go:63
 #, fuzzy
 msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
@@ -7204,7 +7217,7 @@ msgstr "Пакетов отправлено"
 msgid "Partitions:"
 msgstr "Разделы:"
 
-#: cmd/incus/main.go:585 cmd/incus/remote.go:235 cmd/incus/remote.go:962
+#: cmd/incus/main.go:589 cmd/incus/remote.go:235 cmd/incus/remote.go:962
 #: cmd/incus/remote.go:1182
 #, c-format
 msgid "Password for %s: "
@@ -8641,7 +8654,7 @@ msgstr "Показать информацию об экземпляре или �
 msgid "Show instance snapshot configuration"
 msgstr "Показать конфигурацию моментального снимка экземпляра"
 
-#: cmd/incus/main.go:389 cmd/incus/main.go:390
+#: cmd/incus/main.go:393 cmd/incus/main.go:394
 msgid "Show less common commands"
 msgstr "Показать менее распространенные команды"
 
@@ -9050,7 +9063,7 @@ msgid "Storage pool description"
 msgstr "Описание пула хранения"
 
 #: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
-#: cmd/incus/move.go:70
+#: cmd/incus/import_url.go:36 cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr "Название пула хранения"
 
@@ -9580,7 +9593,7 @@ msgstr ""
 "Конфигурационного параметра для установки на моментальный снимок экземпляра "
 "нет."
 
-#: cmd/incus/main.go:444
+#: cmd/incus/main.go:448
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
 "As your platform can't run native Linux instances, you must connect to a "
@@ -9656,7 +9669,7 @@ msgstr "Для создания новой сети используйте ко�
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "Чтобы отсоединиться от консоли, нажмите: <ctrl>+a q"
 
-#: cmd/incus/main.go:627
+#: cmd/incus/main.go:631
 #, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -11142,6 +11155,17 @@ msgid ""
 "    Create a new instance named u3 with a new identity, alongside the "
 "instance the backup was made from."
 msgstr ""
+
+#: cmd/incus/import_url.go:32
+#, fuzzy
+msgid ""
+"incus import-url https://example.com/backup0.tar.gz u2\n"
+"    Create a new instance named u2 by having the server download "
+"backup0.tar.gz"
+msgstr ""
+"incus storage bucket import default backup0.tar.gz\n"
+"\t\tСоздать новый сегмент хранилища, используя backup0.tar.gz в качестве "
+"источника."
 
 #: cmd/incus/info.go:46
 msgid ""

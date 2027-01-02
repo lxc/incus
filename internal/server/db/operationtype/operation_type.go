@@ -228,8 +228,6 @@ func (t Type) Permission() (auth.ObjectType, auth.Entitlement) {
 		return auth.ObjectTypeInstance, auth.EntitlementCanManageBackups
 	case BackupRename:
 		return auth.ObjectTypeInstance, auth.EntitlementCanManageBackups
-	case BackupRestore:
-		return auth.ObjectTypeInstance, auth.EntitlementCanManageBackups
 	case BackupRemove:
 		return auth.ObjectTypeInstance, auth.EntitlementCanManageBackups
 	case ConsoleShow:
@@ -257,7 +255,7 @@ func (t Type) Permission() (auth.ObjectType, auth.Entitlement) {
 	case SnapshotDelete:
 		return auth.ObjectTypeInstance, auth.EntitlementCanManageSnapshots
 
-	case InstanceCreate:
+	case InstanceCreate, BackupRestore:
 		return auth.ObjectTypeProject, auth.EntitlementCanCreateInstances
 	case InstanceUpdate:
 		return auth.ObjectTypeInstance, auth.EntitlementCanEdit

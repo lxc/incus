@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: LXD\n"
 "Report-Msgid-Bugs-To: lxc-devel@lists.linuxcontainers.org\n"
-"POT-Creation-Date: 2026-12-27 11:23-0500\n"
+"POT-Creation-Date: 2026-12-28 11:26+0100\n"
 "PO-Revision-Date: 2026-11-24 19:13+0000\n"
 "Last-Translator: KATOH Yasufumi "
 "<tenforward@users.noreply.hosted.weblate.org>\n"
@@ -1960,6 +1960,7 @@ msgstr ""
 "リュームの場合は無視されます)"
 
 #: cmd/incus/copy.go:60 cmd/incus/create.go:62 cmd/incus/import.go:59
+#: cmd/incus/import_url.go:37
 #, fuzzy
 msgid ""
 "Config key/value to apply to the new instance (may be passed multiple times)"
@@ -3188,7 +3189,7 @@ msgstr "プロパティの設定解除エラー: %v"
 msgid "Error updating template file: %s"
 msgstr "テンプレートファイル更新のエラー: %s"
 
-#: cmd/incus/main.go:453
+#: cmd/incus/main.go:457
 #, c-format
 msgid "Error while executing alias expansion: %s\n"
 msgstr "エイリアスの展開の実行中にエラー発生しました: %s\n"
@@ -4739,7 +4740,7 @@ msgstr ""
 "存在するスナップショット名の場合は既存のスナップショットを削除したあとに新し"
 "いスナップショットを作成します"
 
-#: cmd/incus/main.go:619
+#: cmd/incus/main.go:623
 #, fuzzy
 msgid ""
 "If this is your first time running Incus on this machine, you should also "
@@ -4811,7 +4812,7 @@ msgstr "起動直後にインスタンスのコンソールに接続します"
 msgid "Import Secure Boot signatures"
 msgstr "リモートサーバを削除します"
 
-#: cmd/incus/import.go:61
+#: cmd/incus/import.go:61 cmd/incus/import_url.go:39
 msgid ""
 "Import as a copy, resetting volatile keys like volatile.uuid and MAC "
 "addresses"
@@ -4867,6 +4868,18 @@ msgstr "イメージをイメージストアにインポートします"
 msgid "Import instance backups"
 msgstr "インスタンスのバックアップをインポートします"
 
+#: cmd/incus/import_url.go:28
+#, fuzzy
+msgid "Import instance backups from a URL"
+msgstr "インスタンスのバックアップをインポートします"
+
+#: cmd/incus/import_url.go:29
+msgid ""
+"Import instance backups from a URL.\n"
+"\n"
+"The server downloads the backup directly, no data goes through the client."
+msgstr ""
+
 #: cmd/incus/storage_bucket.go:1322
 #, fuzzy
 msgid "Import storage bucket"
@@ -4891,7 +4904,7 @@ msgstr "インスタンスのインポート中: %s"
 msgid "Importing custom volume: %s"
 msgstr "カスタムボリュームのインポート中: %s"
 
-#: cmd/incus/import.go:97
+#: cmd/incus/import.go:97 cmd/incus/import_url.go:59
 #, c-format
 msgid "Importing instance: %s"
 msgstr "インスタンスのインポート中: %s"
@@ -6829,7 +6842,7 @@ msgid "New aliases to add to the image (may be passed multiple times)"
 msgstr "イメージに新しいエイリアスを追加します"
 
 #: cmd/incus/copy.go:61 cmd/incus/create.go:64 cmd/incus/import.go:60
-#: cmd/incus/move.go:63
+#: cmd/incus/import_url.go:38 cmd/incus/move.go:63
 #, fuzzy
 msgid ""
 "New key/value to apply to a specific device (may be passed multiple times)"
@@ -7168,7 +7181,7 @@ msgstr "送信パケット"
 msgid "Partitions:"
 msgstr "パーティション:"
 
-#: cmd/incus/main.go:585 cmd/incus/remote.go:235 cmd/incus/remote.go:962
+#: cmd/incus/main.go:589 cmd/incus/remote.go:235 cmd/incus/remote.go:962
 #: cmd/incus/remote.go:1182
 #, c-format
 msgid "Password for %s: "
@@ -8638,7 +8651,7 @@ msgstr "インスタンスもしくはサーバの情報を表示します"
 msgid "Show instance snapshot configuration"
 msgstr "インスタンスもしくはサーバの設定を表示します"
 
-#: cmd/incus/main.go:389 cmd/incus/main.go:390
+#: cmd/incus/main.go:393 cmd/incus/main.go:394
 msgid "Show less common commands"
 msgstr "全てのコマンドを表示します (主なコマンドだけではなく)"
 
@@ -9049,7 +9062,7 @@ msgid "Storage pool description"
 msgstr "ストレージプール %s を作成しました"
 
 #: cmd/incus/copy.go:67 cmd/incus/create.go:68 cmd/incus/import.go:58
-#: cmd/incus/move.go:70
+#: cmd/incus/import_url.go:36 cmd/incus/move.go:70
 msgid "Storage pool name"
 msgstr "ストレージプール名"
 
@@ -9588,7 +9601,7 @@ msgstr "作成するタイプ（file, symlink, directory）"
 msgid "There is no config key to set on an instance snapshot."
 msgstr "インスタンスのスナップショットに設定する設定キーはありません。"
 
-#: cmd/incus/main.go:444
+#: cmd/incus/main.go:448
 #, fuzzy
 msgid ""
 "This client hasn't been configured to use a remote server yet.\n"
@@ -9675,7 +9688,7 @@ msgstr ""
 msgid "To detach from the console, press: <ctrl>+a q"
 msgstr "コンソールから切り離すには <ctrl>+a q を押します"
 
-#: cmd/incus/main.go:627
+#: cmd/incus/main.go:631
 #, fuzzy, c-format
 msgid ""
 "To start your first container, try: incus launch images:%s\n"
@@ -11200,6 +11213,16 @@ msgid ""
 "    Create a new instance named u3 with a new identity, alongside the "
 "instance the backup was made from."
 msgstr ""
+
+#: cmd/incus/import_url.go:32
+#, fuzzy
+msgid ""
+"incus import-url https://example.com/backup0.tar.gz u2\n"
+"    Create a new instance named u2 by having the server download "
+"backup0.tar.gz"
+msgstr ""
+"lxc storage volume import default backup0.tar.gz\n"
+"\t\tbackup0.tar.gz を使って新しいカスタムボリュームを作成します。"
 
 #: cmd/incus/info.go:46
 #, fuzzy

@@ -516,7 +516,7 @@ func (r *ProtocolIncus) GetInstanceFull(name string) (*api.InstanceFull, string,
 }
 
 // CreateInstanceFromBackup is a convenience function to make it easier to
-// create a instance from a backup.
+// create a instance from a backup file or a remote backup.
 func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Operation, error) {
 	if !r.HasExtension("container_backup") {
 		return nil, errors.New("The server is missing the required \"container_backup\" API extension")
@@ -527,7 +527,29 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 		return nil, err
 	}
 
-	if args.PoolName == "" && args.Name == "" && args.Config == nil && args.Devices == nil && !args.Copy {
+	body := args.BackupFile
+	contentType := "application/octet-stream"
+
+	if args.Source != nil {
+		if args.BackupFile != nil {
+			return nil, errors.New("Cannot specify both BackupFile and Source")
+		}
+
+		err := r.CheckExtension("instance_backup_import")
+		if err != nil {
+			return nil, err
+		}
+
+		data, err := json.Marshal(api.InstancesPost{Source: api.InstanceSource{Type: "backup", Backup: args.Source}})
+		if err != nil {
+			return nil, err
+		}
+
+		body = bytes.NewReader(data)
+		contentType = "application/json"
+	}
+
+	if args.Source == nil && args.PoolName == "" && args.Name == "" && args.Config == nil && args.Devices == nil && !args.Copy {
 		// Send the request
 		op, _, err := r.queryOperation("POST", path, args.BackupFile, "")
 		if err != nil {
@@ -559,12 +581,12 @@ func (r *ProtocolIncus) CreateInstanceFromBackup(args InstanceBackupArgs) (Opera
 		return nil, err
 	}
 
-	req, err := http.NewRequest("POST", reqURL, args.BackupFile)
+	req, err := http.NewRequest("POST", reqURL, body)
 	if err != nil {
 		return nil, err
 	}
 
-	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Content-Type", contentType)
 
 	if args.PoolName != "" {
 		req.Header.Set("X-Incus-pool", args.PoolName)

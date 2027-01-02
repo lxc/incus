@@ -3739,3 +3739,13 @@ Adds support for AMD SEV-SNP (Secure Nested Paging) for virtual machines through
 Adds `discard-bitmaps` as an instance repair action (`POST /1.0/instances/{name}/debug/repair`).
 It discards the dirty bitmaps saved for the disks of a stopped virtual machine, for use when they keep it from starting.
 The incremental backup state is lost, so the next backup of the instance has to be a full one.
+
+## `instance_backup_import`
+
+Adds a `backup` source type to `POST /1.0/instances`, which has the server download an instance backup and import it.
+The backup source is described by `source.backup`, the same as for `storage_volume_backup_import`.
+
+Overrides use the same `X-Incus-*` headers as a backup upload, with `X-Incus-name` being required.
+Other fields of the request body, and the `target` parameter, are rejected.
+
+This is exposed as `incus import-url`.

@@ -166,6 +166,12 @@ For example, to set new static addresses on the `eth0` device:
 
 Alternatively, remove the key entirely (`-d eth0,ipv4.address=`) to let the instance get an address from the local network instead.
 
+To have the Incus server download the export file itself from an HTTP or HTTPS URL (for example, a pre-signed URL to an object storage bucket), use the following command, which takes the same flags as `incus import`:
+
+    incus import-url <url> <instance_name>
+
+In a restricted project, the server hosting the backup must be listed in the {config:option}`project-restricted:restricted.backups.servers` project configuration option.
+
 (instances-backup-copy)=
 ## Copy an instance to a backup server
 

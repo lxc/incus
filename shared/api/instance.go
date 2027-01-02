@@ -393,4 +393,9 @@ type InstanceSource struct {
 	//
 	// API extension: instance_allow_inconsistent_copy
 	AllowInconsistent bool `json:"allow_inconsistent" yaml:"allow_inconsistent"`
+
+	// Remote backup to import (for backup)
+	//
+	// API extension: instance_backup_import
+	Backup *BackupSource `json:"backup,omitempty" yaml:"backup,omitempty"`
 }

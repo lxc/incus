@@ -621,6 +621,7 @@ var APIExtensions = []string{
 	"logging_loki_tenant",
 	"amd_sev_snp",
 	"instances_debug_repair_discard_bitmaps",
+	"instance_backup_import",
 }
 
 // APIExtensionsCount returns the number of available API extensions.
