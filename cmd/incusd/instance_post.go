@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -30,6 +32,7 @@ import (
 	"github.com/lxc/incus/v7/internal/server/scriptlet"
 	"github.com/lxc/incus/v7/internal/server/state"
 	storagePools "github.com/lxc/incus/v7/internal/server/storage"
+	internalUtil "github.com/lxc/incus/v7/internal/util"
 	"github.com/lxc/incus/v7/internal/version"
 	"github.com/lxc/incus/v7/shared/api"
 	apiScriptlet "github.com/lxc/incus/v7/shared/api/scriptlet"
@@ -1003,6 +1006,14 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			return fmt.Errorf("Instance move to destination failed: %w", err)
 		}
 
+		// Hand the backups over to the copy, the rename below puts them back under the instance name.
+		if targetInstName != inst.Name() {
+			err = moveInstanceBackups(s, inst, targetInstName)
+			if err != nil {
+				return fmt.Errorf("Failed moving instance backups: %w", err)
+			}
+		}
+
 		// Delete the source instance.
 		err = inst.Delete(true, false)
 		if err != nil {
@@ -1022,7 +1033,7 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			}
 		}
 
-		err = cleanupDependentDisks(s, inst, req.Devices, req.Project, op)
+		err = cleanupDependentDisks(s, inst, req.Devices, req.Project, sameMember, op)
 		if err != nil {
 			return fmt.Errorf("Failed deleting instance dependent volumes on source member: %w", err)
 		}
@@ -1393,7 +1404,7 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			}
 		}
 
-		err = cleanupDependentDisks(s, inst, req.Devices, req.Project, op)
+		err = cleanupDependentDisks(s, inst, req.Devices, req.Project, false, op)
 		if err != nil {
 			return fmt.Errorf("Failed deleting instance dependent volumes on source member: %w", err)
 		}
@@ -1429,22 +1440,23 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 }
 
 // cleanupDependentDisks removes dependent volumes from the source after migration if needed.
-func cleanupDependentDisks(s *state.State, inst instance.Instance, deviceOverrides api.DevicesMap, targetProject string, op *operations.Operation) error {
+// With moveBackups, the backups of a volume which got copied on this member are handed over to its copy.
+func cleanupDependentDisks(s *state.State, inst instance.Instance, deviceOverrides api.DevicesMap, targetProject string, moveBackups bool, op *operations.Operation) error {
 	volProject, err := project.StorageVolumeProject(s.DB.Cluster, inst.Project().Name, db.StoragePoolVolumeTypeCustom)
 	if err != nil {
 		return err
 	}
 
 	// A volume only left the source project if the two projects have separate storage volumes.
-	volumeProjectChanged := false
+	targetVolProject := volProject
 	if targetProject != "" {
-		targetVolProject, err := project.StorageVolumeProject(s.DB.Cluster, targetProject, db.StoragePoolVolumeTypeCustom)
+		targetVolProject, err = project.StorageVolumeProject(s.DB.Cluster, targetProject, db.StoragePoolVolumeTypeCustom)
 		if err != nil {
 			return err
 		}
-
-		volumeProjectChanged = targetVolProject != volProject
 	}
+
+	volumeProjectChanged := targetVolProject != volProject
 
 	err = inst.ForEachDependentDiskType(func(dev deviceConfig.DeviceNamed) error {
 		diskPool, err := storagePools.LoadByName(s, dev.Config["pool"])
@@ -1459,6 +1471,23 @@ func cleanupDependentDisks(s *state.State, inst instance.Instance, deviceOverrid
 		if ok {
 			overrideVolName, _ := internalInstance.SplitVolumeSource(override["source"])
 			if (override["source"] != "" && overrideVolName != volName) || (override["pool"] != "" && override["pool"] != dev.Config["pool"]) {
+				if moveBackups {
+					newPoolName := dev.Config["pool"]
+					if override["pool"] != "" {
+						newPoolName = override["pool"]
+					}
+
+					newVolName := volName
+					if override["source"] != "" {
+						newVolName = overrideVolName
+					}
+
+					err = moveVolumeBackups(s, diskPool, volProject, volName, newPoolName, targetVolProject, newVolName)
+					if err != nil {
+						return fmt.Errorf("Failed moving the backups of volume %q: %w", volName, err)
+					}
+				}
+
 				_ = diskPool.DeleteCustomVolume(volProject, volName, op)
 			}
 		}
@@ -1474,6 +1503,92 @@ func cleanupDependentDisks(s *state.State, inst instance.Instance, deviceOverrid
 	})
 	if err != nil {
 		return err
+	}
+
+	return nil
+}
+
+// moveInstanceBackups hands the backups of an instance over to its copy on the same member.
+func moveInstanceBackups(s *state.State, inst instance.Instance, targetName string) error {
+	backups, err := inst.Backups()
+	if err != nil {
+		return err
+	}
+
+	if len(backups) == 0 {
+		return nil
+	}
+
+	target, err := instance.LoadByProjectAndName(s, inst.Project().Name, targetName)
+	if err != nil {
+		return err
+	}
+
+	for _, b := range backups {
+		_, backupName, _ := api.GetParentAndSnapshotName(b.Name())
+
+		err = b.Rename(targetName + "/" + backupName)
+		if err != nil {
+			return err
+		}
+	}
+
+	return s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		return tx.MoveInstanceBackups(ctx, inst.ID(), target.ID())
+	})
+}
+
+// moveVolumeBackups hands the backups of a custom volume over to its copy on the same member.
+func moveVolumeBackups(s *state.State, pool storagePools.Pool, projectName string, volName string, newPoolName string, newProjectName string, newVolName string) error {
+	var backups []db.StoragePoolVolumeBackup
+	var newVol *db.StorageVolume
+
+	err := s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+		var err error
+
+		backups, err = tx.GetStoragePoolVolumeBackups(ctx, projectName, volName, pool.ID())
+		if err != nil || len(backups) == 0 {
+			return err
+		}
+
+		newPoolID, err := tx.GetStoragePoolID(ctx, newPoolName)
+		if err != nil {
+			return err
+		}
+
+		newVol, err = tx.GetStoragePoolVolume(ctx, newPoolID, newProjectName, db.StoragePoolVolumeTypeCustom, newVolName, true)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, b := range backups {
+		_, backupName, _ := api.GetParentAndSnapshotName(b.Name)
+		newName := newVolName + "/" + backupName
+
+		oldPath := internalUtil.VarPath("backups", "custom", pool.Name(), project.StorageVolume(projectName, b.Name))
+		newPath := internalUtil.VarPath("backups", "custom", newPoolName, project.StorageVolume(newProjectName, newName))
+
+		err = os.MkdirAll(filepath.Dir(newPath), 0o700)
+		if err != nil {
+			return err
+		}
+
+		err = os.Rename(oldPath, newPath)
+		if err != nil {
+			return err
+		}
+
+		err = s.DB.Cluster.Transaction(context.TODO(), func(ctx context.Context, tx *db.ClusterTx) error {
+			return tx.MoveVolumeBackup(ctx, b.ID, newVol.ID, newName)
+		})
+		if err != nil {
+			_ = os.Rename(newPath, oldPath)
+
+			return err
+		}
 	}
 
 	return nil
