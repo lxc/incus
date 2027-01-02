@@ -1035,6 +1035,10 @@ func IsValidCPUSet(value string) error {
 				return fmt.Errorf("Invalid cpuset value: %s", value)
 			}
 
+			if low > high {
+				return fmt.Errorf("Invalid cpuset value: %s", value)
+			}
+
 			// Refuse what no system can have before expanding.
 			count += high - low + 1
 			if high >= maxCPUSetSize || count > maxCPUSetSize {

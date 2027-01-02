@@ -13,6 +13,7 @@ profile "{{ .name }}" flags=(attach_disconnected,mediate_deleted) {
   capability ipc_lock,
 
   /proc/sys/vm/max_map_count r,
+  /sys/devices/**/block/*/queue/discard_granularity  r,
   /sys/devices/**/block/*/queue/max_segments  r,
   /sys/devices/**/block/*/queue/zoned  r,
   /sys/devices/system/node/ r,
@@ -23,6 +24,9 @@ profile "{{ .name }}" flags=(attach_disconnected,mediate_deleted) {
 {{- end }}
 
   {{ .pathToImg }} rk,
+{{range $index, $element := .backingPaths}}
+  {{$element}} rk,
+{{- end }}
 
 {{- if .dstPath }}
   {{ .dstPath }} rwk,

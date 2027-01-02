@@ -10862,7 +10862,7 @@ func (d *qemu) Export(metaWriter io.Writer, rootfsWriter io.Writer, properties m
 
 	cmd = append(cmd, mountInfo.DiskPath, fPath)
 
-	_, err = apparmor.QemuImg(d.state.OS, cmd, mountInfo.DiskPath, fPath, tracker)
+	_, err = apparmor.QemuImg(d.state.OS, cmd, mountInfo.DiskPath, fPath, mountInfo.BackingPath, tracker)
 	if err != nil {
 		return nil, fmt.Errorf("Failed converting instance to qcow2: %w", err)
 	}
@@ -14149,8 +14149,14 @@ func (d *qemu) renderState(statusCode api.StatusCode) (*api.InstanceState, error
 	limitsCPU, ok := d.expandedConfig["limits.cpu"]
 	if ok {
 		cpuCount, err := strconv.ParseInt(limitsCPU, 10, 64)
-		if err != nil {
+		if err == nil {
 			status.CPU.AllocatedTime = cpuCount * 1_000_000_000
+		} else {
+			// Pinned CPU set.
+			cpus, err := resources.ParseCpuset(limitsCPU)
+			if err == nil {
+				status.CPU.AllocatedTime = int64(len(cpus)) * 1_000_000_000
+			}
 		}
 	} else {
 		status.CPU.AllocatedTime = qemudefault.CPUCores * 1_000_000_000
