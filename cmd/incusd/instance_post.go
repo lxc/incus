@@ -797,12 +797,17 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 			return fmt.Errorf("Can't find a storage pool '%s' for the instance to use", req.Pool)
 		}
 
-		rootDevKey, rootDev, err := internalInstance.GetRootDiskDevice(inst.ExpandedDevices().CloneNative())
+		// Keep the device overrides from the request.
+		devices := inst.ExpandedDevices().CloneNative()
+		maps.Copy(devices, req.Devices)
+
+		rootDevKey, rootDev, err := internalInstance.GetRootDiskDevice(devices)
 		if err != nil {
 			return err
 		}
 
 		// Apply the override.
+		rootDev = maps.Clone(rootDev)
 		rootDev["pool"] = req.Pool
 
 		// Add the device to local config.
@@ -1407,6 +1412,31 @@ func migrateInstance(ctx context.Context, s *state.State, inst instance.Instance
 		}
 
 		localDiskTransfer.deleteSnapshots()
+
+		// Apply the overrides, the transfer of an existing record only carries the storage ones.
+		if clusterMoveSourceName != "" && (len(req.Config) > 0 || len(req.Devices) > 0 || req.Profiles != nil) {
+			movedInst, etag, err := target.GetInstance(inst.Name())
+			if err != nil {
+				return fmt.Errorf("Failed loading instance on target member: %w", err)
+			}
+
+			put := movedInst.Writable()
+			maps.Copy(put.Config, req.Config)
+			maps.Copy(put.Devices, req.Devices)
+
+			if req.Profiles != nil {
+				put.Profiles = req.Profiles
+			}
+
+			updateOp, err := target.UpdateInstance(inst.Name(), put, etag)
+			if err == nil {
+				err = updateOp.Wait()
+			}
+
+			if err != nil {
+				return fmt.Errorf("Failed applying overrides on target member: %w", err)
+			}
+		}
 
 		// Start the target instance for a near-live migration onto shared storage.
 		if nearLiveRestart {

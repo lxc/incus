@@ -1044,16 +1044,25 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 			}
 
 			// Copying the volumes of a running instance here would mount them on two members at once.
-			if !source.IsSnapshot() {
-				running, err := instanceRunningOnMember(r, s, source)
+			// This also goes for its snapshots as they may share volumes with it.
+			parent := source
+			if source.IsSnapshot() {
+				parentName, _, _ := api.GetParentAndSnapshotName(source.Name())
+
+				parent, err = instance.LoadByProjectAndName(s, sourceProject, parentName)
 				if err != nil {
 					return response.SmartError(err)
 				}
+			}
 
-				if running {
-					// Redirect to migration
-					return clusterCopyContainerInternal(ctx, s, r, source, projectName, profiles, req)
-				}
+			running, err := instanceRunningOnMember(r, s, parent)
+			if err != nil {
+				return response.SmartError(err)
+			}
+
+			if running {
+				// Redirect to migration
+				return clusterCopyContainerInternal(ctx, s, r, source, projectName, profiles, req)
 			}
 		}
 	}
@@ -1106,7 +1115,11 @@ func createFromCopy(ctx context.Context, s *state.State, r *http.Request, projec
 	if req.Stateful {
 		sourceName, _, _ := api.GetParentAndSnapshotName(source.Name())
 		if sourceName != req.Name {
-			return response.BadRequest(fmt.Errorf("Instance name cannot be changed during stateful copy (%q to %q)", sourceName, req.Name))
+			// A move goes through a temporary name.
+			tmpName, err := instance.MoveTemporaryName(source)
+			if err != nil || tmpName != req.Name {
+				return response.BadRequest(fmt.Errorf("Instance name cannot be changed during stateful copy (%q to %q)", sourceName, req.Name))
+			}
 		}
 	}
 
@@ -2328,7 +2341,6 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 
 		pullReq := api.InstanceSnapshotPost{
 			Migration: true,
-			Live:      req.Source.Live,
 		}
 
 		op, err := client.MigrateInstanceSnapshot(cName, sName, pullReq)
@@ -2339,9 +2351,9 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 		opAPI = op.Get()
 	} else {
 		instanceOnly := req.Source.InstanceOnly
+		// A copy leaves the source running, same as when done locally.
 		pullReq := api.InstancePost{
 			Migration:    true,
-			Live:         req.Source.Live,
 			InstanceOnly: instanceOnly,
 			Devices:      req.Devices,
 		}
@@ -2372,6 +2384,7 @@ func clusterCopyContainerInternal(ctx context.Context, s *state.State, r *http.R
 	req.Source.Websockets = websockets
 	req.Source.Source = ""
 	req.Source.Project = ""
+	req.Source.Live = false
 
 	// Run the migration (internally, keeping the request for the requestor).
 	return createFromMigration(ctx, s, r, projectName, profiles, req, true)
