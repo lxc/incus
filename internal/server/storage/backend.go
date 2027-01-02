@@ -1980,6 +1980,16 @@ func (b *backend) RefreshInstance(inst instance.Instance, src instance.Instance,
 				srcVolName = fmt.Sprintf("%s/%s", srcVolName, snapName)
 			}
 
+			// The source gained this disk since the last refresh.
+			_, err = VolumeDBGet(diskPool, storageProjectName, newVolName, drivers.VolumeTypeCustom)
+			if err != nil {
+				if !response.IsNotFoundError(err) {
+					return err
+				}
+
+				return diskPool.CreateCustomVolumeFromCopy(storageProjectName, srcStorageProjectName, newVolName, "", nil, dev.Config["pool"], srcVolName, snapshots, op)
+			}
+
 			err = diskPool.RefreshCustomVolume(storageProjectName, srcStorageProjectName, newVolName, "", nil, dev.Config["pool"], srcVolName, snapshots, false, op)
 			if err != nil {
 				return err
